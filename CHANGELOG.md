@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 0.14.0
+
+- DPS meter (off until switched on, in the Overlays tab or its gear): your own damage and your
+  demon's, read from the game's damage log (turn on Show Damage Log in the chat); nobody else's
+  damage is ever counted. DPS, fight time, total, hits, biggest hit; one bar for your damage split
+  by colour (Hits blue, Technical Attack red, Pursuit orange) with a legend, the demon on its own
+  line; a DPS curve; damage per target; best DPS per enemy and the
+  session's DPS. Fights start with the first damage; like ACT, the fight clock stops after a few
+  seconds without damage and a new fight starts after longer. Fights also end on a zone change,
+  when the target dies, or with End fight. The last fights can be shown again. Every timer and
+  switch is in the settings.
+
 ## 0.13.0
 
 - The target frame shows every effect on the target; nothing needs adding by hand. The enemy

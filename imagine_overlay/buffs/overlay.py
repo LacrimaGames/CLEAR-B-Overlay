@@ -25,6 +25,8 @@ from . import sounds
 from .bar import RotationBar, on_bar
 from .floating import shows_off
 from .frames import PartyFrames, TargetFrame
+from ..dps.frame import DpsFrame
+from ..dps.meter import short
 from .. import theme as T
 from ..winutil import (client_origin_and_size, force_foreground, in_front, move_window, overlay_style,
                        set_activatable, toplevel_hwnd, user32)
@@ -110,7 +112,8 @@ class BuffOverlay:
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
         self.party = PartyFrames(self)
-        self.floating = (self.bar, self.target, self.party)
+        self.dps = DpsFrame(self)
+        self.floating = (self.bar, self.target, self.party, self.dps)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -442,7 +445,7 @@ class BuffOverlay:
                 self.read()
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
-            for frame in (self.target, self.party):
+            for frame in (self.target, self.party, self.dps):
                 try:
                     frame.read()
                 except Exception as e:
@@ -470,6 +473,7 @@ class BuffOverlay:
         self.bar.show_rows(self.bar_rows)
         self.target.show()
         self.party.show()
+        self.dps.show()
         if self.panel:
             self.panel.refresh()
 
@@ -507,18 +511,22 @@ SIZES = {
                ("target_text", "Text", 7, 24, 1)],
     "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
               ("party_text", "Text", 7, 20, 1)],
+    "dps": [("dps_width", "Width", 200, 600, 10), ("dps_text", "Text", 7, 20, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs")],
     "bar": [("bar_enabled", "Show the rotation bar")],
     "target": [("target_enabled", "Show the target frame")],
     "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons")],
+    "dps": [("dps_enabled", "Show the DPS meter")],
 }
-TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames"}
+TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
+          "dps": "DPS meter"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
+    "dps": "Timers and when fights end: the Overlays tab.",
 }
 
 
@@ -573,8 +581,11 @@ class QuickPanel:
                     justify="left").pack(anchor="w", pady=(8, 0))
         if self.kind == "list":
             self._watched(s)
-        b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
-        b.pack(fill="x", pady=(10, 0))
+        if self.kind == "dps":
+            self._fights()
+        if self.kind != "dps":
+            b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
+            b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
 
     def _watched(self, s):
@@ -607,8 +618,33 @@ class QuickPanel:
                            "'Only reminders').", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                 justify="left").pack(anchor="w", pady=(6, 0))
 
+    def _fights(self):
+        """Buttons to end or forget fights, and the last fights, each one to show."""
+        meter, frame = self.overlay.dps.meter, self.overlay.dps
+        row = tk.Frame(self.body, bg=T.CARD)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="End fight", style="Small.TButton", command=frame.end_fight).pack(side="left")
+        ttk.Button(row, text="Reset", style="Small.TButton", command=frame.reset).pack(side="left", padx=4)
+        if frame.viewing:
+            ttk.Button(row, text="Show latest", style="Small.TButton",
+                       command=lambda: setattr(frame, "viewing", None)).pack(side="left")
+        T.label(self.body, "LAST FIGHTS", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
+        if not meter.history:
+            T.label(self.body, "None yet", fg=T.MUTED).pack(anchor="w")
+        for i, f in enumerate(meter.history):
+            line = tk.Frame(self.body, bg=T.CARD)
+            line.pack(fill="x", pady=1)
+            secs = int(f.duration())
+            T.label(line, f"{short(f.dps())} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  {f.top_target()}",
+                    fg=T.TEXT if f is frame.viewing else T.MUTED, font=T.FONT_SMALL).pack(side="left")
+            ttk.Button(line, text="Show", style="Small.TButton",
+                       command=lambda fight=f: setattr(frame, "viewing", fight)).pack(side="right")
+
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""
+        if self.kind == "dps":
+            d = self.overlay.dps
+            return (tuple(id(f) for f in d.meter.history), id(d.viewing))
         if self.kind != "list":
             return None
         return (s["buffs_partner"], tuple(s["buff_watch_you"]), tuple(s["buff_watch_partner"]))

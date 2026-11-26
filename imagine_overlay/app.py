@@ -83,11 +83,19 @@ CHARACTER_DEFAULTS = {
     "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
     "party_enabled": False, "party_demons": True, "party_position": [],
     "party_width": 200, "party_icon": 20, "party_text": 9,
+    # the DPS meter (off until switched on); timers in seconds, like ACT's
+    "dps_enabled": False, "dps_position": [], "dps_width": 280, "dps_text": 9,
+    "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
+    "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
+    "dps_end_on_zone": True, "dps_end_on_kill": True,
+    "dps_history": 10,             # fights kept to look back at
+    "dps_hide_after_fight": False, "dps_hide_after": 10,
+    "dps_best": {},                # {"enemy name": best DPS}
 }
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
 # template in settings.json predates them).
-OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons",
+OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons", "dps_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
@@ -113,12 +121,14 @@ def _clean(key, value):
     if key == "buff_durations":
         return {str(k): round(v) for k, v in value.items()
                 if str(k).isdigit() and type(v) in (int, float) and v > 0}
+    if key == "dps_best":
+        return {str(k): int(v) for k, v in value.items() if type(v) in (int, float) and 0 < v < 10 ** 12}
     if key == "buff_place":
         return {str(k): v for k, v in value.items() if str(k).isdigit() and v in ("bar", "list")}
     if key in SIZE_LIMITS:
         lo, hi = SIZE_LIMITS[key]
         return max(lo, min(hi, value))
-    if key in ("buff_position", "bar_position", "target_position", "party_position"):
+    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
 
@@ -713,6 +723,16 @@ class App:
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
           ("off_party", "mode", "Buffs that are off")]),
+        ("DPS meter", "Your own damage and your demon's, from the game's damage log: turn on "
+                      "Show Damage Log in the chat.",
+         [("dps_enabled", "check", "Show the DPS meter"),
+          ("dps_pause_seconds", "number", "Fight clock stops after (s)"),
+          ("dps_new_fight_seconds", "number", "New fight after (s)"),
+          ("dps_end_on_zone", "check", "End the fight on a zone change"),
+          ("dps_end_on_kill", "check", "End the fight when the target dies"),
+          ("dps_history", "number", "Fights to keep"),
+          ("dps_hide_after_fight", "check", "Hide it after a fight"),
+          ("dps_hide_after", "number", "... after (seconds)")]),
     ]
 
     def _build_overlays_page(self, parent):

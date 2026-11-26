@@ -12,6 +12,8 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
   hover an effect to see what it does.
 - **Party frames**: your party members and their demons, with HP, MP and the buffs you keep up
   on them.
+- **DPS meter**: your own and your demon's damage from the game's damage log, with fights,
+  parts (Technical Attack, Pursuit, demon), a DPS curve, damage per target and best DPS.
 - **Class presets**: pick your classes once per character, and their buffs are watched for
   you (and your demon, where the class is about it).
 - **Repair All**: a button in the repair window that repairs every item the window offers,

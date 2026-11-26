@@ -361,6 +361,43 @@ class TargetDefaults(unittest.TestCase):
         self.assertEqual(B.ailments(table), [1, 3, 5])
 
 
+class DpsMeter(unittest.TestCase):
+    def test_parsing_lines(self):
+        from imagine_overlay.dps.meter import Parser
+        p = Parser("Hero")
+        self.assertEqual([(h.source, h.part, h.amount, h.target) for h in p.hits("Hero dealt 47340 damage to Ichimokuren")],
+                         [("you", "Hits", 47340, "Ichimokuren")])
+        extra = p.hits("Also dealt 52085 damage with Technical Attack and 40577 damage with Pursuit")
+        self.assertEqual([(h.part, h.amount, h.target) for h in extra],
+                         [("Technical Attack", 52085, "Ichimokuren"), ("Pursuit", 40577, "Ichimokuren")])
+        demon = p.hits("Samael dealt 9293 damage to Belphegor") + p.hits("Also dealt 7434 damage with Pursuit ")
+        self.assertEqual([(h.source, h.part, h.amount) for h in demon], [("demon", "Demon", 9293), ("demon", "Demon", 7434)])
+        self.assertEqual(p.hits("Party: who is giving so i can thank?"), [])
+
+    def test_fights_pause_and_split(self):
+        from imagine_overlay.dps.meter import Hit, Meter, short
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2, "dps_best": {}}
+        m = Meter(lambda: s)
+        hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
+        m.add(hit(1000), 100.0)
+        m.add(hit(1000), 102.0)
+        m.add(hit(1000), 120.0)                   # 18 s gap: the clock only runs 5 of them
+        self.assertEqual(m.current.duration(), 7.0)
+        self.assertAlmostEqual(m.current.dps(), 3000 / 7)
+        self.assertAlmostEqual(m.current.duration(122.0), 9.0)   # still in the fight: clock runs
+        self.assertFalse(m.tick(149.0))
+        self.assertTrue(m.tick(151.0))            # 31 s without damage: the fight is over
+        self.assertIsNone(m.current)
+        self.assertEqual((len(m.history), m.history[0].total), (1, 3000))
+        self.assertEqual(s["dps_best"], {"Slime": round(3000 / 7)})
+        m.add(hit(500, "Bat"), 200.0)
+        m.add(hit(700, "Bat"), 250.0)             # more than 30 s later: a new fight
+        self.assertEqual([f.total for f in m.history], [500, 3000])
+        m.end(); m.add(hit(1), 300.0); m.end()
+        self.assertEqual(len(m.history), 2)       # only the last 2 kept
+        self.assertEqual((short(950), short(12_400), short(1_250_000), short(146_000)), ("950", "12.4k", "1.2m", "146k"))
+
+
 class Updater(unittest.TestCase):
     def test_versions(self):
         k = updater.version_key
