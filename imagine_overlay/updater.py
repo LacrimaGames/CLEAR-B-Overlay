@@ -1,0 +1,187 @@
+r"""Update check: is there a newer release on GitHub, and if the user agrees, install it.
+
+Releases are published at https://github.com/<REPO>/releases with a tag like v1.2.3 and a zip
+of the built program named "IMAGINE-Overlay-<version>-windows.zip". The check reads GitHub's
+public API (no account or key needed), and nothing is downloaded unless the user says so.
+
+Safety:
+  - only HTTPS, and only to GitHub's own hosts;
+  - the zip is installed only if its SHA-256 matches the checksum GitHub publishes for it
+    (the asset's "digest"), or a "<zip name>.sha256" file in the same release; a release
+    without a checksum is never installed;
+  - nothing in the zip may unpack outside the update folder;
+  - the old program is replaced only after it has closed, by a small script that then starts
+    the new one.
+
+Running from source (not the built .exe), the app only offers to open the release page.
+"""
+import hashlib
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+
+from . import APP_NAME, REPO, __version__
+
+log = logging.getLogger("updater")
+
+API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{REPO}/releases"
+ASSET_SUFFIX = "-windows.zip"
+ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com",
+                 "release-assets.githubusercontent.com")
+TIMEOUT = 15
+MOST_BYTES = 300_000_000
+
+
+class UpdateError(Exception):
+    """An update can't go ahead; the message says why."""
+
+
+@dataclass
+class Release:
+    version: str
+    notes: str
+    page: str
+    asset_name: str | None = None
+    asset_url: str | None = None
+    asset_size: int = 0
+    sha256: str | None = None      # from GitHub's asset digest, if it gave one
+    checksum_url: str | None = None
+
+
+def version_key(text):
+    """A sortable key for "1.2.3", "v1.2.3" or "1.2.3-beta.1" (a pre-release sorts before its
+    release), or None if `text` isn't such a version."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", text.strip())
+    if not m:
+        return None
+    pre = m.group(4)
+    pre_key = (1,) if pre is None else (0, *((0, int(p)) if p.isdigit() else (1, p) for p in pre.split(".")))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), pre_key)
+
+
+def frozen():
+    """Whether this is the built program (.exe), which can replace itself."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _open(url):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+        raise UpdateError(f"refusing to download from {parts.scheme}://{parts.hostname}")
+    request = urllib.request.Request(url, headers={
+        "User-Agent": f"{APP_NAME.replace(' ', '-')}/{__version__}",
+        "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(request, timeout=TIMEOUT)
+
+
+def latest():
+    """The latest published release, or None if there is none (or the repository doesn't
+    exist yet). Raises UpdateError if GitHub can't be reached."""
+    try:
+        with _open(API_LATEST) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise UpdateError(f"GitHub answered {e.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise UpdateError(f"can't reach GitHub: {e}") from None
+    tag = str(data.get("tag_name", ""))
+    if version_key(tag) is None:
+        return None
+    release = Release(version=tag.lstrip("v"), notes=str(data.get("body") or ""),
+                      page=str(data.get("html_url") or RELEASES_PAGE))
+    assets = {a.get("name"): a for a in data.get("assets", []) if isinstance(a, dict)}
+    for name, asset in assets.items():
+        if isinstance(name, str) and name.endswith(ASSET_SUFFIX):
+            release.asset_name, release.asset_url = name, asset.get("browser_download_url")
+            release.asset_size = int(asset.get("size") or 0)
+            digest = str(asset.get("digest") or "")
+            if digest.startswith("sha256:") and re.fullmatch(r"[0-9a-f]{64}", digest[7:]):
+                release.sha256 = digest[7:]
+            checksum = assets.get(name + ".sha256")
+            if checksum:
+                release.checksum_url = checksum.get("browser_download_url")
+            break
+    return release
+
+
+def is_newer(release, current=__version__):
+    return release is not None and version_key(release.version) > version_key(current)
+
+
+def download(release, progress=None):
+    """Download the release's zip to a temporary folder and check its SHA-256; return its path."""
+    if not release.asset_url:
+        raise UpdateError("this release has no Windows download")
+    expected = release.sha256
+    if not expected and release.checksum_url:
+        with _open(release.checksum_url) as response:
+            text = response.read(1000).decode("ascii", "replace")
+        m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
+        expected = m.group(1).lower() if m else None
+    if not expected:
+        raise UpdateError("this release publishes no checksum, so it can't be verified")
+    folder = tempfile.mkdtemp(prefix="imagine-overlay-update-")
+    path = os.path.join(folder, "update.zip")
+    sha, done = hashlib.sha256(), 0
+    with _open(release.asset_url) as response, open(path, "wb") as f:
+        while chunk := response.read(256 * 1024):
+            done += len(chunk)
+            if done > MOST_BYTES:
+                raise UpdateError("the download is far larger than expected")
+            sha.update(chunk)
+            f.write(chunk)
+            if progress:
+                progress(done, release.asset_size)
+    if sha.hexdigest() != expected:
+        raise UpdateError("the download doesn't match its checksum; not installing it")
+    return path
+
+
+def _extract(zip_path, into):
+    """Unpack `zip_path` into `into`, refusing any entry that would land outside it."""
+    root = os.path.realpath(into)
+    with zipfile.ZipFile(zip_path) as z:
+        for name in z.namelist():
+            target = os.path.realpath(os.path.join(root, name))
+            if os.path.commonpath([root, target]) != root:
+                raise UpdateError(f"the download contains an unsafe path: {name}")
+        z.extractall(root)
+    entries = os.listdir(root)       # the zip may hold the program in one top folder
+    if len(entries) == 1 and os.path.isdir(os.path.join(root, entries[0])):
+        return os.path.join(root, entries[0])
+    return root
+
+
+def install(zip_path):
+    """Unpack the update and start a script that, once this program has closed, copies it over
+    this program's folder and starts it again. The caller must quit right after."""
+    if not frozen():
+        raise UpdateError("only the built program can update itself")
+    app_dir = os.path.dirname(sys.executable)
+    staged = _extract(zip_path, os.path.join(os.path.dirname(zip_path), "new"))
+    exe = os.path.join(app_dir, os.path.basename(sys.executable))
+    if not os.path.isfile(os.path.join(staged, os.path.basename(sys.executable))):
+        raise UpdateError("the download doesn't contain the program")
+    q = lambda p: '"' + p.replace("%", "%%") + '"'
+    script = os.path.join(os.path.dirname(zip_path), "update.cmd")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write("@echo off\r\n"
+                f":wait\r\ntasklist /FI \"PID eq {os.getpid()}\" | find \"{os.getpid()}\" >nul && "
+                "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
+                f"robocopy {q(staged)} {q(app_dir)} /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n"
+                f"start \"\" {q(exe)}\r\n")
+    subprocess.Popen(["cmd", "/c", script], creationflags=subprocess.CREATE_NO_WINDOW,
+                     close_fds=True)
+    log.info("update staged in %s; restarting", staged)

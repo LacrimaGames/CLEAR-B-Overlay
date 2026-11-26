@@ -6,19 +6,20 @@ duration is known). A buff turns orange when it runs low, red and blinking near 
 shows as "missing" when it isn't active at all. A chime plays when a watched buff runs low or
 ends (sounds.py).
 
-The overlay shows while the game window is in front. It is click-through, so it never gets in
-the way of the game, except for the gear button in its header: that opens a quick panel to
-unlock dragging, show or hide the partner's buffs, and tick watched buffs on and off.
+The overlay shows while the game window is in front. It takes mouse clicks so none reach the
+game through it (a click there would move the character), and never takes the game's focus.
+The gear button in its header opens a quick panel to unlock dragging, show or hide the
+partner's buffs, and tick watched buffs on and off.
 """
 import logging
 import time
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
-import buffs as B
-import sounds
-import theme as T
-from winutil import client_origin_and_size, in_front, move_window, overlay_style
+from . import status as B
+from . import sounds
+from .. import theme as T
+from ..winutil import client_origin_and_size, in_front, move_window, overlay_style
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
@@ -64,7 +65,6 @@ class BuffOverlay:
         self.rows = {}              # {"you" | "partner": [Row]} from the last read
         self.read_at = 0.0
         self.visible = False
-        self.unlocked = None        # click-through state the window has now
         self.drag = None
         self.panel = None
 
@@ -81,7 +81,7 @@ class BuffOverlay:
         self.top.update_idletasks()
         self.top.withdraw()
 
-        # The gear is a window of its own, so it takes clicks while the list lets them through.
+        # The gear is a small window of its own on top of the list's header.
         self.gear = tk.Toplevel(app.root)
         self.gear.title("IMAGINE Overlay: buff settings")
         self.gear.overrideredirect(True)
@@ -116,7 +116,7 @@ class BuffOverlay:
         if s["buffs_you"]:
             fx = client.game.character_effects()
             targets.append(("you", fx.get("effects", {}), fx.get("effectsLeft", {})))
-        if s["buffs_partner"]:
+        if s["buffs_partner"] and shown_watch(s, "partner"):    # no empty PARTNER section
             partner = self._partner()
             if partner is not None:
                 targets.append(("partner", partner.get("effects", {}), partner.get("effectsLeft", {})))
@@ -295,15 +295,12 @@ class BuffOverlay:
         if not ((enabled and in_front(client.hwnd)) or unlocked):
             self._hide()
             return
-        if self.unlocked != unlocked:
-            overlay_style(self.top, click_through=not unlocked)
-            self.unlocked = unlocked
         if not self.drag:
             self._place()
         self.draw()
         if not self.visible:
             self.top.deiconify()
-            overlay_style(self.top, click_through=not unlocked)
+            overlay_style(self.top)   # takes clicks (they mustn't reach the game: a click moves you)
             self.gear.deiconify()
             overlay_style(self.gear)
             self.visible = True

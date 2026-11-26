@@ -11,7 +11,7 @@ import struct
 import wave
 import winsound
 
-from imagine_api import DATA_DIR
+from ..storage import DATA_DIR
 
 RATE = 44100
 VOLUME = 0.45        # of full scale

@@ -1,9 +1,10 @@
-"""Create a shortcut that starts IMAGINE Overlay without a console window.
+"""Create a shortcut that starts IMAGINE Overlay from source, without a console window.
+(The built .exe doesn't need one.)
 
-    py -3.14 make_shortcut.py             (shortcut next to this file)
-    py -3.14 make_shortcut.py --desktop   (shortcut on the desktop)
+    py -3.14 tools/make_shortcut.py             (shortcut in the project folder)
+    py -3.14 tools/make_shortcut.py --desktop   (shortcut on the desktop)
 
-Double-clicking overlay_app.pyw only works if .pyw files are linked to Python, which a Python
+Double-clicking run.pyw only works if .pyw files are linked to Python, which a Python
 install doesn't always do; the shortcut points at this Python's pythonw.exe directly.
 """
 import argparse
@@ -11,7 +12,7 @@ import os
 import subprocess
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder
 
 # The paths go to PowerShell as environment variables, never pasted into the command, so a
 # folder name with quotes or other special characters can't change what it runs.
@@ -32,14 +33,14 @@ def main():
     args = ap.parse_args()
 
     if sys.version_info[:2] != (3, 14):
-        raise SystemExit("run this with Python 3.14: py -3.14 make_shortcut.py")
+        raise SystemExit("run this with Python 3.14: py -3.14 tools/make_shortcut.py")
     pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if not os.path.isfile(pythonw):
         raise SystemExit(f"no pythonw.exe next to {sys.executable}")
-    folder = os.path.join(os.environ["USERPROFILE"], "Desktop") if args.desktop else HERE
+    folder = os.path.join(os.environ["USERPROFILE"], "Desktop") if args.desktop else ROOT
     link = os.path.join(folder, "IMAGINE Overlay.lnk")
     env = dict(os.environ, LNK_PATH=link, LNK_TARGET=pythonw,
-               LNK_SCRIPT=os.path.join(HERE, "overlay_app.pyw"), LNK_DIR=HERE)
+               LNK_SCRIPT=os.path.join(ROOT, "run.pyw"), LNK_DIR=ROOT)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SCRIPT], env=env, check=True)
     print(f"Created {link}")
 

@@ -5,9 +5,7 @@ import ctypes.wintypes as W
 user32 = ctypes.windll.user32
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x8
-WS_EX_TRANSPARENT = 0x20       # with WS_EX_LAYERED: clicks go through to the window below
 WS_EX_TOOLWINDOW = 0x80
-WS_EX_LAYERED = 0x80000
 WS_EX_NOACTIVATE = 0x08000000  # clicking it never takes focus from the game
 
 
@@ -68,13 +66,27 @@ def move_window(toplevel, x, y):
     user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
 
 
-def overlay_style(toplevel, click_through=False):
-    """Make a Tk toplevel an overlay: always on top, no taskbar entry, never takes focus, and
-    with `click_through`, invisible to the mouse."""
+def overlay_style(toplevel):
+    """Make a Tk toplevel an overlay: always on top, no taskbar entry, and never taking focus
+    from the game. It does take mouse clicks, so they never reach the game (where a click on
+    the ground moves the character)."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
     style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-    if click_through:
-        style |= WS_EX_LAYERED | WS_EX_TRANSPARENT
-    else:
-        style &= ~WS_EX_TRANSPARENT
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+
+
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateMutexW.restype = W.HANDLE
+_kernel32.CreateMutexW.argtypes = [W.LPVOID, W.BOOL, W.LPCWSTR]
+ERROR_ALREADY_EXISTS = 183
+
+
+def single_instance(name):
+    """Own the named mutex `name` for as long as this process runs, and return its handle; or
+    None if another running copy owns it already."""
+    handle = _kernel32.CreateMutexW(None, False, name)
+    if not handle or ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        if handle:
+            _kernel32.CloseHandle(W.HANDLE(handle))
+        return None
+    return handle

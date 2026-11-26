@@ -16,7 +16,7 @@ import queue
 import struct
 import threading
 
-from imagine_api import DATA_DIR
+from .storage import DATA_DIR
 
 log = logging.getLogger("tray")
 
@@ -42,6 +42,8 @@ user32.GetMessageW.argtypes = [ctypes.POINTER(W.MSG), W.HWND, W.UINT, W.UINT]
 user32.TranslateMessage.argtypes = [ctypes.POINTER(W.MSG)]
 user32.DispatchMessageW.argtypes = [ctypes.POINTER(W.MSG)]
 user32.DestroyWindow.argtypes = [W.HWND]
+user32.FindWindowW.restype = W.HWND
+user32.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]
 
 WM_APP, WM_NULL, WM_CLOSE, WM_DESTROY = 0x8000, 0x0000, 0x0010, 0x0002
 WM_LBUTTONUP, WM_RBUTTONUP = 0x0202, 0x0205
@@ -51,7 +53,9 @@ MF_STRING, MF_SEPARATOR = 0x0, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 CALLBACK = WM_APP + 1
+SHOW = WM_APP + 2          # from a second copy of the app: show this copy's window instead
 OPEN, QUIT = 1, 2
+CLASS_NAME = "IMAGINEOverlayTray"
 
 ICON_PATH = os.path.join(DATA_DIR, "icon.ico")
 PURPLE = (0x81, 0x52, 0xF0)
@@ -104,6 +108,12 @@ def write_icon(path=ICON_PATH):
     return path
 
 
+def show_running_copy():
+    """Ask the copy of the app that is already running to show its window; True if one was found."""
+    hwnd = user32.FindWindowW(CLASS_NAME, None)
+    return bool(hwnd) and bool(user32.PostMessageW(hwnd, SHOW, 0, 0))
+
+
 class Tray:
     def __init__(self, tooltip):
         self.tooltip = tooltip
@@ -123,9 +133,9 @@ class Tray:
             self._proc = WNDPROC(self._wndproc)          # kept alive as long as the window
             self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
             hinst = kernel32.GetModuleHandleW(None)
-            cls = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName="IMAGINEOverlayTray")
+            cls = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName=CLASS_NAME)
             user32.RegisterClassW(ctypes.byref(cls))
-            self.hwnd = user32.CreateWindowExW(0, "IMAGINEOverlayTray", "IMAGINE Overlay tray", 0,
+            self.hwnd = user32.CreateWindowExW(0, CLASS_NAME, "IMAGINE Overlay tray", 0,
                                                0, 0, 0, 0, None, None, hinst, None)
             hicon = user32.LoadImageW(None, self.icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
             self.data = NOTIFYICONDATAW(cbSize=ctypes.sizeof(NOTIFYICONDATAW), hWnd=self.hwnd, uID=1,
@@ -154,6 +164,9 @@ class Tray:
                     self.events.put("toggle")
                 elif event == WM_RBUTTONUP:
                     self._menu()
+                return 0
+            if msg == SHOW:
+                self.events.put("open")
                 return 0
             if msg == getattr(self, "taskbar_created", None):  # Explorer restarted: add it again
                 self._add()

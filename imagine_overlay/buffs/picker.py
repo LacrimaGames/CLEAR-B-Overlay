@@ -9,8 +9,8 @@ learned the next time the buff is put on. Durations are shared by all characters
 import tkinter as tk
 from tkinter import ttk
 
-import buffs as B
-import theme as T
+from . import status as B
+from .. import theme as T
 
 ON, OFF = "☑", "☐"
 ACTIVE = "Active and selected"

@@ -8,8 +8,8 @@ import logging
 import time
 import tkinter as tk
 
-import repair as RB
-from winutil import client_origin_and_size, in_front, overlay_style
+from . import bot as RB
+from ..winutil import client_origin_and_size, in_front, overlay_style
 
 RESULT_SECONDS = 8
 GAP = 3                  # GUI pixels between Repair and Repair All, as between the game's buttons

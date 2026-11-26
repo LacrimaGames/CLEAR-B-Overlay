@@ -17,7 +17,7 @@ import re
 import time
 from decimal import Decimal, ROUND_HALF_UP
 
-from imagine_api import routines, input_ as I
+from ..bundle import routines, input_ as I
 
 REPAIR_WINDOW = 56            # GUI control of the repair window (item grid + Repair/Close)
 CONFIRM_POPUP = 257           # GUI control of the confirm popup

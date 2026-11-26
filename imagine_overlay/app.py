@@ -1,13 +1,12 @@
-#! python3.14
-r"""IMAGINE Overlay: overlays for every open IMAGINE client.
+r"""The app: its window, the open clients, and their overlays.
 
   Buffs       the buffs you choose, with their time left as a draining bar, warnings when
-              one runs low, and "missing" when one isn't active (buff_overlay.py)
-  Repair All  a button in the repair window that repairs every item (repair_button.py)
+              one runs low, and "missing" when one isn't active (buffs/overlay.py)
+  Repair All  a button in the repair window that repairs every item (repair/button.py)
 
-Start it with the shortcut make_shortcut.py creates (or: py -3.14 overlay_app.pyw). The window
-lists your characters on the left; each has its own settings. Closing the window quits the
-program. Settings, learned buff durations and the log are kept in %LOCALAPPDATA%\IMAGINE Overlay.
+The window lists your characters on the left; each has its own settings. Closing the window
+quits the program. Settings, learned buff durations and the log are kept in
+%LOCALAPPDATA%\IMAGINE Overlay.
 
 The overlays are not part of the game: they are small always-on-top windows of this program,
 placed over the game by reading game memory, and they never take keyboard focus from it.
@@ -25,30 +24,23 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+from . import APP_NAME, __version__, theme as T, updater
+from .bundle import game as G, memory as M, reads as RD, input_ as I
+from .buffs import status as B, sounds
+from .buffs.icons import Icons
+from .buffs.overlay import BuffOverlay
+from .buffs.picker import BuffPicker
+from .repair import bot as RB
+from .repair.button import RepairButton
+from .storage import DATA_DIR, atomic_write
+from .tray import Tray, show_running_copy
+from .winutil import game_window, process_path, single_instance
 
 
 def _fatal(text):
     """pythonw has no console: say it in a message box."""
-    ctypes.windll.user32.MessageBoxW(None, text, "IMAGINE Overlay", 0x10)
+    ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
     sys.exit(1)
-
-
-try:
-    from imagine_api import APP_NAME, DATA_DIR, atomic_write, game as G, memory as M, reads as RD, input_ as I
-    import buffs as B
-    import repair as RB
-    import sounds
-    import theme as T
-    from buff_overlay import BuffOverlay
-    from buff_picker import BuffPicker
-    from repair_button import RepairButton
-    from icons import Icons
-    from tray import Tray
-    from winutil import game_window, process_path
-except Exception as e:      # no bundle, wrong Python, a checksum mismatch, ...
-    _fatal(f"IMAGINE Overlay can't start:\n\n{e}")
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
@@ -57,6 +49,8 @@ LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
 GLOBAL_DEFAULTS = {
     "verbose_log": False,
     "start_in_tray": False,    # start with the window hidden, only the tray icon showing
+    "check_updates": True,     # look for a newer release on GitHub at start
+    "skipped_version": "",     # a release the user chose to skip
     "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
 }
 # Each character has its own copy of these.
@@ -73,6 +67,7 @@ CHARACTER_DEFAULTS = {
 POLL_MS = 100            # how often the overlays follow the game
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
+UPDATE_CHECK_DELAY_MS = 5000   # the update check waits until the app is up
 log = logging.getLogger("overlay.app")
 
 
@@ -246,6 +241,8 @@ class App:
         self.clients = {}            # pid -> Client
         self.busy = None             # the Client whose Repair All is running
         self.events = queue.Queue()  # from the repair thread
+        self.update_events = queue.Queue()   # from the update check and download threads
+        self.dialog = None                   # the update dialog that is downloading, if any
         self.buffs_unlocked = False
         self.closing = False         # set by quit(): the update loops stop rescheduling
         self.current = None          # the character whose settings the window shows
@@ -312,7 +309,15 @@ class App:
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
         self.v_tray = tk.BooleanVar(value=self.settings["start_in_tray"])
         ttk.Checkbutton(bottom, text="Start minimized to tray", style="Side.TCheckbutton", variable=self.v_tray,
-                        command=self._save_tray).pack(anchor="w", pady=(0, 8))
+                        command=self._save_app_options).pack(anchor="w")
+        self.v_updates = tk.BooleanVar(value=self.settings["check_updates"])
+        ttk.Checkbutton(bottom, text="Check for updates at start", style="Side.TCheckbutton",
+                        variable=self.v_updates, command=self._save_app_options).pack(anchor="w", pady=(2, 6))
+        version = tk.Frame(bottom, bg=T.SIDEBAR)
+        version.pack(fill="x", pady=(0, 8))
+        T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
+        ttk.Button(version, text="Check now", style="Small.TButton",
+                   command=lambda: self.check_updates(manual=True)).pack(side="right")
         T.label(bottom, f"Minimizing sends it to the tray.\nClosing this window quits\n{APP_NAME}.",
                 bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_SMALL, justify="left").pack(anchor="w")
 
@@ -558,6 +563,8 @@ class App:
         table = self.status_table()
         live = client.buffs.rows if client else {}
         for who, title, enabled in (("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])):
+            if who == "partner" and not enabled:      # partner buffs switched off: no section
+                continue
             watch = s[f"buff_watch_{who}"]
             head = T.label(self.watch_box, title + ("" if enabled else "  ·  hidden"), fg=T.FAINT, font=T.FONT_LABEL)
             head.pack(anchor="w", pady=(6, 2))
@@ -734,6 +741,8 @@ class App:
 
     def poll(self):
         try:
+            while not self.update_events.empty():
+                self._update_event(*self.update_events.get())
             while self.tray and not self.tray.events.empty():     # clicks on the tray icon
                 action = self.tray.events.get()
                 {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit}[action]()
@@ -817,6 +826,8 @@ class App:
         self.scan()
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
+        if self.settings["check_updates"]:
+            self.root.after(UPDATE_CHECK_DELAY_MS, self.check_updates)
         self.root.mainloop()
 
     def show_window(self):
@@ -830,9 +841,40 @@ class App:
         else:
             self.root.withdraw()
 
-    def _save_tray(self):
+    def _save_app_options(self):
         self.settings["start_in_tray"] = bool(self.v_tray.get())
+        self.settings["check_updates"] = bool(self.v_updates.get())
         self.save_settings()
+
+    # ------------------------------------------------------------ updates
+
+    def check_updates(self, manual=False):
+        """Ask GitHub for the latest release, in a thread; the answer comes back through
+        update_events. `manual`: the user asked, so also say when there's nothing new."""
+        def work():
+            try:
+                self.update_events.put(("checked", updater.latest(), manual))
+            except updater.UpdateError as e:
+                log.info("update check failed: %s", e)
+                if manual:
+                    self.update_events.put(("error", str(e)))
+        threading.Thread(target=work, name="update-check", daemon=True).start()
+
+    def _update_event(self, kind, *data):
+        if kind == "checked":
+            release, manual = data
+            if not updater.is_newer(release):
+                if manual:
+                    messagebox.showinfo(APP_NAME, "No release has been published yet." if release is None
+                                        else f"You have the latest version ({__version__}).", parent=self.root)
+                return
+            if release.version == self.settings["skipped_version"] and not manual:
+                return
+            UpdateDialog(self, release)
+        elif kind == "error":
+            messagebox.showerror(APP_NAME, f"Couldn't check for updates:\n\n{data[0]}", parent=self.root)
+        elif self.dialog is not None:        # download progress for the open update dialog
+            self.dialog.event(kind, *data)
 
     def quit(self):
         if self.busy is not None and not messagebox.askyesno(
@@ -849,7 +891,84 @@ class App:
         self.root.destroy()
 
 
+class UpdateDialog:
+    """A newer release is out: what's new, and Update now / Later / Skip this version."""
+
+    def __init__(self, app, release):
+        self.app, self.release = app, release
+        self.top = tk.Toplevel(app.root, bg=T.BG)
+        self.top.title(f"{APP_NAME} {release.version}")
+        self.top.geometry("520x420")
+        self.top.minsize(420, 320)
+        T.dark_title_bar(self.top)
+        body = tk.Frame(self.top, bg=T.BG, padx=18, pady=14)
+        body.pack(fill="both", expand=True)
+        T.label(body, f"Version {release.version} is available", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
+        T.label(body, f"You have {__version__}.", bg=T.BG, fg=T.MUTED).pack(anchor="w", pady=(0, 10))
+        notes = tk.Text(body, bg=T.CARD, fg=T.TEXT, relief="flat", wrap="word", font=T.FONT, height=10,
+                        highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
+        notes.insert("1.0", release.notes.strip()[:4000] or "No release notes.")
+        notes.configure(state="disabled")
+        notes.pack(fill="both", expand=True)
+        self.status = T.label(body, "", bg=T.BG, fg=T.MUTED)
+        self.status.pack(anchor="w", pady=(8, 0))
+        buttons = tk.Frame(body, bg=T.BG)
+        buttons.pack(fill="x", pady=(8, 0))
+        can_install = updater.frozen() and release.asset_url
+        self.go = ttk.Button(buttons, text="Update now" if can_install else "Open download page",
+                             style="Accent.TButton", command=self._update if can_install else self._open_page)
+        self.go.pack(side="right")
+        ttk.Button(buttons, text="Later", style="Ghost.TButton", command=self.top.destroy).pack(side="right", padx=6)
+        ttk.Button(buttons, text="Skip this version", style="Ghost.TButton", command=self._skip).pack(side="left")
+        self.top.lift()
+        self.top.focus_force()
+
+    def _open_page(self):
+        import webbrowser
+        webbrowser.open(self.release.page)
+        self.top.destroy()
+
+    def _skip(self):
+        self.app.settings["skipped_version"] = self.release.version
+        self.app.save_settings()
+        self.top.destroy()
+
+    def _update(self):
+        self.go.configure(state="disabled")
+        self.status.configure(text="Downloading...")
+        events = self.app.update_events
+
+        def progress(done, total):
+            events.put(("say", f"Downloading... {done * 100 // total}%" if total else "Downloading..."))
+
+        def work():
+            try:
+                zip_path = updater.download(self.release, progress)
+                events.put(("say", "Installing..."))
+                updater.install(zip_path)
+                events.put(("installed",))
+            except (updater.UpdateError, OSError) as e:
+                log.error("update failed: %s", e)
+                events.put(("failed", str(e)))
+        self.app.dialog = self
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def event(self, kind, *data):
+        if kind == "say":
+            self.status.configure(text=data[0])
+        elif kind == "installed":
+            self.status.configure(text="Restarting...")
+            self.app.quit()
+        elif kind == "failed":
+            self.status.configure(text=f"Update failed: {data[0]}", fg=T.RED)
+            self.go.configure(state="normal")
+
+
 def main():
+    instance = single_instance(r"Local\IMAGINE-Overlay")   # held until this process ends
+    if instance is None:                 # already running: show that copy instead of a second one
+        show_running_copy()
+        return 0
     try:
         App().run()
     except Exception as e:
@@ -858,5 +977,3 @@ def main():
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())

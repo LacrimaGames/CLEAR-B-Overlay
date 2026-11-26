@@ -19,7 +19,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from imagine_api import DATA_DIR, atomic_write
+from ..storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("buffs")
 

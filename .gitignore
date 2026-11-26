@@ -2,6 +2,11 @@
 __pycache__/
 *.pyc
 
+# Build output (tools/build_exe.py)
+build/
+dist/
+*.spec
+
 # Per-user files: never commit these (they hold your paths, character names and macca)
 *.lnk
 *.log
