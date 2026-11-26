@@ -56,6 +56,9 @@ def setup(root):
     s.configure("Ghost.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(10, 4))
     s.map("Ghost.TButton", background=[("active", CARD_HI)])
+    s.configure("Small.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
+                lightcolor=CARD, darkcolor=CARD, padding=(6, 1), font=FONT_SMALL, width=0)
+    s.map("Small.TButton", background=[("active", CARD_HI)])
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=22,
                 bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER)
     s.map("Treeview", background=[("selected", ACCENT_SOFT)], foreground=[("selected", TEXT)])

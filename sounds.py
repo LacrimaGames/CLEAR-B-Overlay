@@ -52,9 +52,26 @@ def path(kind):
     return p
 
 
-def play(kind):
-    """Play `kind` ("low" or "ended") without waiting for it to finish."""
+def check(file):
+    """Why `file` can't be used as an alert sound, or None if it can."""
+    if not os.path.isfile(file):
+        return "the file doesn't exist"
+    if os.path.getsize(file) > 10_000_000:
+        return "the file is over 10 MB; alerts should be short"
     try:
-        winsound.PlaySound(path(kind), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        with wave.open(file, "rb") as w:
+            if w.getnframes() / w.getframerate() > 15:
+                return "the sound is over 15 seconds long; alerts should be short"
+    except (wave.Error, EOFError, OSError) as e:
+        return f"it isn't a WAV sound Windows can play ({e})"
+    return None
+
+
+def play(kind, custom=""):
+    """Play `kind` ("low" or "ended") without waiting for it to finish: the user's own `custom`
+    .wav file if one is set and still there, else the built-in chime."""
+    file = custom if custom and os.path.isfile(custom) else path(kind)
+    try:
+        winsound.PlaySound(file, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
     except Exception as e:
-        log.warning("can't play the %s sound: %s", kind, e)
+        log.warning("can't play the %s sound (%s): %s", kind, file, e)

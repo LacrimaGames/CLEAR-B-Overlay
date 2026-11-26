@@ -97,10 +97,13 @@ class BuffPicker:
         for group, statuses in self._groups():
             watched = sum(1 for s in statuses if self._watched(s.id, "you") or self._watched(s.id, "partner"))
             label = f"{group}  ·  {len(statuses)}{f'  ·  {watched} watched' if watched else ''}"
-            parent = self.tree.insert("", "end", iid=f"g:{group}", text=label, tags=("group",),
-                                      open=searching or group == ACTIVE)
+            icon = (self.app.icons.dot(T.GREEN) if group == ACTIVE
+                    else self.app.icons.for_group(group, self.table))
+            parent = self.tree.insert("", "end", iid=f"g:{group}", text="  " + label, image=icon,
+                                      tags=("group",), open=searching or group == ACTIVE)
             for s in statuses:
-                self.tree.insert(parent, "end", iid=f"{group}:{s.id}", text=s.name, values=self._values(s.id),
+                self.tree.insert(parent, "end", iid=f"{group}:{s.id}", text="  " + s.name,
+                                 image=self.app.icons.for_status(s), values=self._values(s.id),
                                  tags=(self._tag(s.id),))
 
     def _watched(self, sid, who):

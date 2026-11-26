@@ -23,7 +23,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -44,7 +44,8 @@ try:
     from buff_overlay import BuffOverlay
     from buff_picker import BuffPicker
     from repair_button import RepairButton
-    from winutil import game_window
+    from icons import Icons
+    from winutil import game_window, process_path
 except Exception as e:      # no bundle, wrong Python, a checksum mismatch, ...
     _fatal(f"IMAGINE Overlay can't start:\n\n{e}")
 
@@ -64,6 +65,7 @@ CHARACTER_DEFAULTS = {
     "buff_watch_you": [], "buff_watch_partner": [],
     "buff_hidden_you": [], "buff_hidden_partner": [],   # watched, but ticked off in the quick panel
     "buff_position": [],       # [x, y] of the buff overlay in the game window; [] = default
+    "sound_low": "", "sound_ended": "",   # a .wav file chosen by the user; "" = the built-in chime
 }
 
 POLL_MS = 100            # how often the overlays follow the game
@@ -240,10 +242,11 @@ class App:
 
         self.root = tk.Tk()
         self.root.title(APP_NAME)
-        self.root.geometry("900x600")
-        self.root.minsize(820, 540)
+        self.root.geometry("920x700")
+        self.root.minsize(860, 640)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         T.setup(self.root)
+        self.icons = Icons(self.root)   # loaded from the game folder once a client is found
         self._build()
         T.dark_title_bar(self.root)
         # pythonw has no console: errors in window callbacks go to the log, not nowhere
@@ -358,28 +361,42 @@ class App:
         right = tk.Frame(cols, bg=T.BG)
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        body = self._section(left, "Buff overlay", "Shown over the game while this character's window is in front.")
+        body = self._section(left, "Buff overlay", "Shown over the game while this character's window is in "
+                                                   "front. Its ⚙ opens quick settings in the game.")
         self.v_you, self.v_partner, self.v_sound = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.v_warn, self.v_critical = tk.StringVar(), tk.StringVar()
-        for row, text, var in ((2, "Show my buffs", self.v_you), (3, "Show my partner's buffs", self.v_partner),
-                               (4, "Chime when a watched buff runs low or ends", self.v_sound)):
+        for row, text, var in ((2, "Show my buffs", self.v_you), (3, "Show my partner's buffs", self.v_partner)):
             ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
-                            command=self._save_form).grid(row=row, column=0, sticky="w", pady=3)
-        ttk.Button(body, text="Test", style="Ghost.TButton", command=self._test_sound).grid(
-            row=4, column=1, sticky="e", pady=3)
-        T.label(body, "Orange below (minutes)").grid(row=5, column=0, sticky="w", pady=(8, 3))
-        self._entry(body, self.v_warn, 6, 5, 1).grid(pady=(8, 3))
-        T.label(body, "Red and blinking below (seconds)").grid(row=6, column=0, sticky="w")
-        self._entry(body, self.v_critical, 6, 6, 1)
+                            command=self._save_form).grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
+        T.label(body, "Orange below (minutes)").grid(row=4, column=0, sticky="w", pady=(6, 2))
+        self._entry(body, self.v_warn, 6, 4, 1).grid(pady=(6, 2))
+        T.label(body, "Red and blinking below (seconds)").grid(row=5, column=0, sticky="w", pady=2)
+        self._entry(body, self.v_critical, 6, 5, 1)
+        self.v_unlocked = tk.BooleanVar(value=False)
+        ttk.Checkbutton(body, text="Unlock to drag it (untick when done)", style="Card.TCheckbutton",
+                        variable=self.v_unlocked, command=self._toggle_unlock).grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
         body.columnconfigure(0, weight=1)
 
-        body = self._section(left, "Position")
-        self.v_unlocked = tk.BooleanVar(value=False)
-        ttk.Checkbutton(body, text="Unlock to drag it in the game window", style="Card.TCheckbutton",
-                        variable=self.v_unlocked, command=self._toggle_unlock).grid(row=1, column=0, sticky="w", pady=(4, 0))
-        T.label(body, "Untick when done; the place is saved per character. The ⚙ on the overlay "
-                      "opens these quick settings in the game too.", fg=T.MUTED, wraplength=300,
-                justify="left").grid(row=2, column=0, sticky="w")
+        body = self._section(left, "Sounds")
+        ttk.Checkbutton(body, text="Play sounds for watched buffs", style="Card.TCheckbutton",
+                        variable=self.v_sound, command=self._save_form).grid(
+            row=1, column=0, columnspan=4, sticky="w", pady=(4, 2))
+        self.sound_when = T.label(body, "", fg=T.MUTED, wraplength=320, justify="left", anchor="w")
+        self.sound_when.grid(row=2, column=0, columnspan=4, sticky="w", pady=(0, 4))
+        self.sound_names = {}
+        for row, kind, title in ((3, "low", "Running low"), (4, "ended", "Ended")):
+            names = tk.Frame(body, bg=T.CARD)
+            names.grid(row=row, column=0, sticky="w", pady=3)
+            T.label(names, title, font=T.FONT_BOLD).pack(anchor="w")
+            self.sound_names[kind] = T.label(names, "", fg=T.MUTED, font=T.FONT_SMALL, anchor="w")
+            self.sound_names[kind].pack(anchor="w")
+            buttons = tk.Frame(body, bg=T.CARD)
+            buttons.grid(row=row, column=1, sticky="e")
+            for text, command in (("▶", lambda k=kind: self._play(k)), ("Choose...", lambda k=kind: self._choose_sound(k)),
+                                  ("Default", lambda k=kind: self._default_sound(k))):
+                ttk.Button(buttons, text=text, style="Small.TButton", command=command).pack(side="left", padx=(4, 0))
+        body.columnconfigure(0, weight=1)
 
         c = T.card(right, fill="both", expand=True)
         body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
@@ -436,6 +453,7 @@ class App:
         self.v_critical.set(str(s["buff_critical_seconds"]))
         self.v_max.set(f"{s['max_macca']:,}")
         self.v_close.set(s["close_after"])
+        self._show_sounds()
         self._refresh_view()
         self._layout()
 
@@ -527,8 +545,8 @@ class App:
                 line = tk.Frame(self.watch_box, bg=T.CARD)
                 line.pack(fill="x", pady=1)
                 status = table.get(sid)
-                T.label(line, status.name if status else f"Status {sid}",
-                        fg=T.FAINT if sid in hidden else T.TEXT).pack(side="left")
+                T.label(line, "  " + (status.name if status else f"Status {sid}"), image=self.icon_for(sid),
+                        compound="left", fg=T.FAINT if sid in hidden else T.TEXT).pack(side="left")
                 row = rows.get(sid)
                 if sid in hidden:
                     text, color = "ticked off", T.FAINT
@@ -559,6 +577,7 @@ class App:
         self.v_critical.set(str(s["buff_critical_seconds"]))
         self.v_max.set(f"{s['max_macca']:,}")
         self.save_settings()
+        self._show_sounds()          # the "when" text follows the red threshold
 
     def _toggle_unlock(self):
         self.set_unlocked(bool(self.v_unlocked.get()))
@@ -576,9 +595,46 @@ class App:
             self.v_partner.set(s["buffs_partner"])
             self._refresh_view()
 
-    def _test_sound(self):
-        sounds.play("low")
-        self.root.after(900, lambda: sounds.play("ended"))
+    # ------------------------------------------------------------ sounds
+
+    def _play(self, kind):
+        sounds.play(kind, self.char_settings(self.current)[f"sound_{kind}"])
+
+    def _choose_sound(self, kind):
+        path = filedialog.askopenfilename(
+            parent=self.root, title=f"Sound for '{'running low' if kind == 'low' else 'ended'}'",
+            filetypes=[("WAV sound", "*.wav")])
+        if not path:
+            return
+        problem = sounds.check(path)
+        if problem:
+            messagebox.showerror(APP_NAME, f"Can't use this file:\n\n{problem}", parent=self.root)
+            return
+        self.char_settings(self.current)[f"sound_{kind}"] = path
+        self.save_settings()
+        self._show_sounds()
+        self._play(kind)
+
+    def _default_sound(self, kind):
+        self.char_settings(self.current)[f"sound_{kind}"] = ""
+        self.save_settings()
+        self._show_sounds()
+
+    def _show_sounds(self):
+        s = self.char_settings(self.current)
+        for kind in ("low", "ended"):
+            path = s[f"sound_{kind}"]
+            if not path:
+                name = "Default chime"
+            elif os.path.isfile(path):
+                name = os.path.basename(path)
+            else:
+                name = "File missing: default"
+            self.sound_names[kind].configure(text=name)
+        self.sound_when.configure(text=(
+            f"'Running low' plays once when a watched buff drops below {s['buff_critical_seconds']} seconds "
+            f"(when it turns red). 'Ended' plays once when a watched buff runs out. Buffs that are already "
+            f"missing when the app starts don't play anything."))
 
     def _open_picker(self):
         if self.current:
@@ -593,6 +649,10 @@ class App:
         if len(table) != len(self.table) or table.keys() != self.table.keys():
             B.save_table_cache(table)
         self.table = table
+
+    def icon_for(self, sid):
+        """The game's icon for status `sid` (blank if unknown)."""
+        return self.icons.for_status(self.status_table().get(sid))
 
     def status_table(self):
         for client in self.clients.values():
@@ -626,6 +686,9 @@ class App:
         for pid in pids - set(self.clients):
             try:
                 self.clients[pid] = Client(self, pid)
+                exe = process_path(pid)
+                if exe and not self.icons.game_dir:
+                    self.icons.load(os.path.dirname(exe))
                 log.info("watching client pid %s", pid)
             except Exception as e:      # e.g. a client still starting up
                 log.debug("can't attach to pid %s yet: %s", pid, e)

@@ -22,7 +22,8 @@ from winutil import client_origin_and_size, in_front, move_window, overlay_style
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
-WIDTH, ROW_H, HEAD_H, SUB_H, PAD = 250, 20, 20, 16, 4
+WIDTH, ROW_H, HEAD_H, SUB_H, PAD = 260, 20, 20, 16, 4
+ICON_W = 17              # the game's status icons are 17x17
 GEAR = 18
 FONT = ("Segoe UI", 9)
 FONT_BOLD = ("Segoe UI", 9, "bold")
@@ -122,7 +123,8 @@ class BuffOverlay:
         self.sections = sections
         self.app.durations.flush()
         if alerts and s["buff_sound"]:
-            sounds.play("ended" if any(k == "ended" for k, _ in alerts) else "low")
+            kind = "ended" if any(k == "ended" for k, _ in alerts) else "low"
+            sounds.play(kind, s[f"sound_{kind}"])
         for kind, row in alerts:
             log.info("%s: %s %s", client.label(), row.name, "is running low" if kind == "low" else "ended")
 
@@ -167,9 +169,12 @@ class BuffOverlay:
 
     def _draw_row(self, c, row, y, blink_off):
         x0, x1 = PAD, WIDTH - PAD
+        icon = self.app.icon_for(row.sid)
+        text_x = x0 + ICON_W + 6
         if row.state == "missing":
             c.create_rectangle(x0, y + 1, x1, y + ROW_H - 1, fill=COLORS["missing_bg"], outline="")
-            c.create_text(x0 + 6, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
+            c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
+            c.create_text(text_x, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
             if not blink_off:
                 c.create_text(x1 - 6, y + ROW_H // 2, text="missing", anchor="e",
                               fill=COLORS["missing"], font=FONT_BOLD)
@@ -181,7 +186,8 @@ class BuffOverlay:
             c.create_rectangle(x0, y + ROW_H - 3, x0 + (x1 - x0) * frac, y + ROW_H - 1, fill=color, outline="")
         elif frac is None:          # full duration not learned yet: a thin grey line
             c.create_rectangle(x0, y + ROW_H - 2, x1, y + ROW_H - 1, fill=COLORS["unknown"], outline="")
-        c.create_text(x0 + 6, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
+        c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
+        c.create_text(text_x, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]
         else:
@@ -350,7 +356,8 @@ class QuickPanel:
             for sid in watch:
                 var = tk.BooleanVar(value=sid not in s[f"buff_hidden_{who}"])
                 status = table.get(sid)
-                ttk.Checkbutton(self.body, text=status.name if status else f"Status {sid}",
+                ttk.Checkbutton(self.body, text=" " + (status.name if status else f"Status {sid}"),
+                                image=self.app.icon_for(sid), compound="left",
                                 style="Card.TCheckbutton", variable=var,
                                 command=lambda w=who, i=sid, v=var: self._show(w, i, v)).pack(anchor="w", pady=1)
                 self.checks[(who, sid)] = var

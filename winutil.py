@@ -31,6 +31,23 @@ def game_window(pid):
     return found[0] if found else None
 
 
+def process_path(pid):
+    """The full path of process `pid`'s program, or None."""
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        size = W.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def client_origin_and_size(hwnd):
     """Screen position and size of the game window's client area."""
     rect = W.RECT()
