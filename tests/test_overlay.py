@@ -738,5 +738,25 @@ class ShortBuffsAreSilent(unittest.TestCase):
         self.assertTrue(silent(row(None, P.MOMENTUM), s))   # a rotation buff
 
 
+
+class DebugReport(unittest.TestCase):
+    def test_user_name_taken_out(self):
+        from imagine_overlay import debug
+        text = debug.scrub(r"C:\Users\SomeOne\AppData\Local\CLEAR-B Overlay\overlay.log and C:/Users/x y/z")
+        self.assertNotIn("SomeOne", text)
+        self.assertIn(r"C:\Users\<user>\AppData", text)
+
+    def test_report_without_the_app(self):
+        from imagine_overlay import debug
+        folder = tempfile.mkdtemp()
+        try:
+            path = debug.save_report(error="Boom: a test", folder=folder)
+            with zipfile.ZipFile(path) as z:
+                self.assertIn("report.txt", z.namelist())
+                self.assertIn("Boom: a test", z.read("report.txt").decode("utf-8"))
+        finally:
+            shutil.rmtree(folder)
+
+
 if __name__ == "__main__":
     unittest.main()

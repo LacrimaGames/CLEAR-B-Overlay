@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.3.0
+
+- Save debug report (in the sidebar): a zip on your Desktop with the logs, your settings, and
+  what the app sees right now in each open client: every effect on you, your partner, party
+  members and the target, whether it is watched, and why it shows or not. Nothing is sent
+  anywhere; your Windows user name is taken out. When the app stops with an error, it offers
+  to save one.
+- Debug logging (in the sidebar): the log also records what the overlays show and why,
+  whenever that changes.
+
 ## 1.2.1
 
 - DPS meter: a boss fight is no longer cut into pieces when its adds die. "End the fight when

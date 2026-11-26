@@ -23,7 +23,7 @@ from tkinter import font as tkfont, ttk
 from . import status as B
 from . import sounds
 from .bar import RotationBar, on_bar
-from .presets import in_rotation
+from .presets import BUNDLES, in_rotation
 from ..overlays.floating import shows_off
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..dps.frame import DpsFrame
@@ -82,7 +82,8 @@ class BuffOverlay:
         self.read_at = 0.0
         self.visible = False
         self.drag = None
-        self.talking = False        # talking to an NPC (dialogue, store window): the overlays hide
+        self.talking = False
+        self.logged_decisions = None   # what Debug logging last said the overlay shows        # talking to an NPC (dialogue, store window): the overlays hide
         self.panel = None
         self.floating = ()
         self.unlocked = False       # dragging allowed, for this client's overlays only
@@ -177,12 +178,38 @@ class BuffOverlay:
             self.rows[key] = rows       # for the app window's "Watched buffs" card
             alerts += [(kind, r) for kind, r in new if not silent(r, s)]   # short buffs come and go
         self.sections, self.bar_rows = sections, bar
+        if self.app.settings.get("verbose_log"):
+            self._log_decisions(targets, s)
         self.app.durations.flush()
         if alerts and s["buff_sound"]:
             kind = "ended" if any(k == "ended" for k, _ in alerts) else "low"
             sounds.play(kind, s[f"sound_{kind}"])
         for kind, row in alerts:
             log.info("%s: %s %s", client.label(), row.name, "is running low" if kind == "low" else "ended")
+
+    def _log_decisions(self, targets, s):
+        """Log what each watched buff does on the overlay, and the effects on you and your
+        partner that aren't watched, whenever any of it changes."""
+        now = []
+        for key, effects, _ in targets:
+            rows = self.rows.get(key, [])
+            for r in rows:
+                if r.state == "missing" and not shows_off(s, "bar" if on_bar(r, s) else key, r.sid):
+                    where = "hidden (off)"
+                else:
+                    where = "rotation bar" if on_bar(r, s) else "buff list"
+                now.append((key, r.sid, r.name, r.state, where))
+            watched = set(shown_watch(s, key))
+            covered = {m for w in watched for m in (BUNDLES[w].members if w in BUNDLES else (w,))}
+            for sid in sorted(int(k) for k in effects):
+                if sid not in covered:
+                    now.append((key, sid, self.app.status_table().get(sid).name
+                                if self.app.status_table().get(sid) else f"Status {sid}", "on", "not watched"))
+        if now != self.logged_decisions:
+            self.logged_decisions = now
+            log.debug("%s: buffs now: %s", self.client.label(),
+                      "; ".join(f"{k} {sid} {name}: {state}, {where}" for k, sid, name, state, where in now)
+                      or "none")
 
     def _partner(self):
         """The summoned partner's data, or None when no partner is out."""

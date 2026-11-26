@@ -24,9 +24,10 @@ import sys
 import threading
 import time
 import tkinter as tk
+import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, safety as S, theme as T, updater
+from . import APP_NAME, REPO, __version__, debug, safety as S, theme as T, updater
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -45,17 +46,12 @@ from .tray import Tray, show_running_copy
 from .winutil import bring_to_front, game_window, process_path, single_instance
 
 
-def _fatal(text):
-    """pythonw has no console: say it in a message box."""
-    ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
-    sys.exit(1)
-
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
 
 # Shared by all characters: facts about the game, and the app itself.
 GLOBAL_DEFAULTS = {
-    "verbose_log": False,
+    "verbose_log": False,      # "Debug logging": the overlays log what they show and why
     "start_in_tray": False,    # start with the window hidden, only the tray icon showing
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
@@ -405,6 +401,13 @@ class App:
                         variable=self.v_updates, command=self._save_app_options).pack(anchor="w", pady=(2, 6))
         ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
                    command=self._open_guide).pack(fill="x", pady=(0, 8))
+        debug_row = tk.Frame(bottom, bg=T.SIDEBAR)
+        debug_row.pack(fill="x", pady=(0, 8))
+        self.v_debug = tk.BooleanVar(value=self.settings["verbose_log"])
+        ttk.Checkbutton(debug_row, text="Debug logging", style="Side.TCheckbutton", variable=self.v_debug,
+                        command=self._save_app_options).pack(side="left")
+        ttk.Button(debug_row, text="Save debug report", style="Small.TButton",
+                   command=self._save_debug_report).pack(side="right")
         version = tk.Frame(bottom, bg=T.SIDEBAR)
         version.pack(fill="x", pady=(0, 8))
         T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
@@ -1394,7 +1397,31 @@ class App:
     def _save_app_options(self):
         self.settings["start_in_tray"] = bool(self.v_tray.get())
         self.settings["check_updates"] = bool(self.v_updates.get())
+        debug_on = bool(self.v_debug.get())
+        if debug_on != self.settings["verbose_log"]:
+            log.info("debug logging %s", "on" if debug_on else "off")
+        self.settings["verbose_log"] = debug_on
+        apply_verbose(debug_on)
         self.save_settings()
+
+    def _save_debug_report(self):
+        """Write the debug zip to the Desktop and show it, after saying what goes in it."""
+        if not messagebox.askokcancel(
+                "Save debug report", "This saves a zip to your Desktop to send to the developer:\n\n"
+                "- the app's logs and settings (your character names are in them)\n"
+                "- what the app sees in each open game client right now: the effects on you, your "
+                "partner, your party and your target, and why each shows or not\n\n"
+                "Nothing is sent anywhere; you decide whom to send the zip to. For a problem you can "
+                "make happen again, switch on Debug logging first, make it happen, then save the "
+                "report.", parent=self.root):
+            return
+        try:
+            path = debug.save_report(self)
+        except Exception as e:
+            log.exception("debug report failed")
+            messagebox.showerror("Save debug report", f"Couldn't save the report: {e}", parent=self.root)
+            return
+        debug.show_in_folder(path)
 
     # ------------------------------------------------------------ updates
 
@@ -1534,7 +1561,15 @@ def main():
         App().run()
     except Exception as e:
         log.exception("crashed")
-        _fatal(f"{APP_NAME} stopped:\n\n{type(e).__name__}: {e}\n\nSee {LOG_PATH}")
+        text = f"{APP_NAME} stopped:\n\n{type(e).__name__}: {e}"
+        # MB_YESNO | MB_ICONERROR; IDYES = 6
+        if ctypes.windll.user32.MessageBoxW(None, text + "\n\nSave a debug report to your Desktop, to send "
+                                            "to the developer?", APP_NAME, 0x4 | 0x10) == 6:
+            try:
+                debug.show_in_folder(debug.save_report(error=traceback.format_exc()))
+            except Exception:
+                log.exception("debug report failed")
+        sys.exit(1)
     return 0
 
 

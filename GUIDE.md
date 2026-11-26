@@ -51,6 +51,14 @@ On the left: your characters (a green dot means logged in), then:
 - **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
 - **Guide**: opens this page.
 - **Check now**: looks for an update right away.
+- **Debug logging**: the log also records what the overlays show and why, whenever that
+  changes. Off normally; switch it on to look into a problem.
+- **Save debug report**: saves a zip to your Desktop to send to the developer when something
+  is wrong or missing: the logs, your settings, and what the app sees right now in each open
+  game client (every effect on you, your partner, your party and your target, and why each
+  shows or not). Nothing is sent anywhere; you decide whom to send it to. Your character names
+  are in it; your Windows user name is not. If the app ever stops with an error, it offers to
+  save one too.
 
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
 icon, which Windows treats as closing) quits the app.
@@ -214,6 +222,9 @@ switched on.
 
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
+
+**Something doesn't show, or doesn't work.** Switch on **Debug logging**, make it happen
+again, then click **Save debug report** and send the zip from your Desktop.
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
 DPS history, the log). Nothing about you is sent anywhere; the only network access is the
