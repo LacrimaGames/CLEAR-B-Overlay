@@ -3,8 +3,8 @@
 The chat window is GUI control 6. At +0x414 it points to the damage log: a list head {first, last}
 of doubly linked lines, each node: u32 next, u32 prev, u32 channel (16 = the damage log), u32 a
 running number, then the line as NUL-terminated Shift-JIS text. The game keeps about 140 lines;
-reading several times a second, nothing is missed. Lines are only there while the chat option
-"Show Damage Log" is on.
+reading several times a second, nothing is missed. The game writes these lines whether or not
+the chat shows them (its "Show Damage Log" option only changes what the chat displays).
 """
 import logging
 import struct

@@ -1,6 +1,6 @@
 """The DPS meter's arithmetic: damage log lines into hits, hits into fights.
 
-The game's damage log (chat option "Show Damage Log") has only the character's own damage and
+The game's damage log (what the chat shows with "Show Damage Log") has only the character's own damage and
 its demon's, never anyone else's:
 
     Hero dealt 47340 damage to Ichimokuren

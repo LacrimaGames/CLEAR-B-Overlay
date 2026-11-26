@@ -137,7 +137,7 @@ class DpsFrame(Floating):
         lines = self._lines(self.fight())
         line = normal.metrics("linespace")
         heights = {"head": big.metrics("linespace") + 2, "sub": small.metrics("linespace") + 4,
-                   "wait": line * 2 + 4, "stack": line + 8, "legend": small.metrics("linespace") + 2,
+                   "wait": line + 4, "stack": line + 8, "legend": small.metrics("linespace") + 2,
                    "demon": line + 6,
                    "curve": line * 2 + 10,
                    "target": small.metrics("linespace") + 2, "foot": small.metrics("linespace") + 6}
@@ -156,8 +156,17 @@ class DpsFrame(Floating):
         for kind, data in self._lines(f):
             if kind == "head":
                 lh = big.metrics("linespace")
-                dps = short(f.dps(at, mode, included)) if f else "–"
-                c.create_text(PAD, y + lh / 2, text=f"{dps} DPS", anchor="w", fill=COLORS["text"], font=big)
+                # Separate, and only the demon has done damage: its DPS is the one to show
+                demon_only = f is not None and not included and not f.by_source.get("you") \
+                    and f.by_source.get("demon", 0) > 0
+                if f is None:
+                    head, color = "– DPS", COLORS["text"]
+                elif demon_only:
+                    head = f"{short(f.by_source['demon'] / f.duration(at, mode))} DPS (demon)"
+                    color = PART_COLORS[DEMON]
+                else:
+                    head, color = f"{short(f.dps(at, mode, included))} DPS", COLORS["text"]
+                c.create_text(PAD, y + lh / 2, text=head, anchor="w", fill=color, font=big)
                 if f:
                     secs = int(f.duration(at, mode))
                     state = "" if live else ("  shown" if f is self.viewing else "  last fight")
@@ -168,14 +177,18 @@ class DpsFrame(Floating):
                 lh = small.metrics("linespace")
                 if f:
                     big_hit, part = f.biggest
-                    text = f"Total {short(f.damage(included))}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
+                    if included or not f.by_source.get("demon"):
+                        total = f"Total {short(f.damage(included))}"
+                    else:
+                        total = f"You {short(f.by_source.get('you', 0))}  ·  Demon {short(f.by_source['demon'])}"
+                    text = f"{total}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
                     c.create_text(PAD, y + lh / 2, text=self.fit(text, small, w - 2 * PAD), anchor="w",
                                   fill=COLORS["head"], font=small)
                 y += lh + 4
             elif kind == "wait":
-                c.create_text(PAD, y, text="Waiting for damage.\nTurn on Show Damage Log in the chat.",
+                c.create_text(PAD, y, text="Waiting for damage.",
                               anchor="nw", fill=COLORS["faint"], font=small, justify="left")
-                y += line * 2 + 4
+                y += line + 4
             elif kind == "stack":
                 # one bar for your damage, split by part in its colour
                 mine = sum(f.parts[p] for p in data) or 1

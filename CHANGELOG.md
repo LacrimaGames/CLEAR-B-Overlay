@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.0.1
+
+- DPS meter, demon kept separate: when only your demon has done damage, the big number shows
+  its DPS (in green, "demon") instead of 0, and the line under it gives both totals.
+- The window's title bar shows the logo again instead of a broken picture.
+- The DPS meter no longer asks you to turn on Show Damage Log: the game keeps the damage lines
+  whether or not the chat shows them.
+
 ## 1.0.0
 
 The first public release.

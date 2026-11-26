@@ -28,7 +28,6 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
   Overlay reads the game through IMAGINATION's bot bundle, and only loads the exact bundle
   IMAGINATION itself installed (checked by its SHA-256). It works with the game client version
   that IMAGINATION supports.
-- For the DPS meter: the chat option *Show Damage Log* turned on in the game.
 - To run from source: Python 3.14 (the version IMAGINATION's bundle is built for).
 
 ## Install

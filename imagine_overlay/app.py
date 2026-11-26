@@ -330,10 +330,8 @@ class App:
         self.root.geometry("920x700")
         self.root.minsize(860, 640)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        try:        # the logo on the window, its taskbar button and every other window
-            self.root.iconbitmap(default=ICON)
-            self._logo = tk.PhotoImage(file=asset("clear-b.png"))
-            self.root.iconphoto(True, self._logo)       # the big one, for the taskbar
+        try:        # the logo on the window, its taskbar button and every other window (the .ico
+            self.root.iconbitmap(default=ICON)      # has its own small sizes; a big photo looks broken)
         except tk.TclError as e:
             log.warning("no window icon: %s", e)
         T.setup(self.root)
@@ -747,8 +745,8 @@ class App:
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
           ("off_party", "mode", "Buffs that are off")]),
     ]
-    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log: turn on "
-                             "Show Damage Log in the chat. Nobody else's damage is counted.",
+    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log. Nobody "
+                             "else's damage is counted.",
                 [("dps_enabled", "check", "Show the DPS meter"),
                  ("dps_mode", "choice", "How DPS is counted"),
                  ("dps_demon", "choice", "Your demon's damage"),
