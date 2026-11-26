@@ -5,9 +5,9 @@ r"""IMAGINE Overlay: overlays for every open IMAGINE client.
               one runs low, and "missing" when one isn't active (buff_overlay.py)
   Repair All  a button in the repair window that repairs every item (repair_button.py)
 
-Start it with the shortcut make_shortcut.py creates (or: py -3.14 overlay_app.pyw). A small
-window lists the open clients and holds the settings; closing that window quits the program.
-Settings, learned buff durations and the log are kept in %LOCALAPPDATA%\IMAGINE Overlay.
+Start it with the shortcut make_shortcut.py creates (or: py -3.14 overlay_app.pyw). The window
+lists your characters on the left; each has its own settings. Closing the window quits the
+program. Settings, learned buff durations and the log are kept in %LOCALAPPDATA%\IMAGINE Overlay.
 
 The overlays are not part of the game: they are small always-on-top windows of this program,
 placed over the game by reading game memory, and they never take keyboard focus from it.
@@ -39,6 +39,7 @@ try:
     from imagine_api import APP_NAME, DATA_DIR, game as G, memory as M, reads as RD, input_ as I
     import buffs as B
     import repair as RB
+    import theme as T
     from buff_overlay import BuffOverlay
     from buff_picker import BuffPicker
     from repair_button import RepairButton
@@ -48,17 +49,24 @@ except Exception as e:      # no bundle, wrong Python, a checksum mismatch, ...
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
-DEFAULTS = {
-    "max_macca": 500_000, "close_after": False, "verbose_log": False,
+
+# Shared by all characters: facts about the game, and the app itself.
+GLOBAL_DEFAULTS = {
+    "verbose_log": False,
+    "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
+}
+# Each character has its own copy of these.
+CHARACTER_DEFAULTS = {
+    "max_macca": 500_000, "close_after": False,
     "buffs_you": True, "buffs_partner": True, "buff_sound": True,
     "buff_warn_minutes": 5, "buff_critical_seconds": 60,
     "buff_watch_you": [], "buff_watch_partner": [],
-    "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
-    "buff_positions": {},      # {"character": [x, y]}: where the buff overlay sits
+    "buff_position": [],       # [x, y] of the buff overlay in the game window; [] = default
 }
 
 POLL_MS = 100            # how often the overlays follow the game
 SCAN_MS = 2000           # how often new or closed clients are noticed
+VIEW_MS = 500            # how often the window's live parts refresh
 log = logging.getLogger("overlay.app")
 
 
@@ -71,31 +79,52 @@ def _clean(key, value):
     if key == "buff_durations":
         return {str(k): round(v) for k, v in value.items()
                 if str(k).isdigit() and type(v) in (int, float) and v > 0}
-    if key == "buff_positions":
-        return {str(k): [int(v[0]), int(v[1])] for k, v in value.items()
-                if isinstance(v, list) and len(v) == 2 and all(type(n) is int for n in v)}
+    if key == "buff_position":
+        return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
 
 
+def _checked(saved, defaults):
+    """`defaults` with every well-typed value from `saved`."""
+    out = copy.deepcopy(defaults)
+    if not isinstance(saved, dict):
+        return out
+    for key, default in defaults.items():
+        value = saved.get(key, default)
+        if type(value) is type(default) and (type(value) is not int or value > 0):
+            out[key] = _clean(key, value)
+        else:
+            log.warning("settings.json: ignoring %s = %r", key, value)
+    return out
+
+
 def load_settings():
-    """Settings from settings.json; a missing, unreadable or wrong-typed value is the default."""
-    settings = copy.deepcopy(DEFAULTS)
+    """{shared settings..., "characters": {name: settings}, "new_character": settings}.
+
+    The first version kept one set of settings for everyone; those become the settings every
+    character starts with."""
     try:
         with open(SETTINGS_PATH, encoding="utf-8") as f:
             saved = json.load(f)
     except FileNotFoundError:
-        return settings
+        saved = {}
     except (OSError, ValueError) as e:
         log.warning("settings.json unreadable (%s); using defaults", e)
-        return settings
+        saved = {}
     if not isinstance(saved, dict):
-        return settings
-    for key, default in DEFAULTS.items():
-        value = saved.get(key, default)
-        if type(value) is type(default) and (type(value) is not int or value > 0):
-            settings[key] = _clean(key, value)
-        else:
-            log.warning("settings.json: ignoring %s = %r", key, value)
+        saved = {}
+    settings = _checked(saved, GLOBAL_DEFAULTS)
+    if "characters" not in saved:                   # the old, shared format
+        settings["new_character"] = _checked(saved, CHARACTER_DEFAULTS)
+        settings["characters"] = {}
+        for name, pos in (saved.get("buff_positions") or {}).items():
+            character = copy.deepcopy(settings["new_character"])
+            character["buff_position"] = _clean("buff_position", pos) if isinstance(pos, list) else []
+            settings["characters"][str(name)] = character
+    else:
+        settings["new_character"] = _checked(saved.get("new_character"), CHARACTER_DEFAULTS)
+        characters = saved["characters"] if isinstance(saved["characters"], dict) else {}
+        settings["characters"] = {str(n): _checked(c, CHARACTER_DEFAULTS) for n, c in characters.items()}
     return settings
 
 
@@ -113,6 +142,17 @@ def setup_logging(verbose):
 def apply_verbose(verbose):
     for name in ("game", "game.stream", "input", "memory", "reads", "routines"):
         logging.getLogger(name).setLevel(logging.DEBUG if verbose else logging.INFO)
+
+
+def number(text, current, units=True):
+    """A positive whole number from what was typed (500,000 / 500k / 1.5m), else `current`."""
+    text = text.replace(",", "").replace("'", "").replace(" ", "").lower()
+    try:
+        mult = 1_000_000 if units and text.endswith("m") else 1_000 if units and text.endswith("k") else 1
+        value = int(float(text.rstrip("mk") if units else text) * mult)
+        return value if value > 0 else current
+    except ValueError:
+        return current
 
 
 # ---------------------------------------------------------------- one client
@@ -145,6 +185,17 @@ class Client:
             self.name = self.reads.character_name()   # None until a character is logged in
         except Exception:
             pass
+
+    def partner(self):
+        """(name, level) of the summoned partner, or None."""
+        try:
+            if not self.game.partner:
+                return None
+            data = self.game.partner_data()
+            demon = self.game.demons().get(str(data["type"]), {})
+            return demon.get("name", f"Demon {data['type']}"), data.get("level")
+        except Exception:
+            return None
 
     def status_table(self):
         if self._table is None:
@@ -182,133 +233,335 @@ class App:
         self.busy = None             # the Client whose Repair All is running
         self.events = queue.Queue()  # from the repair thread
         self.buffs_unlocked = False
+        self.current = None          # the character whose settings the window shows
+        self.tab = "buffs"
 
         self.root = tk.Tk()
         self.root.title(APP_NAME)
-        self.root.resizable(False, False)
+        self.root.geometry("900x600")
+        self.root.minsize(820, 540)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        self._build_window()
+        T.setup(self.root)
+        self._build()
+        T.dark_title_bar(self.root)
 
-    # ------------------------------------------------------------ the window
+    # ------------------------------------------------------------ settings
 
-    def _build_window(self):
-        pad = dict(padx=8, pady=3)
-        frame = ttk.Frame(self.root, padding=8)
-        frame.grid(sticky="nsew")
-        ttk.Label(frame, text="Clients", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", **pad)
-        self.tree = ttk.Treeview(frame, columns=("state", "last"), height=3, selectmode="none")
-        self.tree.heading("#0", text="Character")
-        self.tree.heading("state", text="Repair window")
-        self.tree.heading("last", text="Last Repair All")
-        self.tree.column("#0", width=120)
-        self.tree.column("state", width=130)
-        self.tree.column("last", width=150)
-        self.tree.grid(row=1, column=0, sticky="ew", **pad)
-
-        tabs = ttk.Notebook(frame)
-        tabs.grid(row=2, column=0, sticky="ew", **pad)
-        tabs.add(self._buffs_tab(tabs), text="Buffs")
-        tabs.add(self._repair_tab(tabs), text="Repair")
-        tabs.add(self._general_tab(tabs), text="General")
-        ttk.Label(frame, text=f"Closing this window quits {APP_NAME}.", foreground="#666").grid(
-            row=3, column=0, sticky="w", **pad)
-
-    def _buffs_tab(self, parent):
-        s, pad = self.settings, dict(padx=8, pady=3)
-        tab = ttk.Frame(parent, padding=6)
-        self.v_you = tk.BooleanVar(value=s["buffs_you"])
-        self.v_partner = tk.BooleanVar(value=s["buffs_partner"])
-        ttk.Checkbutton(tab, text="Show my buffs", variable=self.v_you, command=self._save_form).grid(
-            row=0, column=0, sticky="w", **pad)
-        ttk.Checkbutton(tab, text="Show my partner's buffs", variable=self.v_partner,
-                        command=self._save_form).grid(row=0, column=1, columnspan=2, sticky="w", **pad)
-        self.watch_label = ttk.Label(tab)
-        self.watch_label.grid(row=1, column=0, columnspan=2, sticky="w", **pad)
-        ttk.Button(tab, text="Choose buffs...", command=lambda: BuffPicker(self)).grid(
-            row=1, column=2, sticky="e", **pad)
-        ttk.Label(tab, text="Turn orange with less than (minutes)").grid(row=2, column=0, columnspan=2, sticky="w", **pad)
-        self.v_warn = tk.StringVar(value=str(s["buff_warn_minutes"]))
-        self.v_critical = tk.StringVar(value=str(s["buff_critical_seconds"]))
-        for row, var in ((2, self.v_warn), (3, self.v_critical)):
-            entry = ttk.Entry(tab, textvariable=var, width=6, justify="right")
-            entry.grid(row=row, column=2, sticky="e", **pad)
-            entry.bind("<FocusOut>", lambda e: self._save_form())
-            entry.bind("<Return>", lambda e: self._save_form())
-        ttk.Label(tab, text="Turn red and blink with less than (seconds)").grid(row=3, column=0, columnspan=2, sticky="w", **pad)
-        self.v_sound = tk.BooleanVar(value=s["buff_sound"])
-        ttk.Checkbutton(tab, text="Play a sound when a watched buff runs low or ends", variable=self.v_sound,
-                        command=self._save_form).grid(row=4, column=0, columnspan=3, sticky="w", **pad)
-        self.v_unlocked = tk.BooleanVar(value=False)
-        ttk.Checkbutton(tab, text="Unlock the buff overlay to drag it (in the game window)",
-                        variable=self.v_unlocked, command=self._toggle_unlock).grid(
-            row=5, column=0, columnspan=3, sticky="w", **pad)
-        self._update_watch_label()
-        return tab
-
-    def _repair_tab(self, parent):
-        pad = dict(padx=8, pady=3)
-        tab = ttk.Frame(parent, padding=6)
-        ttk.Label(tab, text="Stop a Repair All once it has spent").grid(row=0, column=0, sticky="w", **pad)
-        self.v_max = tk.StringVar(value=f"{self.settings['max_macca']:,}")
-        entry = ttk.Entry(tab, textvariable=self.v_max, width=14, justify="right")
-        entry.grid(row=0, column=1, sticky="e", **pad)
-        entry.bind("<FocusOut>", lambda e: self._save_form())
-        entry.bind("<Return>", lambda e: self._save_form())
-        self.v_close = tk.BooleanVar(value=self.settings["close_after"])
-        ttk.Checkbutton(tab, text="Close the repair window after Repair All", variable=self.v_close,
-                        command=self._save_form).grid(row=1, column=0, columnspan=2, sticky="w", **pad)
-        return tab
-
-    def _general_tab(self, parent):
-        pad = dict(padx=8, pady=3)
-        tab = ttk.Frame(parent, padding=6)
-        self.v_verbose = tk.BooleanVar(value=self.settings["verbose_log"])
-        ttk.Checkbutton(tab, text="Detailed log", variable=self.v_verbose, command=self._save_form).grid(
-            row=0, column=0, sticky="w", **pad)
-        ttk.Label(tab, text=f"Settings and log: {DATA_DIR}", foreground="#666").grid(row=1, column=0, sticky="w", **pad)
-        return tab
-
-    def _update_watch_label(self):
-        s = self.settings
-        self.watch_label.configure(text=f"Watching {len(s['buff_watch_you'])} buffs for you, "
-                                        f"{len(s['buff_watch_partner'])} for your partner")
-
-    @staticmethod
-    def _number(text, current, scale=True):
-        text = text.replace(",", "").replace("'", "").replace(" ", "").lower()
-        try:
-            mult = 1_000_000 if scale and text.endswith("m") else 1_000 if scale and text.endswith("k") else 1
-            value = int(float(text.rstrip("mk") if scale else text) * mult)
-            return value if value > 0 else current
-        except ValueError:
-            return current
-
-    def _save_form(self):
-        s = self.settings
-        s["max_macca"] = self._number(self.v_max.get(), s["max_macca"])
-        self.v_max.set(f"{s['max_macca']:,}")
-        s["buff_warn_minutes"] = self._number(self.v_warn.get(), s["buff_warn_minutes"], scale=False)
-        s["buff_critical_seconds"] = self._number(self.v_critical.get(), s["buff_critical_seconds"], scale=False)
-        self.v_warn.set(str(s["buff_warn_minutes"]))
-        self.v_critical.set(str(s["buff_critical_seconds"]))
-        s["close_after"] = bool(self.v_close.get())
-        s["verbose_log"] = bool(self.v_verbose.get())
-        s["buffs_you"], s["buffs_partner"] = bool(self.v_you.get()), bool(self.v_partner.get())
-        s["buff_sound"] = bool(self.v_sound.get())
-        apply_verbose(s["verbose_log"])
-        self.save_settings()
-
-    def _toggle_unlock(self):
-        self.buffs_unlocked = bool(self.v_unlocked.get())
+    def char_settings(self, name):
+        """The settings of character `name`, created from the starting settings the first time."""
+        if not name:
+            return copy.deepcopy(CHARACTER_DEFAULTS)
+        characters = self.settings["characters"]
+        if name not in characters:
+            characters[name] = copy.deepcopy(self.settings["new_character"])
+            self.save_settings()
+        return characters[name]
 
     def save_settings(self):
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
             with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.settings, f, indent=2)
+                json.dump(self.settings, f, indent=2, ensure_ascii=False)
         except OSError as e:
             log.error("can't save settings: %s", e)
-        self._update_watch_label()
+
+    # ------------------------------------------------------------ the window
+
+    def _build(self):
+        self.root.columnconfigure(1, weight=1)
+        self.root.rowconfigure(0, weight=1)
+
+        side = tk.Frame(self.root, bg=T.SIDEBAR, width=210)
+        side.grid(row=0, column=0, sticky="ns")
+        side.grid_propagate(False)
+        brand = tk.Frame(side, bg=T.SIDEBAR)
+        brand.pack(fill="x", padx=14, pady=(14, 18))
+        T.label(brand, "◆", bg=T.SIDEBAR, fg=T.ACCENT_HI, font=("Segoe UI", 15)).pack(side="left")
+        T.label(brand, APP_NAME, bg=T.SIDEBAR, font=T.FONT_HEAD).pack(side="left", padx=8)
+        T.label(side, "CHARACTERS", bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", padx=16)
+        self.char_list = tk.Frame(side, bg=T.SIDEBAR)
+        self.char_list.pack(fill="x", pady=(6, 0))
+        self.char_rows = {}
+        bottom = tk.Frame(side, bg=T.SIDEBAR)
+        bottom.pack(side="bottom", fill="x", padx=14, pady=12)
+        self.v_verbose = tk.BooleanVar(value=self.settings["verbose_log"])
+        ttk.Checkbutton(bottom, text="Detailed log", style="Side.TCheckbutton", variable=self.v_verbose,
+                        command=self._save_global).pack(anchor="w")
+        T.label(bottom, f"Closing this window quits\n{APP_NAME}.", bg=T.SIDEBAR, fg=T.FAINT,
+                font=T.FONT_SMALL, justify="left").pack(anchor="w", pady=(8, 0))
+
+        main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
+        main.grid(row=0, column=1, sticky="nsew")
+        self.main = main
+        self._build_header(main)
+        tabs = tk.Frame(main, bg=T.BG)
+        tabs.pack(fill="x", pady=(14, 10))
+        self.tab_buttons = {}
+        for key, text in (("buffs", "Buffs"), ("repair", "Repair")):
+            b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
+            b.pack(side="left", padx=(0, 6))
+            b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
+            self.tab_buttons[key] = b
+        self.pages = {"buffs": self._build_buffs_page(main), "repair": self._build_repair_page(main)}
+        self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
+                             bg=T.BG, fg=T.MUTED)
+        self._show_tab("buffs")
+
+    def _build_header(self, parent):
+        head = T.card(parent, fill="x")
+        inner = tk.Frame(head, bg=T.CARD, padx=16, pady=12)
+        inner.pack(fill="x")
+        left = tk.Frame(inner, bg=T.CARD)
+        left.pack(side="left", fill="x", expand=True)
+        self.h_name = T.label(left, "", font=T.FONT_TITLE)
+        self.h_name.pack(anchor="w")
+        status = tk.Frame(left, bg=T.CARD)
+        status.pack(anchor="w", pady=(2, 0))
+        self.h_dot = T.label(status, "●", font=("Segoe UI", 8))
+        self.h_dot.pack(side="left")
+        self.h_status = T.label(status, "", fg=T.MUTED)
+        self.h_status.pack(side="left", padx=(4, 0))
+        right = tk.Frame(inner, bg=T.CARD)
+        right.pack(side="right")
+        self.h_partner = T.label(right, "", fg=T.TEXT, font=T.FONT_BOLD)
+        self.h_partner.pack(side="left")
+        self.h_pill = T.pill(right, "Summoned", color=T.PINK)
+        self.h_pill.pack(side="left", padx=(8, 0))
+
+    def _section(self, parent, title, subtitle=None):
+        c = T.card(parent, fill="x", pady=(0, 10))
+        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
+        body.pack(fill="x")
+        T.label(body, title, font=T.FONT_HEAD).grid(row=0, column=0, columnspan=4, sticky="w")
+        if subtitle:
+            T.label(body, subtitle, fg=T.MUTED, wraplength=300, justify="left", anchor="w").grid(
+                row=1, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        return body
+
+    def _entry(self, parent, var, width, row, column):
+        e = ttk.Entry(parent, textvariable=var, width=width, justify="right")
+        e.grid(row=row, column=column, sticky="e", pady=3)
+        e.bind("<FocusOut>", lambda _: self._save_form())
+        e.bind("<Return>", lambda _: self._save_form())
+        return e
+
+    def _build_buffs_page(self, parent):
+        page = tk.Frame(parent, bg=T.BG)
+        cols = tk.Frame(page, bg=T.BG)
+        cols.pack(fill="both", expand=True)
+        cols.columnconfigure(0, weight=1, uniform="c")
+        cols.columnconfigure(1, weight=1, uniform="c")
+        left = tk.Frame(cols, bg=T.BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right = tk.Frame(cols, bg=T.BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        body = self._section(left, "Buff overlay", "Shown over the game while this character's window is in front.")
+        self.v_you, self.v_partner, self.v_sound = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.v_warn, self.v_critical = tk.StringVar(), tk.StringVar()
+        for row, text, var in ((2, "Show my buffs", self.v_you), (3, "Show my partner's buffs", self.v_partner),
+                               (4, "Sound when a watched buff runs low or ends", self.v_sound)):
+            ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
+                            command=self._save_form).grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+        T.label(body, "Orange below (minutes)").grid(row=5, column=0, sticky="w", pady=(8, 3))
+        self._entry(body, self.v_warn, 6, 5, 1).grid(pady=(8, 3))
+        T.label(body, "Red and blinking below (seconds)").grid(row=6, column=0, sticky="w")
+        self._entry(body, self.v_critical, 6, 6, 1)
+        body.columnconfigure(0, weight=1)
+
+        body = self._section(left, "Position")
+        self.v_unlocked = tk.BooleanVar(value=False)
+        ttk.Checkbutton(body, text="Unlock to drag it in the game window", style="Card.TCheckbutton",
+                        variable=self.v_unlocked, command=self._toggle_unlock).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        T.label(body, "Untick when done; the place is saved per character.", fg=T.MUTED).grid(
+            row=2, column=0, sticky="w")
+
+        c = T.card(right, fill="both", expand=True)
+        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
+        body.pack(fill="both", expand=True)
+        top = tk.Frame(body, bg=T.CARD)
+        top.pack(fill="x")
+        T.label(top, "Watched buffs", font=T.FONT_HEAD).pack(side="left")
+        ttk.Button(top, text="Choose buffs", style="Accent.TButton", command=self._open_picker).pack(side="right")
+        self.watch_box = tk.Frame(body, bg=T.CARD)
+        self.watch_box.pack(fill="both", expand=True, pady=(10, 0))
+        return page
+
+    def _build_repair_page(self, parent):
+        page = tk.Frame(parent, bg=T.BG)
+        body = self._section(page, "Repair All",
+                             "A button next to Repair in any repair window. It repairs every item the "
+                             "window offers, one by one, and checks each payment.")
+        self.v_max, self.v_close = tk.StringVar(), tk.BooleanVar()
+        T.label(body, "Stop once it has spent (macca)").grid(row=2, column=0, sticky="w", pady=(6, 3))
+        self._entry(body, self.v_max, 14, 2, 1).grid(pady=(6, 3))
+        ttk.Checkbutton(body, text="Close the repair window afterwards", style="Card.TCheckbutton",
+                        variable=self.v_close, command=self._save_form).grid(row=3, column=0, columnspan=2,
+                                                                             sticky="w", pady=3)
+        body.columnconfigure(0, weight=1)
+        body = self._section(page, "Last Repair All")
+        self.r_last = T.label(body, "", fg=T.MUTED)
+        self.r_last.grid(row=1, column=0, sticky="w")
+        return page
+
+    # ------------------------------------------------------------ showing a character
+
+    def _show_tab(self, key):
+        self.tab = key
+        for k, b in self.tab_buttons.items():
+            b.configure(bg=T.ACCENT_SOFT if k == key else T.BG, fg=T.TEXT if k == key else T.MUTED)
+        self._layout()
+
+    def _layout(self):
+        for page in self.pages.values():
+            page.pack_forget()
+        self.empty.pack_forget()
+        if self.current:
+            self.pages[self.tab].pack(fill="both", expand=True)
+        else:
+            self.empty.pack(anchor="w", pady=20)
+
+    def _select(self, name):
+        self.current = name
+        s = self.char_settings(name)
+        self.v_you.set(s["buffs_you"])
+        self.v_partner.set(s["buffs_partner"])
+        self.v_sound.set(s["buff_sound"])
+        self.v_warn.set(str(s["buff_warn_minutes"]))
+        self.v_critical.set(str(s["buff_critical_seconds"]))
+        self.v_max.set(f"{s['max_macca']:,}")
+        self.v_close.set(s["close_after"])
+        self._refresh_view()
+        self._layout()
+
+    def _names(self):
+        live = {c.name for c in self.clients.values() if c.name}
+        return sorted(live | set(self.settings["characters"]), key=lambda n: (n not in live, n.lower())), live
+
+    def _client_of(self, name):
+        return next((c for c in self.clients.values() if c.name == name), None)
+
+    def _refresh_sidebar(self):
+        names, live = self._names()
+        if list(self.char_rows) != names:
+            for row in self.char_rows.values():
+                row["frame"].destroy()
+            self.char_rows = {}
+            for name in names:
+                f = tk.Frame(self.char_list, bg=T.SIDEBAR, cursor="hand2")
+                f.pack(fill="x", padx=8, pady=1)
+                bar = tk.Frame(f, bg=T.SIDEBAR, width=3)
+                bar.pack(side="left", fill="y")
+                dot = T.label(f, "●", bg=T.SIDEBAR, font=("Segoe UI", 8))
+                dot.pack(side="left", padx=(10, 6), pady=7)
+                text = tk.Frame(f, bg=T.SIDEBAR)
+                text.pack(side="left")
+                n = T.label(text, name, bg=T.SIDEBAR, font=T.FONT_BOLD)
+                n.pack(anchor="w")
+                sub = T.label(text, "", bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_SMALL)
+                sub.pack(anchor="w")
+                for w in (f, bar, dot, text, n, sub):
+                    w.bind("<Button-1>", lambda e, nm=name: self._select(nm))
+                self.char_rows[name] = {"frame": f, "bar": bar, "dot": dot, "parts": (f, dot, text, n, sub), "sub": sub}
+        if self.current not in names:
+            self.current = None
+            if names:
+                self._select(names[0])
+            else:
+                self._layout()
+        for name, row in self.char_rows.items():
+            selected, online = name == self.current, name in live
+            bg = T.ACCENT_SOFT if selected else T.SIDEBAR
+            for w in row["parts"]:
+                w.configure(bg=bg)
+            row["bar"].configure(bg=T.ACCENT_HI if selected else T.SIDEBAR)
+            row["dot"].configure(fg=T.GREEN if online else T.FAINT)
+            row["sub"].configure(text="in game" if online else "offline")
+
+    def _refresh_view(self):
+        self._refresh_sidebar()
+        name = self.current
+        if not name:
+            return
+        client = self._client_of(name)
+        self.h_name.configure(text=name)
+        if client:
+            self.h_dot.configure(fg=T.GREEN)
+            self.h_status.configure(text=f"In game  ·  {client.repair.state}")
+            partner = client.partner()
+        else:
+            self.h_dot.configure(fg=T.FAINT)
+            self.h_status.configure(text="Not in game")
+            partner = None
+        if partner:
+            pname, plevel = partner
+            self.h_partner.configure(text=f"{pname}  ·  Lv {plevel}" if plevel else pname)
+            self.h_pill.pack(side="left", padx=(8, 0))
+        else:
+            self.h_partner.configure(text="No partner summoned" if client else "")
+            self.h_pill.pack_forget()
+        self.r_last.configure(text=(client.repair.last_result if client else "") or "Nothing repaired yet")
+        self._refresh_watched(client)
+
+    def _refresh_watched(self, client):
+        for w in self.watch_box.winfo_children():
+            w.destroy()
+        s = self.char_settings(self.current)
+        table = self.status_table()
+        live = client.buffs.rows if client else {}
+        for who, title, enabled in (("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])):
+            watch = s[f"buff_watch_{who}"]
+            head = T.label(self.watch_box, title + ("" if enabled else "  ·  hidden"), fg=T.FAINT, font=T.FONT_LABEL)
+            head.pack(anchor="w", pady=(6, 2))
+            if not watch:
+                T.label(self.watch_box, "None chosen", fg=T.MUTED).pack(anchor="w")
+                continue
+            rows = {r.sid: r for r in live.get(who, [])}
+            for sid in watch:
+                line = tk.Frame(self.watch_box, bg=T.CARD)
+                line.pack(fill="x", pady=1)
+                status = table.get(sid)
+                T.label(line, status.name if status else f"Status {sid}").pack(side="left")
+                row = rows.get(sid)
+                if row is None:
+                    text, color = "", T.MUTED
+                elif row.state == "missing":
+                    text, color = "missing", T.RED
+                elif row.state == "untimed":
+                    text, color = "on", T.MUTED
+                else:
+                    text = B.time_text(row.left)
+                    color = {"warn": T.ORANGE, "critical": T.RED}.get(row.state, T.TEXT)
+                T.label(line, text, fg=color, font=T.FONT_BOLD).pack(side="right")
+
+    # ------------------------------------------------------------ saving the form
+
+    def _save_form(self):
+        if not self.current:
+            return
+        s = self.char_settings(self.current)
+        s["buffs_you"], s["buffs_partner"] = bool(self.v_you.get()), bool(self.v_partner.get())
+        s["buff_sound"] = bool(self.v_sound.get())
+        s["buff_warn_minutes"] = number(self.v_warn.get(), s["buff_warn_minutes"], units=False)
+        s["buff_critical_seconds"] = number(self.v_critical.get(), s["buff_critical_seconds"], units=False)
+        s["max_macca"] = number(self.v_max.get(), s["max_macca"])
+        s["close_after"] = bool(self.v_close.get())
+        self.v_warn.set(str(s["buff_warn_minutes"]))
+        self.v_critical.set(str(s["buff_critical_seconds"]))
+        self.v_max.set(f"{s['max_macca']:,}")
+        self.save_settings()
+
+    def _save_global(self):
+        self.settings["verbose_log"] = bool(self.v_verbose.get())
+        apply_verbose(self.settings["verbose_log"])
+        self.save_settings()
+
+    def _toggle_unlock(self):
+        self.buffs_unlocked = bool(self.v_unlocked.get())
+
+    def _open_picker(self):
+        if self.current:
+            BuffPicker(self, self.current, on_change=self._refresh_view)
 
     # ------------------------------------------------------------ status names
 
@@ -369,21 +622,14 @@ class App:
         for client in list(self.clients.values()):
             client.repair.follow()
             client.buffs.tick()
-        self._show_clients()
         self.root.after(POLL_MS, self.poll)
 
-    def _show_clients(self):
-        shown = set(self.tree.get_children())
-        for pid, client in self.clients.items():
-            iid = str(pid)
-            values = (client.repair.state, client.repair.last_result)
-            if iid in shown:
-                self.tree.item(iid, text=client.label(), values=values)
-                shown.discard(iid)
-            else:
-                self.tree.insert("", "end", iid=iid, text=client.label(), values=values)
-        for iid in shown:
-            self.tree.delete(iid)
+    def view(self):
+        try:
+            self._refresh_view()
+        except Exception:
+            log.exception("window refresh failed")
+        self.root.after(VIEW_MS, self.view)
 
     # ------------------------------------------------------------ Repair All
 
@@ -395,7 +641,7 @@ class App:
         client.repair.say("Repairing...")
         for c in self.clients.values():
             c.repair.draw()
-        settings = dict(self.settings)
+        settings = dict(self.char_settings(client.name))
         threading.Thread(target=self.work, args=(client, settings), daemon=True).start()
 
     def work(self, client, settings):
@@ -439,6 +685,7 @@ class App:
     def run(self):
         self.scan()
         self.root.after(POLL_MS, self.poll)
+        self.root.after(VIEW_MS, self.view)
         self.root.mainloop()
 
     def quit(self):

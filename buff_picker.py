@@ -1,53 +1,59 @@
-"""The buff picker: choose which buffs the overlay watches, for you and for your partner.
+"""The buff picker: choose which buffs one character's overlay watches, for the character and
+for its partner.
 
 Every status effect of the game, grouped by what it does, with the ones active on any open
 client in an "Active now" group at the top. Click the You or Partner column to watch a buff
 there. A selected buff's full duration (for its bar) can be set by hand here; otherwise it is
-learned the next time the buff is put on.
+learned the next time the buff is put on. Durations are shared by all characters.
 """
 import tkinter as tk
 from tkinter import ttk
 
 import buffs as B
+import theme as T
 
 ON, OFF = "☑", "☐"
 ACTIVE = "Active now"
 
 
 class BuffPicker:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, name, on_change=None):
+        self.app, self.name, self.on_change = app, name, on_change
+        self.settings = app.char_settings(name)
         self.table = app.status_table()
         self.active = app.active_effects()
 
-        self.top = tk.Toplevel(app.root)
-        self.top.title("Choose buffs")
-        self.top.geometry("640x560")
-        self.top.minsize(520, 400)
+        self.top = tk.Toplevel(app.root, bg=T.BG)
+        self.top.title(f"Choose buffs for {name}")
+        self.top.geometry("660x580")
+        self.top.minsize(540, 420)
         self.top.transient(app.root)
-        frame = ttk.Frame(self.top, padding=8)
+        T.dark_title_bar(self.top)
+        frame = tk.Frame(self.top, bg=T.BG, padx=14, pady=12)
         frame.pack(fill="both", expand=True)
 
-        search = ttk.Frame(frame)
-        search.pack(fill="x")
-        ttk.Label(search, text="Search").pack(side="left")
+        T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
+        T.label(frame, "Click You or Partner to watch a buff. Active now lists what your open clients have on.",
+                bg=T.BG, fg=T.MUTED).pack(anchor="w", pady=(0, 8))
         self.query = tk.StringVar()
-        entry = ttk.Entry(search, textvariable=self.query)
-        entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        entry = ttk.Entry(frame, textvariable=self.query)
+        entry.pack(fill="x")
         self.query.trace_add("write", lambda *_: self.fill())
         entry.focus_set()
 
-        body = ttk.Frame(frame)
-        body.pack(fill="both", expand=True, pady=6)
+        body = T.card(frame, fill="both", expand=True, pady=8)
         self.tree = ttk.Treeview(body, columns=("you", "partner", "duration"), selectmode="browse")
-        self.tree.heading("#0", text="Buff")
-        self.tree.heading("you", text="You")
-        self.tree.heading("partner", text="Partner")
-        self.tree.heading("duration", text="Full duration")
+        self.tree.heading("#0", text="BUFF", anchor="w")
+        self.tree.heading("you", text="YOU")
+        self.tree.heading("partner", text="PARTNER")
+        self.tree.heading("duration", text="FULL DURATION", anchor="w")
         self.tree.column("#0", width=330)
         self.tree.column("you", width=50, anchor="center", stretch=False)
-        self.tree.column("partner", width=60, anchor="center", stretch=False)
+        self.tree.column("partner", width=66, anchor="center", stretch=False)
         self.tree.column("duration", width=150, stretch=False)
+        self.tree.tag_configure("group", foreground=T.MUTED, font=T.FONT_BOLD)
+        self.tree.tag_configure("watched", foreground=T.TEXT)
+        self.tree.tag_configure("plain", foreground="#c9c9d4")
         scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -55,17 +61,17 @@ class BuffPicker:
         self.tree.bind("<Button-1>", self._click)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_selected())
 
-        self.info = ttk.Label(frame, text="Click You or Partner to watch a buff.", wraplength=600, justify="left")
+        self.info = T.label(frame, " ", bg=T.BG, fg=T.MUTED, wraplength=620, justify="left", anchor="w")
         self.info.pack(fill="x")
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=(6, 0))
-        ttk.Label(row, text="Full duration of the selected buff:").pack(side="left")
+        row = tk.Frame(frame, bg=T.BG)
+        row.pack(fill="x", pady=(8, 0))
+        T.label(row, "Full duration of the selected buff", bg=T.BG).pack(side="left")
         self.minutes = tk.StringVar()
-        ttk.Entry(row, textvariable=self.minutes, width=8, justify="right").pack(side="left", padx=4)
-        ttk.Label(row, text="minutes").pack(side="left")
-        ttk.Button(row, text="Set", command=self._set_duration).pack(side="left", padx=(8, 0))
-        ttk.Button(row, text="Use learned", command=self._clear_duration).pack(side="left", padx=4)
-        ttk.Button(row, text="Close", command=self.top.destroy).pack(side="right")
+        ttk.Entry(row, textvariable=self.minutes, width=7, justify="right").pack(side="left", padx=6)
+        T.label(row, "minutes", bg=T.BG, fg=T.MUTED).pack(side="left")
+        ttk.Button(row, text="Set", style="Ghost.TButton", command=self._set_duration).pack(side="left", padx=(10, 0))
+        ttk.Button(row, text="Use learned", style="Ghost.TButton", command=self._clear_duration).pack(side="left", padx=6)
+        ttk.Button(row, text="Done", style="Accent.TButton", command=self.top.destroy).pack(side="right")
         self.fill()
 
     # ------------------------------------------------------------ the list
@@ -87,14 +93,18 @@ class BuffPicker:
         searching = bool(self.query.get().strip())
         for group, statuses in self._groups():
             watched = sum(1 for s in statuses if self._watched(s.id, "you") or self._watched(s.id, "partner"))
-            label = f"{group}  ({len(statuses)}{f', {watched} watched' if watched else ''})"
-            parent = self.tree.insert("", "end", iid=f"g:{group}", text=label,
+            label = f"{group}  ·  {len(statuses)}{f'  ·  {watched} watched' if watched else ''}"
+            parent = self.tree.insert("", "end", iid=f"g:{group}", text=label, tags=("group",),
                                       open=searching or group == ACTIVE)
             for s in statuses:
-                self.tree.insert(parent, "end", iid=f"{group}:{s.id}", text=s.name, values=self._values(s.id))
+                self.tree.insert(parent, "end", iid=f"{group}:{s.id}", text=s.name, values=self._values(s.id),
+                                 tags=(self._tag(s.id),))
 
     def _watched(self, sid, who):
-        return sid in self.app.settings[f"buff_watch_{who}"]
+        return sid in self.settings[f"buff_watch_{who}"]
+
+    def _tag(self, sid):
+        return "watched" if self._watched(sid, "you") or self._watched(sid, "partner") else "plain"
 
     def _values(self, sid):
         return (ON if self._watched(sid, "you") else OFF, ON if self._watched(sid, "partner") else OFF,
@@ -103,15 +113,15 @@ class BuffPicker:
     def _duration_text(self, sid):
         override = self.app.settings["buff_durations"].get(str(sid))
         if override:
-            return f"{B.time_text(override)} (set)"
+            return f"{B.time_text(override)}  (set)"
         learned = self.app.durations.learned.get(sid)
-        return f"{B.time_text(learned)} (learned)" if learned else "not learned yet"
+        return f"{B.time_text(learned)}  (learned)" if learned else "not learned yet"
 
     def _refresh(self, sid):
         for group in self.tree.get_children():
             iid = f"{group[2:]}:{sid}"
             if self.tree.exists(iid):
-                self.tree.item(iid, values=self._values(sid))
+                self.tree.item(iid, values=self._values(sid), tags=(self._tag(sid),))
 
     # ------------------------------------------------------------ clicks
 
@@ -122,13 +132,18 @@ class BuffPicker:
             return
         sid = int(iid.rsplit(":", 1)[1])
         who = "you" if column == "#1" else "partner"
-        watch = self.app.settings[f"buff_watch_{who}"]
+        watch = self.settings[f"buff_watch_{who}"]
         if sid in watch:
             watch.remove(sid)
         else:
             watch.append(sid)
-        self.app.save_settings()
+        self._changed()
         self._refresh(sid)
+
+    def _changed(self):
+        self.app.save_settings()
+        if self.on_change:
+            self.on_change()
 
     def _selected(self):
         sel = self.tree.selection()
@@ -141,7 +156,7 @@ class BuffPicker:
         if sid is None:
             return
         s = self.table.get(sid)
-        self.info.configure(text=f"{s.name} (ID {sid}): {s.description}" if s else f"ID {sid}")
+        self.info.configure(text=f"{s.name}  ·  ID {sid}  ·  {s.description}" if s else f"ID {sid}")
         override = self.app.settings["buff_durations"].get(str(sid))
         self.minutes.set(f"{override / 60:g}" if override else "")
 
@@ -154,7 +169,7 @@ class BuffPicker:
         if sid is None or minutes <= 0:
             return
         self.app.settings["buff_durations"][str(sid)] = round(minutes * 60)
-        self.app.save_settings()
+        self._changed()
         self._refresh(sid)
 
     def _clear_duration(self):
@@ -163,5 +178,5 @@ class BuffPicker:
             return
         self.app.settings["buff_durations"].pop(str(sid), None)
         self.minutes.set("")
-        self.app.save_settings()
+        self._changed()
         self._refresh(sid)

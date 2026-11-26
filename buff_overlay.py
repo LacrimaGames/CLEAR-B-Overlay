@@ -46,6 +46,7 @@ class BuffOverlay:
         self.app, self.client = app, client
         self.trackers = {"you": B.Tracker(app.durations), "partner": B.Tracker(app.durations)}
         self.sections = []          # [(title, [Row])] from the last read
+        self.rows = {}              # {"you" | "partner": [Row]} from the last read
         self.read_at = 0.0
         self.visible = False
         self.unlocked = None        # click-through state the window has now
@@ -68,9 +69,11 @@ class BuffOverlay:
 
     def read(self):
         """Read the client's and its partner's effects, and turn them into lines."""
-        client, s = self.client, self.app.settings
+        client = self.client
+        s = self.app.char_settings(client.name)          # this character's own settings
         table = client.status_table()
-        overrides = {int(k): v for k, v in s["buff_durations"].items()}
+        # durations are facts about the game, the same for every character
+        overrides = {int(k): v for k, v in self.app.settings["buff_durations"].items()}
         warn, critical = s["buff_warn_minutes"] * 60, s["buff_critical_seconds"]
         sections, alerts = [], []
         targets = []
@@ -83,9 +86,11 @@ class BuffOverlay:
             if partner is not None:
                 targets.append(("partner", "Partner", partner.get("effects", {}), partner.get("effectsLeft", {}),
                                 s["buff_watch_partner"]))
+        self.rows = {}
         for key, title, effects, left, watch in targets:
             rows, new = self.trackers[key].update(effects, left, watch, table, overrides, warn, critical)
             sections.append((title, rows))
+            self.rows[key] = rows       # for the app window's "Watched buffs" card
             alerts += new
         self.sections = sections
         self.app.durations.flush()
@@ -161,8 +166,8 @@ class BuffOverlay:
     # ------------------------------------------------------------ placing
 
     def _offset(self):
-        x, y = self.app.settings["buff_positions"].get(self.client.label(), DEFAULT_OFFSET)
-        return x, y
+        position = self.app.char_settings(self.client.name)["buff_position"]
+        return tuple(position) if position else DEFAULT_OFFSET
 
     def _place(self):
         ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
@@ -186,7 +191,7 @@ class BuffOverlay:
         dx, dy = self.top.winfo_x() - ox, self.top.winfo_y() - oy
         if dx + WIDTH / 2 > cw / 2:              # right half: keep it to the right edge
             dx = dx - cw
-        self.app.settings["buff_positions"][self.client.label()] = [dx, dy]
+        self.app.char_settings(self.client.name)["buff_position"] = [dx, dy]
         self.app.save_settings()
 
     # ------------------------------------------------------------ every tick
