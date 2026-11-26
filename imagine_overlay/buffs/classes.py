@@ -1,0 +1,100 @@
+"""The class picker: a character's classes choose which buffs its overlay watches.
+
+Shown once for each new character, and again from "Classes" in the app. Every class lists the
+buffs it adds; applying a new choice swaps the old classes' buffs for the new ones and keeps
+buffs picked by hand.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from . import presets as P
+from .. import theme as T
+
+
+class ClassPicker:
+    def __init__(self, app, name, on_done=None):
+        self.app, self.name, self.on_done = app, name, on_done
+        self.settings = app.char_settings(name)
+        self.table = app.status_table()
+        chosen, demon = set(self.settings["classes"]), set(self.settings["classes_demon"])
+
+        self.top = tk.Toplevel(app.root, bg=T.BG)
+        self.top.title(f"Classes of {name}")
+        self.top.geometry("820x780")
+        self.top.minsize(700, 640)
+        self.top.protocol("WM_DELETE_WINDOW", self.skip)
+        T.dark_title_bar(self.top)
+        self.top.lift()
+        self.top.focus_force()
+        frame = tk.Frame(self.top, bg=T.BG, padx=16, pady=12)
+        frame.pack(fill="both", expand=True)
+
+        T.label(frame, f"Which classes does {name} play?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
+        T.paragraph(frame, "Tick every class you use. Their buffs are added to the overlay's watched "
+                           "buffs; you can change them any time with Classes or Choose buffs.",
+                    bg=T.BG).pack(fill="x", pady=(0, 8))
+
+        buttons = tk.Frame(frame, bg=T.BG)
+        buttons.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="Apply", style="Accent.TButton", command=self.apply).pack(side="right")
+        ttk.Button(buttons, text="Skip", style="Ghost.TButton", command=self.skip).pack(side="right", padx=8)
+
+        grid = tk.Frame(frame, bg=T.BG)
+        grid.pack(fill="both", expand=True)
+        grid.columnconfigure(0, weight=1, uniform="c")
+        grid.columnconfigure(1, weight=1, uniform="c")
+        self.picked, self.demon = {}, {}
+        for i, c in enumerate(P.CLASSES):
+            card = T.card(grid)
+            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=4, pady=4)
+            body = tk.Frame(card, bg=T.CARD, padx=10, pady=6)
+            body.pack(fill="both", expand=True)
+            self.picked[c.key] = tk.BooleanVar(value=c.key in chosen)
+            ttk.Checkbutton(body, text=c.name, style="Card.TCheckbutton", variable=self.picked[c.key],
+                            command=self._sync).pack(anchor="w")
+            T.paragraph(body, self._buff_text(c), fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x")
+            if c.demon_option:
+                self.demon[c.key] = tk.BooleanVar(value=c.key in demon)
+                box = ttk.Checkbutton(body, text="Also watch these on my demon", style="Card.TCheckbutton",
+                                      variable=self.demon[c.key])
+                box.pack(anchor="w", pady=(2, 0))
+                self.demon[c.key].box = box
+            if c.note:
+                T.paragraph(body, c.note, fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x", pady=(2, 0))
+        self._sync()
+
+    def _name(self, sid):
+        status = self.table.get(sid)
+        return status.name if status else f"Status {sid}"
+
+    def _buff_text(self, c):
+        parts = []
+        for label, entries in (("", c.you), ("Demon: ", c.partner), ("Party: ", c.party), ("Target: ", c.target)):
+            names = []
+            for entry in entries:
+                sid, needs = entry if isinstance(entry, tuple) else (entry, None)
+                names.append(self._name(sid) + (f" (with {P.BY_KEY[needs].name})" if needs else ""))
+            if names:
+                parts.append(label + ", ".join(names))
+        return "\n".join(parts)
+
+    def _sync(self):
+        """The demon box only counts, and only works, for a ticked class."""
+        for key, var in self.demon.items():
+            var.box.state(["!disabled"] if self.picked[key].get() else ["disabled"])
+
+    def apply(self):
+        classes = [k for k, v in self.picked.items() if v.get()]
+        demon = [k for k, v in self.demon.items() if v.get() and k in classes]
+        P.apply_classes(self.settings, classes, demon)
+        self._close()
+
+    def skip(self):
+        self.settings["classes_asked"] = True
+        self._close()
+
+    def _close(self):
+        self.app.save_settings()
+        self.top.destroy()
+        if self.on_done:
+            self.on_done()

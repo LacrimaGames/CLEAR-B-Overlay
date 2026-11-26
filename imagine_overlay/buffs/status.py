@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 
 from ..storage import DATA_DIR, atomic_write
+from .presets import BUNDLES, BUNDLE_BASE, pick
 
 log = logging.getLogger("buffs")
 
@@ -67,6 +68,16 @@ def read_status_table(m):
         icon, sort = struct.unpack_from("<HH", rec, 300)
         name = _text(rec[4:40]) or f"Status {sid}"
         table[sid] = Status(sid, name, _text(rec[40:300]), icon, sort)
+    return add_bundles(table)
+
+
+def add_bundles(table):
+    """`table` with the bundles (presets.BUNDLES) as statuses, shown with their first member's
+    icon and grouped with it."""
+    for bid, bundle in BUNDLES.items():
+        first = next((table[sid] for slot in bundle.slots for sid in slot if sid in table), None)
+        table[bid] = Status(bid, bundle.name, bundle.description,
+                            first.icon if first else 0, first.sort if first else 0)
     return table
 
 
@@ -74,7 +85,8 @@ def save_table_cache(table):
     """Keep the names for the buff picker, for when no client is open."""
     try:
         atomic_write(TABLE_CACHE, json.dumps([[s.id, s.name, s.description, s.icon, s.sort]
-                                              for s in table.values()], ensure_ascii=False))
+                                              for s in table.values() if s.id < BUNDLE_BASE],
+                                             ensure_ascii=False))
     except OSError as e:
         log.warning("can't cache the status table: %s", e)
 
@@ -82,7 +94,7 @@ def save_table_cache(table):
 def load_table_cache():
     try:
         with open(TABLE_CACHE, encoding="utf-8") as f:
-            return {row[0]: Status(*row) for row in json.load(f)}
+            return add_bundles({row[0]: Status(*row) for row in json.load(f) if row[0] < BUNDLE_BASE})
     except (OSError, ValueError, TypeError):
         return {}
 
@@ -149,8 +161,12 @@ class Durations:
         self.dirty, self.saved_at = False, 0.0
 
     def full(self, sid, overrides):
-        """The full duration of `sid`, or None if not known yet."""
-        return overrides.get(sid) or self.learned.get(sid)
+        """The full duration of `sid`, or None if not known yet. A bundle's is its longest
+        known member's."""
+        known = overrides.get(sid) or self.learned.get(sid)
+        if known or sid not in BUNDLES:
+            return known
+        return max((self.full(m, overrides) or 0 for m in BUNDLES[sid].members), default=0) or None
 
     def observe(self, sid, left, fresh):
         """Learn from a time left: a fresh or refreshed buff shows its full duration."""
@@ -230,14 +246,18 @@ class Tracker:
         for sid in watch:
             status = table.get(sid)
             name = status.name if status else f"Status {sid}"
-            if sid not in current:
+            on = sid                       # the status that shows this entry's time
+            if sid in BUNDLES:
+                on = pick(BUNDLES[sid], current)
+            if on not in current:
                 row = Row(sid, name, None, self.durations.full(sid, overrides), "missing")
-            elif current[sid] is None:
+            elif current[on] is None:
                 row = Row(sid, name, None, None, "untimed")
             else:
-                left = current[sid]
+                left = current[on]
                 state = "critical" if left <= critical_seconds else "warn" if left <= warn_seconds else "ok"
-                row = Row(sid, name, left, self.durations.full(sid, overrides), state)
+                full = overrides.get(sid) or self.durations.full(on, overrides)
+                row = Row(sid, name, left, full, state)
             before = self.states.get(sid)
             if not first_read and before != row.state:
                 if row.state == "critical" and before in ("ok", "warn"):

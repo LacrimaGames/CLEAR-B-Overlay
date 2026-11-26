@@ -7,6 +7,8 @@ GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x8
 WS_EX_TOOLWINDOW = 0x80
 WS_EX_NOACTIVATE = 0x08000000  # clicking it never takes focus from the game
+WS_EX_TRANSPARENT = 0x20        # the mouse goes through it
+WS_EX_LAYERED = 0x80000
 
 
 def game_window(pid):
@@ -90,6 +92,18 @@ def force_foreground(hwnd):
             user32.AttachThreadInput(mine, theirs, False)
 
 
+def bring_to_front(toplevel):
+    """Show a Tk toplevel in front of everything and give it the focus (from a quick panel the
+    app itself isn't the active program, so Tk's own focus_force isn't enough)."""
+    toplevel.update_idletasks()
+    toplevel.deiconify()
+    toplevel.lift()
+    toplevel.attributes("-topmost", True)
+    toplevel.after(300, lambda: toplevel.winfo_exists() and toplevel.attributes("-topmost", False))
+    force_foreground(toplevel_hwnd(toplevel))
+    toplevel.focus_force()
+
+
 def move_window(toplevel, x, y):
     """Move a Tk toplevel to screen (x, y), on top, without activating it."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
@@ -97,12 +111,13 @@ def move_window(toplevel, x, y):
     user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
 
 
-def overlay_style(toplevel):
+def overlay_style(toplevel, click_through=False):
     """Make a Tk toplevel an overlay: always on top, no taskbar entry, and never taking focus
-    from the game. It does take mouse clicks, so they never reach the game (where a click on
-    the ground moves the character)."""
+    from the game. Normally it takes mouse clicks, so they never reach the game (where a click
+    on the ground moves the character); `click_through` lets the mouse go through it instead."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
     style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    style = style | WS_EX_TRANSPARENT | WS_EX_LAYERED if click_through else style & ~WS_EX_TRANSPARENT
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
 
 

@@ -1,0 +1,198 @@
+"""The target frame and the party frames.
+
+Target frame: like an MMO's target frame. Every effect seen on an enemy (the target, or any
+enemy nearby) is remembered, and the app offers the new ones for the target tracker
+(App.saw_on_enemy).
+ The targeted enemy's (or player's) name, its HP as a
+bar with numbers, and the status effects on it with their seconds left. The game doesn't say
+who put an effect on, so all are shown; the ones this character watches on the target (its
+classes' debuffs, or picked by hand) come first, outlined, and can show greyed while off.
+
+Party frames: each other party member with an HP and MP bar and the buffs this character
+watches on the party, each lit with its seconds left, or greyed while missing; their demons
+too, if wanted. A member too far away for the client to see shows only its HP and MP.
+"""
+from . import world
+from .floating import COLORS, Floating, shows_off, watched_states
+from .presets import BUNDLES
+
+PAD = 6
+
+
+class TargetFrame(Floating):
+    title = "IMAGINE Overlay: target"
+    position_key = "target_position"
+    anchor = (0.5, 0.0)        # top centre
+    default = (0, 90)
+    kind = "target"
+
+    def __init__(self, overlay):
+        super().__init__(overlay)
+        self.unit = None
+        self.reads = 0
+
+    def enabled(self):
+        return self.settings()["target_enabled"]
+
+    def has_content(self):
+        return self.unit is not None
+
+    def read(self):
+        self.unit = world.target(self.overlay.client) if self.enabled() else None
+        # learning which debuffs exist: from the target, and every few reads from all enemies near
+        if self.unit and self.unit.enemy and self.unit.effects:
+            self.app.saw_on_enemy(self.unit.effects)
+        self.reads += 1
+        if self.reads % 4 == 0:
+            seen = world.enemy_effects(self.overlay.client)
+            if seen:
+                self.app.saw_on_enemy(seen)
+
+    def _effects(self):
+        """[(status ID, seconds left or None, watched, on)] on the target: watched ones first,
+        and watched ones that are off where the settings want them shown."""
+        s = self.settings()
+        u = self.unit
+        watch = s["buff_watch_target"]
+        members = {}
+        for sid in watch:
+            for m in (BUNDLES[sid].members if sid in BUNDLES else (sid,)):
+                members.setdefault(m, len(members))
+        effects = [(sid, u.left.get(sid), sid in members, True) for sid in (u.effects or {})]
+        for sid, left, on in watched_states(u.effects or {}, u.left, watch):
+            if not on and shows_off(s, "target", sid):
+                effects.append((sid, None, True, False))
+                members.setdefault(sid, len(members))
+        far = float("inf")
+        effects.sort(key=lambda e: (not e[2], members.get(e[0], 0), e[1] if e[1] is not None else far))
+        return effects
+
+    def _dims(self):
+        s = self.settings()
+        return s["target_width"], s["target_icon"], self.font(s["target_text"] + 1, True), \
+            self.font(s["target_text"]), self.font(max(6, s["target_text"] - 1), True)
+
+    def size(self):
+        width, icon, big, normal, small = self._dims()
+        h = PAD + big.metrics("linespace") + 4 + normal.metrics("linespace") + 6
+        effects = self._effects() if self.unit else []
+        if effects:
+            per_line = max(1, (width - 2 * PAD) // (icon + 6))
+            lines = -(-len(effects) // per_line)
+            h += lines * (icon + 6 + small.metrics("linespace") + 2)
+        return width, h + PAD
+
+    def paint(self, c, w, h):
+        if not self.unit:
+            return
+        width, icon, big, normal, small = self._dims()
+        u = self.unit
+        c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        y = PAD
+        line = big.metrics("linespace")
+        pct = f"{u.hp_fraction * 100:.0f}%" if u.hp_fraction is not None else ""
+        c.create_text(w - PAD, y + line / 2, text=pct, anchor="e", fill=COLORS["text"], font=big)
+        c.create_text(PAD, y + line / 2, text=self.fit(u.name, big, w - 3 * PAD - big.measure("100%")),
+                      anchor="w", fill=COLORS["text"], font=big)
+        y += line + 4
+        bar_h = normal.metrics("linespace")
+        self.hp_bar(c, PAD, y, w - 2 * PAD, bar_h, u.hp_fraction)
+        if u.hp is not None and u.max_hp:
+            c.create_text(w / 2, y + bar_h / 2, text=f"{u.hp:,} / {u.max_hp:,}", fill=COLORS["text"], font=normal)
+        y += bar_h + 6
+        x = PAD
+        for sid, left, mine, on in self._effects():
+            if x + icon > w - PAD:
+                x, y = PAD, y + icon + 6 + small.metrics("linespace") + 2
+            if mine and on:
+                c.create_rectangle(x - 3, y - 3, x + icon + 2, y + icon + 2, outline=COLORS["mine"], width=2)
+            self.icon(c, sid, x, y, icon, left, on, small)
+            x += icon + 6
+
+
+class PartyFrames(Floating):
+    title = "IMAGINE Overlay: party"
+    position_key = "party_position"
+    anchor = (0.0, 0.5)        # left middle
+    default = (16, 0)
+    kind = "party"
+
+    def __init__(self, overlay):
+        super().__init__(overlay)
+        self.members = []
+
+    def enabled(self):
+        return self.settings()["party_enabled"]
+
+    def has_content(self):
+        return bool(self.members)
+
+    def read(self):
+        self.members = world.party(self.overlay.client) if self.enabled() else []
+
+    def _units(self):
+        demons = self.settings()["party_demons"]
+        for m in self.members:
+            yield m, False
+            if demons and m.demon:
+                yield m.demon, True
+
+    def _dims(self):
+        s = self.settings()
+        return s["party_width"], s["party_icon"], self.font(s["party_text"], True), \
+            self.font(max(6, s["party_text"] - 1), True)
+
+    def _shown(self, unit):
+        """[(status ID, seconds left, on)] of the party buffs to show on `unit`."""
+        s = self.settings()
+        return [(sid, left, on) for sid, left, on in watched_states(unit.effects or {}, unit.left,
+                                                                    s["buff_watch_party"])
+                if on or shows_off(s, "party", sid)]
+
+    def _unit_h(self, unit, demon):
+        width, icon, name, small = self._dims()
+        h = name.metrics("linespace") + 2 + 6 + (0 if demon else 4)
+        watch = self._shown(unit)
+        if watch and unit.effects is not None:
+            per_line = max(1, (width - 2 * PAD) // (icon + 6))
+            h += -(-len(watch) // per_line) * (icon + 6 + small.metrics("linespace") + 2)
+        elif unit.effects is None:
+            h += small.metrics("linespace")
+        return h + 6
+
+    def size(self):
+        width = self._dims()[0]
+        return width, PAD + sum(self._unit_h(u, d) for u, d in self._units()) + PAD if self.members else 50
+
+    def paint(self, c, w, h):
+        if not self.members:
+            return
+        width, icon, name_font, small = self._dims()
+        c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        y = PAD
+        for unit, demon in self._units():
+            x0 = PAD + (10 if demon else 0)
+            line = name_font.metrics("linespace")
+            c.create_text(x0, y + line / 2, text=self.fit(unit.name, name_font, w - x0 - PAD),
+                          anchor="w", fill=COLORS["head"] if demon else COLORS["text"], font=name_font)
+            y += line + 2
+            self.hp_bar(c, x0, y, w - x0 - PAD, 5, unit.hp_fraction)
+            y += 6
+            if not demon:
+                if unit.max_mp:
+                    self.hp_bar(c, x0, y, w - x0 - PAD, 3, unit.mp / unit.max_mp, COLORS["mp"])
+                y += 4
+            if unit.effects is None:
+                c.create_text(x0, y + small.metrics("linespace") / 2, text="too far away", anchor="w",
+                              fill=COLORS["faint"], font=small)
+                y += small.metrics("linespace")
+            elif self._shown(unit):
+                x = x0
+                y += 2
+                for sid, left, on in self._shown(unit):
+                    if x + icon > w - PAD:
+                        x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
+                    self.icon(c, sid, x, y, icon, left, on, small, glow_below=10)
+                    x += icon + 6
+                y += icon + 4 + small.metrics("linespace")
+            y += 6

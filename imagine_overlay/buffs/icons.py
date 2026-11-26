@@ -150,8 +150,34 @@ class Icons:
             self.images[key] = tk.PhotoImage(master=self.root, data=png(17, 17, bytes(rgba)), format="png")
         return self.images[key]
 
-    def for_status(self, status):
-        return self.get(status.icon) if status else self.blank
+    def for_status(self, status, size=17):
+        """`status`'s icon, `size` pixels square (17 is the game's own size)."""
+        image = self.get(status.icon) if status else self.blank
+        return image if size == image.width() else self.sized(image, size)
+
+    def sized(self, image, size, grey=False):
+        """`image` scaled to `size` pixels square (nearest pixel, so it stays crisp), and
+        optionally in dark grey; made once and kept."""
+        key = (str(image), size, grey)
+        if key not in self.images:
+            w, h = image.width(), image.height()
+            out = tk.PhotoImage(master=self.root, width=size, height=size)
+            for y in range(size):
+                sy = y * h // size
+                line, clear = [], []
+                for x in range(size):
+                    sx = x * w // size
+                    r, g, b = image.get(sx, sy)
+                    if grey:
+                        r = g = b = int((r * 0.3 + g * 0.59 + b * 0.11) * 0.45)
+                    line.append(f"#{r:02x}{g:02x}{b:02x}")
+                    if image.transparency_get(sx, sy):
+                        clear.append(x)
+                out.put("{" + " ".join(line) + "}", to=(0, y))
+                for x in clear:
+                    out.transparency_set(x, y, True)
+            self.images[key] = out
+        return self.images[key]
 
     def for_group(self, group, table):
         """The icon of the buff that stands for `group`; else the group's most common icon."""

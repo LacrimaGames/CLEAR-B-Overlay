@@ -4,7 +4,8 @@ for its partner.
 Every status effect of the game, grouped by what it does, with the ones active on any open
 client in an "Active now" group at the top. Click the You or Partner column to watch a buff
 there. A selected buff's full duration (for its bar) can be set by hand here; otherwise it is
-learned the next time the buff is put on. Durations are shared by all characters.
+learned the next time the buff is put on. Durations are shared by all characters. The Where
+column sends a buff to the rotation bar or the list by hand ("auto": short buffs go to the bar).
 """
 import tkinter as tk
 from tkinter import ttk
@@ -33,7 +34,7 @@ class BuffPicker:
 
         self.top = tk.Toplevel(app.root, bg=T.BG)
         self.top.title(f"Choose buffs for {name}")
-        self.top.geometry("660x580")
+        self.top.geometry("940x600")
         self.top.minsize(540, 420)
         T.dark_title_bar(self.top)
         # Not tied to the main window, so it also shows when opened from the overlay's quick
@@ -44,8 +45,12 @@ class BuffPicker:
         frame.pack(fill="both", expand=True)
 
         T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.paragraph(frame, "Click You or Partner to watch a buff. 'Active and selected' lists what your "
-                           "open clients have on, and what this character already watches.",
+        T.paragraph(frame, "Click You, Partner, Party or Target to watch a buff there. Where: the rotation "
+                           "bar or the list ('auto': rotation and short buffs go on the bar). Remind: keep "
+                           "showing the buff, greyed, while it is off, even where an overlay is set to "
+                           "'Only reminders' (Overlays tab), so you notice it is missing. 'Active and "
+                           "selected' lists what your open clients have on, and what this character "
+                           "already watches.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
         self.query = tk.StringVar()
         entry = ttk.Entry(frame, textvariable=self.query)
@@ -54,15 +59,24 @@ class BuffPicker:
         entry.focus_set()
 
         body = T.card(frame, fill="both", expand=True, pady=8)
-        self.tree = ttk.Treeview(body, columns=("you", "partner", "duration"), selectmode="browse")
+        self.tree = ttk.Treeview(body, columns=("you", "partner", "party", "target", "duration", "place", "off"),
+                                 selectmode="browse")
         self.tree.heading("#0", text="BUFF", anchor="w")
         self.tree.heading("you", text="YOU")
         self.tree.heading("partner", text="PARTNER")
+        self.tree.heading("party", text="PARTY")
+        self.tree.heading("target", text="TARGET")
+        self.tree.heading("off", text="REMIND")
         self.tree.heading("duration", text="FULL DURATION", anchor="w")
+        self.tree.heading("place", text="WHERE")
         self.tree.column("#0", width=330)
         self.tree.column("you", width=50, anchor="center", stretch=False)
         self.tree.column("partner", width=66, anchor="center", stretch=False)
+        self.tree.column("party", width=54, anchor="center", stretch=False)
+        self.tree.column("target", width=58, anchor="center", stretch=False)
+        self.tree.column("off", width=60, anchor="center", stretch=False)
         self.tree.column("duration", width=150, stretch=False)
+        self.tree.column("place", width=56, anchor="center", stretch=False)
         self.tree.tag_configure("group", foreground=T.MUTED, font=T.FONT_BOLD)
         self.tree.tag_configure("watched", foreground=T.TEXT)
         self.tree.tag_configure("plain", foreground="#c9c9d4")
@@ -96,7 +110,7 @@ class BuffPicker:
                 continue
             groups.setdefault(status.group, []).append(status)
             # what's on right now, and what this character already watches
-            if status.id in self.active or self._watched(status.id, "you") or self._watched(status.id, "partner"):
+            if status.id in self.active or self._any(status.id):
                 groups.setdefault(ACTIVE, []).append(status)
         position = {g: i for i, g in enumerate(GROUP_ORDER)}
         order = sorted(groups, key=lambda g: position.get(g, position["Other"] - 0.5))
@@ -106,7 +120,7 @@ class BuffPicker:
         self.tree.delete(*self.tree.get_children())
         searching = bool(self.query.get().strip())
         for group, statuses in self._groups():
-            watched = sum(1 for s in statuses if self._watched(s.id, "you") or self._watched(s.id, "partner"))
+            watched = sum(1 for s in statuses if self._any(s.id))
             label = f"{group}  ·  {len(statuses)}{f'  ·  {watched} watched' if watched else ''}"
             icon = (self.app.icons.dot(T.GREEN) if group == ACTIVE
                     else self.app.icons.for_group(group, self.table))
@@ -120,18 +134,23 @@ class BuffPicker:
     def _watched(self, sid, who):
         return sid in self.settings[f"buff_watch_{who}"]
 
+    def _any(self, sid):
+        return any(self._watched(sid, who) for who in ("you", "partner", "party", "target"))
+
     def _tag(self, sid):
-        return "watched" if self._watched(sid, "you") or self._watched(sid, "partner") else "plain"
+        return "watched" if self._any(sid) else "plain"
 
     def _values(self, sid):
         return (ON if self._watched(sid, "you") else OFF, ON if self._watched(sid, "partner") else OFF,
-                self._duration_text(sid))
+                ON if self._watched(sid, "party") else OFF, ON if self._watched(sid, "target") else OFF,
+                self._duration_text(sid), self.settings["buff_place"].get(str(sid), "auto"),
+                ON if sid in self.settings["buff_show_off"] else OFF)
 
     def _duration_text(self, sid):
         override = self.app.settings["buff_durations"].get(str(sid))
         if override:
             return f"{B.time_text(override)}  (set)"
-        learned = self.app.durations.learned.get(sid)
+        learned = self.app.durations.full(sid, {})
         return f"{B.time_text(learned)}  (learned)" if learned else "not learned yet"
 
     def _refresh(self, sid):
@@ -145,10 +164,26 @@ class BuffPicker:
     def _click(self, e):
         iid = self.tree.identify_row(e.y)
         column = self.tree.identify_column(e.x)
-        if not iid or iid.startswith("g:") or column not in ("#1", "#2"):
+        if not iid or iid.startswith("g:") or column not in ("#1", "#2", "#3", "#4", "#6", "#7"):
             return
         sid = int(iid.rsplit(":", 1)[1])
-        who = "you" if column == "#1" else "partner"
+        if column == "#7":           # shown while off, where a part shows "only chosen" ones
+            chosen = self.settings["buff_show_off"]
+            chosen.remove(sid) if sid in chosen else chosen.append(sid)
+            self._changed()
+            self._refresh(sid)
+            return
+        if column == "#6":           # auto -> bar -> list -> auto
+            place = self.settings["buff_place"]
+            nxt = {"auto": "bar", "bar": "list", "list": "auto"}[place.get(str(sid), "auto")]
+            if nxt == "auto":
+                place.pop(str(sid), None)
+            else:
+                place[str(sid)] = nxt
+            self._changed()
+            self._refresh(sid)
+            return
+        who = {"#1": "you", "#2": "partner", "#3": "party", "#4": "target"}[column]
         watch = self.settings[f"buff_watch_{who}"]
         if sid in watch:
             watch.remove(sid)

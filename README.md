@@ -6,6 +6,14 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
   game's own icons, their time left, and a bar that drains as they run out. A buff turns
   orange when it runs low, red and blinking near the end, and shows as *missing* when it isn't
   on at all. Optional sounds (your own WAV files too) when a buff runs low or ends.
+- **Rotation bar**: short buffs as big icons with a countdown near the middle of the screen,
+  glowing in their last seconds and greyed while off.
+- **Target frame**: the target's name, HP and the effects on it, like an MMO's target frame,
+  with an enemy debuff tracker that learns which debuffs exist as you play.
+- **Party frames**: your party members and their demons, with HP, MP and the buffs you keep up
+  on them.
+- **Class presets**: pick your classes once per character, and their buffs are watched for
+  you (and your demon, where the class is about it).
 - **Repair All**: a button in the repair window that repairs every item the window offers,
   one by one, checking each payment.
 - One window for all your open clients, with separate settings per character, a tray icon,
@@ -37,7 +45,9 @@ Settings, learned buff durations and the log are kept in `%LOCALAPPDATA%\IMAGINE
 ## How it works, and what it does to your game
 
 The overlays are separate always-on-top windows, placed over the game by reading the game's
-memory (read only). Nothing in the game is changed. The buff overlay only reads. Repair All
+memory (read only). Nothing in the game is changed. The buff overlays only read. The mouse goes
+through the overlays to the game; their gears and quick settings take the game's focus while
+the cursor is on them, so the game doesn't see those clicks. Repair All
 clicks the game's own buttons with the real mouse, exactly like you would, and stops if
 anything doesn't react as expected.
 

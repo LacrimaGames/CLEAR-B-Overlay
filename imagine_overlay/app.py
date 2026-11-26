@@ -14,6 +14,7 @@ Nothing in the game is changed.
 """
 import copy
 import ctypes
+import ctypes.wintypes
 import json
 import logging
 import logging.handlers
@@ -26,15 +27,17 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import APP_NAME, __version__, theme as T, updater
 from .bundle import game as G, memory as M, reads as RD, input_ as I
-from .buffs import status as B, sounds
+from .buffs import presets as P, status as B, sounds
+from .buffs.bar import on_bar
+from .buffs.classes import ClassPicker
 from .buffs.icons import Icons
-from .buffs.overlay import BuffOverlay
+from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .repair import bot as RB
 from .repair.button import RepairButton
 from .storage import DATA_DIR, atomic_write
 from .tray import Tray, show_running_copy
-from .winutil import game_window, process_path, single_instance
+from .winutil import bring_to_front, game_window, process_path, single_instance
 
 
 def _fatal(text):
@@ -52,6 +55,7 @@ GLOBAL_DEFAULTS = {
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
     "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
+    "enemy_seen": [],          # status IDs seen on enemies (learned while playing)
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -62,9 +66,35 @@ CHARACTER_DEFAULTS = {
     "buff_hidden_you": [], "buff_hidden_partner": [],   # watched, but ticked off in the quick panel
     "buff_position": [],       # [x, y] of the buff overlay in the game window; [] = default
     "sound_low": "", "sound_ended": "",   # a .wav file chosen by the user; "" = the built-in chime
+    "classes": [], "classes_demon": [],   # chosen classes (presets.CLASSES keys); those also for the demon
+    "classes_asked": False,    # the class picker has been shown once
+    "bar_enabled": True,       # short buffs go to the rotation bar
+    "bar_max_seconds": 60,     # "short": a full duration up to this
+    "bar_position": [],        # [dx, dy] of the bar from the client's bottom centre; [] = default
+    "buff_place": {},          # {"status ID": "bar" | "list"}: chosen by hand, over the rule
+    "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
+    "list_enabled": True,      # the buff list (long buffs)
+    # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
+    "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "chosen",
+    "buff_show_off": [],
+    "target_ignored": [],      # enemy debuffs this character doesn't want offered again
+    "presets_version": 1,      # the class presets last applied (presets.PRESETS_VERSION)
+    "list_width": 260, "list_icon": 17, "list_text": 9,     # sizes, in pixels and points
+    "bar_icon": 34, "bar_text": 10,
+    "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
+    "party_enabled": False, "party_demons": True, "party_position": [],
+    "party_width": 200, "party_icon": 20, "party_text": 9,
 }
 
+# Overlay settings a new character always starts with as they are here (the "new_character"
+# template in settings.json predates them).
+OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons",
+                "off_you", "off_partner", "off_bar", "off_party", "off_target")
+# The sizes the quick panels offer; settings.json can't go beyond them.
+SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
+OFF_MODES = {"all": "Show greyed", "none": "Hide", "chosen": "Only reminders"}
 POLL_MS = 100            # how often the overlays follow the game
+CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 UPDATE_CHECK_DELAY_MS = 5000   # the update check waits until the app is up
@@ -75,12 +105,21 @@ log = logging.getLogger("overlay.app")
 
 def _clean(key, value):
     """`value` for `key` with anything malformed dropped."""
-    if key.startswith(("buff_watch_", "buff_hidden_")):
+    if key in ("classes", "classes_demon"):
+        return list(dict.fromkeys(v for v in value if v in P.BY_KEY))
+    if key.startswith("off_"):
+        return value if value in OFF_MODES else "all"
+    if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off", "enemy_seen", "target_ignored")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_durations":
         return {str(k): round(v) for k, v in value.items()
                 if str(k).isdigit() and type(v) in (int, float) and v > 0}
-    if key == "buff_position":
+    if key == "buff_place":
+        return {str(k): v for k, v in value.items() if str(k).isdigit() and v in ("bar", "list")}
+    if key in SIZE_LIMITS:
+        lo, hi = SIZE_LIMITS[key]
+        return max(lo, min(hi, value))
+    if key in ("buff_position", "bar_position", "target_position", "party_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
 
@@ -126,6 +165,9 @@ def load_settings():
         settings["new_character"] = _checked(saved.get("new_character"), CHARACTER_DEFAULTS)
         characters = saved["characters"] if isinstance(saved["characters"], dict) else {}
         settings["characters"] = {str(n): _checked(c, CHARACTER_DEFAULTS) for n, c in characters.items()}
+    for s in settings["characters"].values():        # newer class presets: given once
+        if s["classes_asked"] and s["presets_version"] < P.PRESETS_VERSION:
+            P.apply_classes(s, s["classes"], s["classes_demon"])
     return settings
 
 
@@ -173,6 +215,7 @@ class Client:
             self.hwnd = game_window(pid)
             self.name = None
             self._table = None
+            self._demons = None
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
             self.refresh()
@@ -202,6 +245,12 @@ class Client:
             return demon.get("name", f"Demon {data['type']}"), data.get("level")
         except Exception:
             return None
+
+    def demon_name(self, demon_type):
+        """The name of demon type `demon_type` (the game's demon list, read once)."""
+        if self._demons is None:
+            self._demons = self.game.demons()
+        return self._demons.get(str(demon_type), {}).get("name", f"Demon {demon_type}")
 
     def status_table(self):
         if self._table is None:
@@ -234,6 +283,7 @@ class App:
     def __init__(self):
         setup_logging(False)                     # first, so settings warnings are logged
         self.settings = load_settings()
+        self.save_settings()                     # with anything load_settings() brought up to date
         apply_verbose(self.settings["verbose_log"])
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
@@ -243,7 +293,9 @@ class App:
         self.events = queue.Queue()  # from the repair thread
         self.update_events = queue.Queue()   # from the update check and download threads
         self.dialog = None                   # the update dialog that is downloading, if any
-        self.buffs_unlocked = False
+        self.class_picker = None             # the open class picker, if any
+        self.mouse_down = False      # a mouse button was down at the last look
+        self.picker = None           # the open buff picker, if any
         self.closing = False         # set by quit(): the update loops stop rescheduling
         self.current = None          # the character whose settings the window shows
         self.tab = "buffs"
@@ -279,6 +331,7 @@ class App:
         characters = self.settings["characters"]
         if name not in characters:
             characters[name] = copy.deepcopy(self.settings["new_character"])
+            characters[name].update({k: copy.deepcopy(CHARACTER_DEFAULTS[k]) for k in OVERLAY_KEYS})
             self.save_settings()
         return characters[name]
 
@@ -327,12 +380,13 @@ class App:
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
-        for key, text in (("buffs", "Buffs"), ("repair", "Repair")):
+        for key, text in (("buffs", "Buffs"), ("overlays", "Overlays"), ("repair", "Repair")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
-        self.pages = {"buffs": self._build_buffs_page(main), "repair": self._build_repair_page(main)}
+        self.pages = {"buffs": self._build_buffs_page(main), "overlays": self._build_overlays_page(main),
+                      "repair": self._build_repair_page(main)}
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
         self._show_tab("buffs")
@@ -396,10 +450,9 @@ class App:
         self._entry(body, self.v_warn, 6, 4, 1).grid(pady=(6, 2))
         T.label(body, "Red and blinking below (seconds)").grid(row=5, column=0, sticky="w", pady=2)
         self._entry(body, self.v_critical, 6, 5, 1)
-        self.v_unlocked = tk.BooleanVar(value=False)
-        ttk.Checkbutton(body, text="Unlock to drag it (untick when done)", style="Card.TCheckbutton",
-                        variable=self.v_unlocked, command=self._toggle_unlock).grid(
-            row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        T.paragraph(body, "Which overlays show, how they look and how they take clicks: the Overlays "
+                          "tab.", fg=T.FAINT, font=T.FONT_SMALL).grid(row=6, column=0, columnspan=2,
+                                                                      sticky="ew", pady=(8, 0))
         body.columnconfigure(0, weight=1)
 
         body = self._section(left, "Sounds")
@@ -429,6 +482,8 @@ class App:
         top.pack(fill="x")
         T.label(top, "Watched buffs", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Choose buffs", style="Accent.TButton", command=self._open_picker).pack(side="right")
+        ttk.Button(top, text="Classes", style="Ghost.TButton",
+                   command=lambda: self.current and self.open_classes(self.current)).pack(side="right", padx=(0, 6))
         T.paragraph(body, "About the bars: the game only tells how long a buff has left, not how long it "
                           "lasts. So a buff's full duration is learned: once the buff is put on or refreshed "
                           "while this app is running, its length is noted and remembered from then on, for "
@@ -481,6 +536,7 @@ class App:
         self.v_sound.set(s["buff_sound"])
         self.v_warn.set(str(s["buff_warn_minutes"]))
         self.v_critical.set(str(s["buff_critical_seconds"]))
+        self._load_overlay_form(s)
         self.v_max.set(f"{s['max_macca']:,}")
         self.v_close.set(s["close_after"])
         self._show_sounds()
@@ -560,6 +616,7 @@ class App:
         for w in self.watch_box.winfo_children():
             w.destroy()
         s = self.char_settings(self.current)
+        self._refresh_notice(s)
         table = self.status_table()
         live = client.buffs.rows if client else {}
         for who, title, enabled in (("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])):
@@ -592,9 +649,94 @@ class App:
                     text = B.time_text(row.left)
                     color = {"warn": T.ORANGE, "critical": T.RED}.get(row.state, T.TEXT)
                 T.label(line, text, fg=color, font=T.FONT_BOLD).pack(side="right")
+                if row is not None and sid not in hidden and on_bar(row, s):
+                    T.label(line, "bar", fg=T.ACCENT_HI, font=T.FONT_SMALL).pack(side="right", padx=(0, 8))
                 overrides = {int(k): v for k, v in self.settings["buff_durations"].items()}
                 if sid not in hidden and not self.durations.full(sid, overrides):
                     T.label(line, "no bar yet", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right", padx=(0, 8))
+        for who, title, enabled in (("party", "PARTY", s["party_enabled"]),):
+            watch = s[f"buff_watch_{who}"]
+            if not (watch and enabled):
+                continue
+            T.label(self.watch_box, title, fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(6, 2))
+            names = [(table.get(sid).name if table.get(sid) else f"Status {sid}") for sid in watch]
+            T.paragraph(self.watch_box, ", ".join(names), fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
+
+    # ------------------------------------------------------------ enemy debuffs, learned
+
+    def saw_on_enemy(self, effects):
+        """Effects seen on an enemy target: remember the ones not seen before."""
+        seen = self.settings["enemy_seen"]
+        new = [sid for sid in effects if sid not in seen and 0 < sid < P.BUNDLE_BASE]
+        if new:
+            seen.extend(new)
+            self.save_settings()
+            for sid in new:
+                status = self.status_table().get(sid)
+                log.info("learned: %s (status %s) is put on enemies", status.name if status else "?", sid)
+
+    def new_debuffs(self, s):
+        """Effects seen on enemies that character settings `s` neither tracks nor ignores."""
+        covered = set(s["buff_watch_target"]) | set(s["target_ignored"])
+        for sid in s["buff_watch_target"]:
+            if sid in P.BUNDLES:
+                covered |= P.BUNDLES[sid].members
+        return [sid for sid in self.settings["enemy_seen"] if sid not in covered]
+
+    def _refresh_notice(self, s):
+        """The enemy debuff tracker in the Target frame card: what is tracked, and the new
+        debuffs seen on enemies, ready to add. Rebuilt only when it changes (so its buttons keep
+        working between refreshes)."""
+        new = self.new_debuffs(s)
+        key = (self.current, tuple(new), tuple(s["buff_watch_target"]))
+        if key == self.notice_key:
+            return
+        self.notice_key = key
+        for w in self.notice_box.winfo_children():
+            w.destroy()
+        table = self.status_table()
+        name = lambda sid: table[sid].name if sid in table else f"Status {sid}"
+        T.label(self.notice_box, "ENEMY DEBUFF TRACKER", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
+        tracked = s["buff_watch_target"]
+        T.paragraph(self.notice_box, ", ".join(name(sid) for sid in tracked) if tracked else "Nothing tracked yet.",
+                    fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
+        if not new:
+            T.paragraph(self.notice_box, "Debuffs seen on enemies you target are learned; new ones show up here "
+                                         "to add.", fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x", pady=(4, 0))
+            return
+        box = tk.Frame(self.notice_box, bg=T.ACCENT_SOFT, highlightthickness=1, highlightbackground=T.ACCENT,
+                       padx=10, pady=8)
+        box.pack(fill="x", pady=(8, 0))
+        T.label(box, f"{len(new)} new enemy debuff{'s' if len(new) > 1 else ''} ready for the tracker",
+                bg=T.ACCENT_SOFT, font=T.FONT_BOLD).pack(anchor="w")
+        T.paragraph(box, "Seen on enemies you targeted. Added ones show first in the target frame, outlined.",
+                    bg=T.ACCENT_SOFT, fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x", pady=(0, 4))
+        for sid in new[:8]:
+            line = tk.Frame(box, bg=T.ACCENT_SOFT)
+            line.pack(fill="x", pady=1)
+            T.label(line, "  " + name(sid), bg=T.ACCENT_SOFT, image=self.icon_for(sid),
+                    compound="left").pack(side="left")
+            ttk.Button(line, text="Ignore", style="Small.TButton",
+                       command=lambda i=sid: self._debuffs([i], add=False)).pack(side="right")
+            ttk.Button(line, text="Add", style="Small.TButton",
+                       command=lambda i=sid: self._debuffs([i], add=True)).pack(side="right", padx=4)
+        if len(new) > 8:
+            T.label(box, f"and {len(new) - 8} more", bg=T.ACCENT_SOFT, fg=T.MUTED,
+                    font=T.FONT_SMALL).pack(anchor="w")
+        if len(new) > 1:
+            row = tk.Frame(box, bg=T.ACCENT_SOFT)
+            row.pack(fill="x", pady=(6, 0))
+            ttk.Button(row, text="Ignore all", style="Small.TButton",
+                       command=lambda: self._debuffs(new, add=False)).pack(side="right")
+            ttk.Button(row, text="Add all", style="Small.TButton",
+                       command=lambda: self._debuffs(new, add=True)).pack(side="right", padx=4)
+
+    def _debuffs(self, sids, add):
+        s = self.char_settings(self.current)
+        key = "buff_watch_target" if add else "target_ignored"
+        s[key] += [sid for sid in sids if sid not in s[key]]
+        self.save_settings()
+        self._refresh_view()
 
     # ------------------------------------------------------------ saving the form
 
@@ -615,12 +757,16 @@ class App:
         self._show_sounds()          # the "when" text follows the red threshold
 
     def _toggle_unlock(self):
-        self.set_unlocked(bool(self.v_unlocked.get()))
+        """Unlock (or lock) the shown character's overlays for dragging."""
+        client = self._client_of(self.current)
+        if client and client.buffs:
+            client.buffs.set_unlocked(bool(self.v_unlocked.get()))
+        else:
+            self.v_unlocked.set(False)
 
-    def set_unlocked(self, on):
-        """Unlock (or lock) every buff overlay for dragging; from this window or a quick panel."""
-        self.buffs_unlocked = on
-        self.v_unlocked.set(on)
+    def unlock_changed(self, overlay):
+        if overlay.client.name == self.current:
+            self.v_unlocked.set(overlay.unlocked)
 
     def settings_changed(self):
         """A quick panel changed the settings: show them in this window too."""
@@ -628,7 +774,127 @@ class App:
             s = self.char_settings(self.current)
             self.v_you.set(s["buffs_you"])
             self.v_partner.set(s["buffs_partner"])
+            self._load_overlay_form(s)
             self._refresh_view()
+
+    # ------------------------------------------------------------ the Overlays tab
+
+    OVERLAY_CARDS = [
+        ("Buff list", "Your and your partner's longer buffs, by the edge of the game window.",
+         [("list_enabled", "check", "Show the buff list"), ("off_you", "mode", "My buffs that are off"),
+          ("off_partner", "mode", "Partner's that are off")]),
+        ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
+         [("bar_enabled", "check", "Show the rotation bar"), ("off_bar", "mode", "Buffs that are off"),
+          ("bar_max_seconds", "number", "Also buffs up to (seconds)")]),
+        ("Target frame", "Your target's name, HP and the effects on it.",
+         [("target_enabled", "check", "Show the target frame"), ("off_target", "mode", "Effects that are off")]),
+        ("Party frames", "Your party members' HP and the buffs you keep up on them.",
+         [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
+          ("off_party", "mode", "Buffs that are off")]),
+    ]
+
+    def _build_overlays_page(self, parent):
+        page, content = T.scrolled(parent)           # taller than the window: it scrolls
+        cols = tk.Frame(content, bg=T.BG)
+        cols.pack(fill="both", expand=True)
+        cols.columnconfigure(0, weight=1, uniform="c")
+        cols.columnconfigure(1, weight=1, uniform="c")
+        sides = [tk.Frame(cols, bg=T.BG), tk.Frame(cols, bg=T.BG)]
+        sides[0].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        sides[1].grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self.ov_vars = {}
+        labels = {v: k for k, v in OFF_MODES.items()}
+        for i, (title, text, options) in enumerate(self.OVERLAY_CARDS):
+            body = self._section(sides[i % 2], title, text)
+            for row, (key, kind, label) in enumerate(options, start=2):
+                if kind == "check":
+                    var = tk.BooleanVar()
+                    ttk.Checkbutton(body, text=label, style="Card.TCheckbutton", variable=var,
+                                    command=lambda k=key: self._save_overlay(k)).grid(
+                        row=row, column=0, columnspan=2, sticky="w", pady=2)
+                elif kind == "mode":
+                    var = tk.StringVar()
+                    T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
+                    box = ttk.Combobox(body, textvariable=var, values=list(OFF_MODES.values()),
+                                       state="readonly", width=17)
+                    box.grid(row=row, column=1, sticky="e", pady=2)
+                    box.bind("<<ComboboxSelected>>", lambda e, k=key: self._save_overlay(k))
+                else:
+                    var = tk.StringVar()
+                    T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
+                    e = self._entry(body, var, 6, row, 1)
+                    e.bind("<FocusOut>", lambda _, k=key: self._save_overlay(k))
+                    e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
+                self.ov_vars[key] = (kind, var)
+            body.columnconfigure(0, weight=1)
+            if any(k == "off_target" for k, _, _ in options):          # the Target frame card
+                self.notice_box = tk.Frame(body, bg=T.CARD)
+                self.notice_box.grid(row=20, column=0, columnspan=2, sticky="ew")
+                self.notice_key = None
+        self._mode_keys = labels
+        body = self._section(sides[1], "Buffs that are off", None)
+        T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed, so you notice it is "
+                          "missing. Per overlay above:").grid(row=1, column=0, sticky="ew")
+        T.paragraph(body, "Show greyed: all of them.  Hide: none.\nOnly reminders: just the ones ticked "
+                          "under Remind in Choose buffs, e.g. the Kajas you must keep up.",
+                    fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(sides[1], "Mouse", "The overlays let your clicks through to the game. Their ⚙ "
+                                               "and quick settings take clicks, and none of those reach "
+                                               "the game. The overlays never take the game's focus.")
+        self.v_unlocked = tk.BooleanVar(value=False)
+        ttk.Checkbutton(body, text="Unlock this character's overlays to drag them", style="Card.TCheckbutton",
+                        variable=self.v_unlocked, command=self._toggle_unlock).grid(
+            row=3, column=0, sticky="w", pady=(6, 0))
+        T.paragraph(body, "Unlocked, the overlays take clicks so you can drag them; a click into the game "
+                          "locks them again. The ⚙ next to each overlay has the same switches, and its "
+                          "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=4, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+        return page
+
+    def _load_overlay_form(self, s):
+        for key, (kind, var) in self.ov_vars.items():
+            var.set(OFF_MODES[s[key]] if kind == "mode" else s[key] if kind == "check" else str(s[key]))
+        client = self._client_of(self.current)
+        self.v_unlocked.set(bool(client and client.buffs and client.buffs.unlocked))
+
+    def _save_overlay(self, key):
+        if not self.current:
+            return
+        s = self.char_settings(self.current)
+        kind, var = self.ov_vars[key]
+        if kind == "check":
+            s[key] = bool(var.get())
+        elif kind == "mode":
+            s[key] = self._mode_keys.get(var.get(), "all")
+        else:
+            s[key] = number(var.get(), s[key], units=False)
+            var.set(str(s[key]))
+        self.save_settings()
+        self._refresh_view()
+
+    # ------------------------------------------------------------ clicks outside the overlays
+
+    def watch_clicks(self):
+        """A click anywhere outside an overlay's gear or quick settings closes the quick settings,
+        and a click into the game locks its unlocked overlays (the mouse buttons are looked at;
+        nothing is intercepted)."""
+        try:
+            user32 = ctypes.windll.user32
+            down = any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02))   # left, right
+            if down and not self.mouse_down:
+                x, y = self.root.winfo_pointerxy()
+                under = user32.GetAncestor(user32.WindowFromPoint(ctypes.wintypes.POINT(x, y)), 2)  # GA_ROOT
+                for client in list(self.clients.values()):
+                    if client.buffs:
+                        client.buffs.outside_click(x, y, under)
+            self.mouse_down = down
+        except Exception:
+            log.exception("watching clicks failed")
+        finally:
+            if not self.closing:
+                self.root.after(CLICK_MS, self.watch_clicks)
 
     # ------------------------------------------------------------ sounds
 
@@ -676,7 +942,38 @@ class App:
             self.open_picker(self.current)
 
     def open_picker(self, name):
-        BuffPicker(self, name, on_change=self._refresh_view)
+        """The buff picker for `name`, in front; one that is open already (its changes are saved
+        as they are made) closes first."""
+        if self.picker is not None:
+            try:
+                self.picker.top.destroy()
+            except tk.TclError:
+                pass
+        self.picker = BuffPicker(self, name, on_change=self._refresh_view)
+        bring_to_front(self.picker.top)
+
+    def open_classes(self, name):
+        """The class picker for `name`; one at a time."""
+        if self.class_picker is not None:
+            self.class_picker.top.lift()
+            return
+        if name != self.current:
+            self._select(name)
+        self.class_picker = ClassPicker(self, name, on_done=self._classes_done)
+
+    def _classes_done(self):
+        self.class_picker = None
+        self._refresh_view()
+        self._onboard()            # another new character may be waiting
+
+    def _onboard(self):
+        """Ask a character that is new here for its classes, once."""
+        if self.class_picker is not None or self.closing:
+            return
+        for client in self.clients.values():
+            if client.name and not self.char_settings(client.name)["classes_asked"]:
+                self.open_classes(client.name)
+                return
 
     # ------------------------------------------------------------ status names
 
@@ -685,9 +982,12 @@ class App:
             B.save_table_cache(table)
         self.table = table
 
-    def icon_for(self, sid):
-        """The game's icon for status `sid` (blank if unknown)."""
-        return self.icons.for_status(self.status_table().get(sid))
+    def icon_for(self, sid, size=17, grey=False):
+        """The game's icon for status `sid` (blank if unknown), `size` pixels square."""
+        image = self.icons.for_status(self.status_table().get(sid))
+        if size == image.width() and not grey:
+            return image
+        return self.icons.sized(image, size, grey)
 
     def status_table(self):
         for client in self.clients.values():
@@ -736,6 +1036,10 @@ class App:
                 client.close()
                 del self.clients[pid]
                 log.info("client pid %s closed", pid)
+        try:
+            self._onboard()
+        except Exception:
+            log.exception("can't show the class picker")
         if not self.closing:
             self.root.after(SCAN_MS, self.scan)
 
@@ -826,6 +1130,7 @@ class App:
         self.scan()
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
+        self.root.after(CLICK_MS, self.watch_clicks)
         if self.settings["check_updates"]:
             self.root.after(UPDATE_CHECK_DELAY_MS, self.check_updates)
         self.root.mainloop()

@@ -3,6 +3,66 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 0.12.0
+
+- The overlays let clicks through to the game while locked, so the cursor can cross them
+  without stealing the game's focus (a held key no longer gets stuck). Their gears and quick
+  settings take clicks: while the cursor is on one, it becomes the active window so the game
+  doesn't see the click, and the game gets the focus back when the cursor leaves. Unlocked, the
+  overlays take clicks the same way, for dragging.
+- Enemy debuff tracker, in the Target frame card of the Overlays tab: every effect seen on an
+  enemy (the target, or any enemy nearby) is learned, and new ones are offered to add (Add,
+  Ignore, Add all, Ignore all). The target's quick settings say when new ones are waiting.
+- "If off" is now "Remind", with an explanation in the Overlays tab and in Choose buffs; the
+  mode is called "Only reminders".
+- New characters start with: buffs that are off shown only as reminders (rotation bar: hidden),
+  party frames off unless the class buffs others.
+- Choose buffs opens in front from a quick panel, and opening it again closes the one already
+  open (changes are saved as they are made).
+- Sizes in settings.json are kept to the range the quick panels offer.
+
+## 0.11.0
+
+- Unlock to drag works per character, closes the quick settings, and a click into the game
+  locks again. Quick settings close on any click elsewhere.
+- Overlays tab: show or hide the buff list, rotation bar, target frame and party frames (a
+  hidden one isn't shown when unlocked either), and for each what to do with watched buffs that
+  are off: show them greyed, hide them, or show only the ones ticked under "If off".
+- Watch lists for the party and the target (Party and Target columns in Choose buffs).
+- Presets: the rotation buffs always go on the rotation bar; Enhancement and Support Bullet
+  watch their team buffs on themselves and the party (party frames on for them, off for other
+  classes); the enemy-only debuffs are watched on the target. Characters that chose classes get
+  the new presets once.
+
+## 0.10.0
+
+- Target frame: the targeted enemy's or player's name, HP bar with numbers, and the effects on
+  it with seconds left; the ones you watch on others come first, outlined.
+- Party frames: each party member (and their demon) with HP and MP, and the buffs you watch on
+  others, lit with seconds left or greyed while missing. Read from the game's party list, so
+  members show up as soon as they join; one too far away shows only HP and MP.
+- "Others" column in Choose buffs; Support Bullet and Arcane Burn from the class picker go there.
+- Every overlay part has its own gear: unlock to drag, switch it on or off, and set its sizes
+  (width, icons, text). The buff list's width, icon and text size can be set too.
+
+## 0.9.0
+
+- Rotation bar: short buffs (60 seconds or less by default, once their duration is learned)
+  show as big icons near the middle of the game window, in a fixed order, with seconds left
+  and a draining line. The last 3 seconds glow red and blink; a buff that is off is greyed.
+  The mouse goes through the bar while it is locked; unlock it to drag it.
+- The buff picker's new Where column puts any buff on the bar or in the list by hand.
+- Short buffs on the bar play no sounds.
+
+## 0.8.0
+
+- Class picker: shown once for every new character (and from Classes in the app). Each class
+  adds its buffs to the watched buffs; Enhancement can add them for the demon too, Sanguine
+  Contract adds the demon's buffs. Changing classes later swaps their buffs and keeps buffs
+  chosen by hand.
+- Buff bundles: the four -kajas as one entry, and "any version" entries for buffs the game has
+  several of (Momentum per element, Ironclad, Assault, ...).
+
 ## 0.7.1
 
 - Clicks on the buff overlay no longer reach the game. The game reads the mouse directly

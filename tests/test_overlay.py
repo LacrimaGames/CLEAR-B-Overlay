@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from imagine_overlay import storage, updater                       # noqa: E402
-from imagine_overlay.buffs import icons as IC, sounds, status as B   # noqa: E402
+from imagine_overlay.buffs import bar as BAR, icons as IC, presets as P, sounds, status as B   # noqa: E402
 
 
 def bundle_installed():
@@ -82,6 +82,11 @@ class Settings(unittest.TestCase):
                  "abc": 7, "1e400": 7, "99999999999999": 7}
         for text, expected in cases.items():
             self.assertEqual(self.app.number(text, 7), expected, text)
+
+    def test_sizes_are_kept_in_range(self):
+        from imagine_overlay import app as A
+        self.assertEqual((A._clean("list_width", 100000), A._clean("bar_icon", 1), A._clean("party_text", 9)),
+                         (600, 16, 9))
 
     def test_bad_values_fall_back(self):
         with open(self.app.SETTINGS_PATH, "w") as f:
@@ -191,6 +196,184 @@ class Tracker(unittest.TestCase):
     def test_time_text(self):
         self.assertEqual([B.time_text(s) for s in (48, 2003, 41640, 272278)],
                          ["0:48", "33:23", "11h 34m", "3d 3h"])
+
+
+class Bundles(unittest.TestCase):
+    def setUp(self):
+        self.old = B.DURATIONS_PATH
+        B.DURATIONS_PATH = os.path.join(tempfile.mkdtemp(), "durations.json")
+        self.d = B.Durations()
+        self.t = B.Tracker(self.d)
+        self.table = B.add_bundles({i: B.Status(i, f"S{i}", "", 0, 1) for i in (71, 72, 73, 74, 81, 7012, 7013)})
+
+    def tearDown(self):
+        B.DURATIONS_PATH = self.old
+
+    def up(self, left, watch):
+        return {r.sid: r for r in self.t.update(dict.fromkeys(left, 1), left, watch, self.table, {}, 300, 60)[0]}
+
+    def test_all_kajas(self):
+        rows = self.up({71: 900.0, 72: 800.0, 73: 700.0}, [P.KAJAS])
+        self.assertEqual(rows[P.KAJAS].state, "missing")                  # Rakukaja is off
+        rows = self.up({71: 899.0, 72: 799.0, 73: 699.0, 84: 30.0, 81: 950.0}, [P.KAJAS])
+        self.assertEqual((rows[P.KAJAS].state, rows[P.KAJAS].left), ("critical", 30.0))  # -kajaon counts
+        self.assertEqual(self.table[P.KAJAS].name, "Kajas (all 4)")
+
+    def test_any_momentum_and_learned_bar(self):
+        self.up({7013: 100.0}, [P.MOMENTUM])
+        self.up({}, [P.MOMENTUM])
+        rows = self.up({7012: 120.0}, [P.MOMENTUM])                       # put on: learned
+        self.assertEqual(rows[P.MOMENTUM].state, "warn")             # under 5 minutes
+        self.assertEqual(self.d.full(P.MOMENTUM, {}), 120.0)
+        rows = self.up({7012: 60.5}, [P.MOMENTUM])
+        self.assertAlmostEqual(rows[P.MOMENTUM].fraction, 60.5 / 120)
+
+    def test_cache_keeps_only_real_statuses(self):
+        old = B.TABLE_CACHE
+        B.TABLE_CACHE = os.path.join(tempfile.mkdtemp(), "table.json")
+        try:
+            B.save_table_cache(self.table)
+            with open(B.TABLE_CACHE, encoding="utf-8") as f:
+                self.assertTrue(all(row[0] < P.BUNDLE_BASE for row in json.load(f)))
+            self.assertIn(P.KAJAS, B.load_table_cache())
+        finally:
+            B.TABLE_CACHE = old
+
+
+class Classes(unittest.TestCase):
+    def fresh(self):
+        return {"buff_watch_you": [999], "buff_watch_partner": [], "buff_watch_party": [],
+                "buff_watch_target": [], "buff_hidden_you": [],
+                "buff_hidden_partner": [], "buffs_partner": False, "classes": [], "classes_demon": []}
+
+    def test_conditions_and_demon(self):
+        w = P.preset_watch(["magic_bullet"], [])
+        self.assertNotIn(P.MOMENTUM, w["you"])
+        w = P.preset_watch(["magic_bullet", "essence_of_magic"], [])
+        self.assertEqual(w["you"].count(P.MOMENTUM), 1)
+        self.assertIn(P.ARCANE_BURN, w["target"])
+        self.assertIn(7245, w["target"])                               # enemy-only: Lifebreak
+        w = P.preset_watch(["enhancement"], ["enhancement"])
+        self.assertEqual(w["you"], w["partner"])
+        self.assertEqual(P.preset_watch(["enhancement"], [])["partner"], [])
+
+    def test_swapping_classes_keeps_hand_picked(self):
+        s = self.fresh()
+        P.apply_classes(s, ["sharpshooter", "sanguine_contract"], [])
+        self.assertEqual(s["buff_watch_you"], [999, 7064])
+        self.assertTrue(s["buffs_partner"] and 7027 in s["buff_watch_partner"])
+        self.assertTrue(s["classes_asked"])
+        P.apply_classes(s, ["berserker"], [])
+        self.assertEqual(s["buff_watch_you"], [999, 7032, 7030, 7031, 7059, 7236])
+        self.assertEqual(s["buff_watch_partner"], [])
+        P.apply_classes(s, ["support_bullet", "ashes_and_dust"], [])
+        self.assertIn(7042, s["buff_watch_party"])                     # Grit: party only
+        self.assertIn(P.ASSAULT, s["buff_watch_you"])                  # self and party
+        self.assertTrue(s["party_enabled"])
+        P.apply_classes(s, ["berserker"], [])
+        self.assertFalse(s["party_enabled"])                           # no support class
+        P.apply_classes(s, [], [])
+        self.assertEqual((s["buff_watch_party"], s["buff_watch_target"]), ([], []))
+
+    def test_every_preset_buff_exists(self):
+        table = B.load_table_cache()
+        if not table:
+            self.skipTest("no status table cached on this computer")
+        for c in P.CLASSES:
+            for entry in c.you + c.partner + c.party + c.target:
+                sid = entry[0] if isinstance(entry, tuple) else entry
+                self.assertIn(sid, table, f"{c.name}: {sid}")
+
+
+class RotationBar(unittest.TestCase):
+    def test_which_buffs_go_on_the_bar(self):
+        s = {"bar_enabled": True, "bar_max_seconds": 60, "buff_place": {"7": "list", "8": "bar"}}
+        row = lambda sid, full: B.Row(sid, "x", None, full, "missing")
+        self.assertTrue(BAR.on_bar(row(1, 30.0), s))
+        self.assertFalse(BAR.on_bar(row(1, 1800.0), s))
+        self.assertFalse(BAR.on_bar(row(1, None), s))          # not learned yet: the list
+        self.assertFalse(BAR.on_bar(row(7, 30.0), s))          # by hand
+        self.assertTrue(BAR.on_bar(row(8, 1800.0), s))
+        self.assertTrue(BAR.on_bar(row(7064, None), s))         # a rotation buff: Hollow Point
+        s["buff_place"]["7064"] = "list"
+        self.assertFalse(BAR.on_bar(row(7064, None), s))
+        s["bar_enabled"] = False
+        self.assertFalse(BAR.on_bar(row(8, 30.0), s))
+
+    def test_inactive_modes(self):
+        from imagine_overlay.buffs.floating import shows_off
+        s = {"off_you": "all", "off_bar": "none", "off_party": "chosen", "buff_show_off": [7]}
+        self.assertEqual([shows_off(s, k, 7) for k in ("you", "bar", "party")], [True, False, True])
+        self.assertFalse(shows_off(s, "party", 8))
+
+    def test_seconds_text(self):
+        self.assertEqual([BAR.seconds_text(v) for v in (2.34, 14.9, 75)], ["2.3", "14", "1:15"])
+
+
+class Others(unittest.TestCase):
+    def test_watched_states(self):
+        from imagine_overlay.buffs.floating import watched_states
+        states = watched_states({7013: 1, 7113: 1}, {7013: 12.0}, [P.MOMENTUM, 7113, 7024])
+        self.assertEqual(states, [(P.MOMENTUM, 12.0, True), (7113, None, True), (7024, None, False)])
+
+    def test_party_entry(self):
+        from imagine_overlay.buffs import world
+
+        class Mem:          # one party entry at 0x1000, its list at the party subsystem + 0x9C
+            def __init__(self):
+                rec = bytearray(world.MEMBER_SIZE)
+                struct.pack_into("<I", rec, 0, 957221)
+                rec[8:12] = b"Ally"
+                struct.pack_into("<II", rec, 0x18, 4, 15)
+                struct.pack_into("<4H", rec, 0x22, 300, 565, 100, 224)
+                struct.pack_into("<II", rec, 0x38, 957222, 10084)
+                struct.pack_into("<2H", rec, 0x40, 7651, 7651)
+                self.data = {0x1000: bytes(rec), 0x500 + world.PARTY_LIST_AT: struct.pack("<II", 0x1000, 0x1050)}
+
+            def read(self, at, size):
+                for base, raw in self.data.items():
+                    if base <= at and at + size <= base + len(raw):
+                        return raw[at - base:at - base + size]
+                raise OSError("unreadable")
+
+        class Reads:
+            def subsystem(self, n):
+                return 0x500
+
+            def entity_records(self, eid):
+                raise KeyError(eid)            # far away: no entity record
+
+        class Client:
+            mem, reads = Mem(), Reads()
+
+            def demon_name(self, t):
+                return "Samael"
+
+        [m] = world.party(Client())
+        self.assertEqual((m.name, m.hp, m.max_hp, m.mp, m.max_mp, m.effects), ("Ally", 300, 565, 100, 224, None))
+        self.assertEqual((m.demon.name, m.demon.hp), ("Samael", 7651))
+
+
+class EnemyDebuffs(unittest.TestCase):
+    def test_new_ones_are_offered_once(self):
+        from imagine_overlay import app as A
+
+        class Fake:
+            settings = {"enemy_seen": []}
+            saved = 0
+
+            def save_settings(self):
+                self.saved += 1
+
+            def status_table(self):
+                return {}
+
+        f = Fake()
+        A.App.saw_on_enemy(f, {7110: 1, 7227: 1, 7300: 1})
+        A.App.saw_on_enemy(f, {7110: 1})
+        self.assertEqual((f.settings["enemy_seen"], f.saved), ([7110, 7227, 7300], 1))
+        s = {"buff_watch_target": [P.ARCANE_BURN], "target_ignored": [7300]}
+        self.assertEqual(A.App.new_debuffs(f, s), [7110])        # Arcane Burn: Ice is in the bundle
 
 
 class Updater(unittest.TestCase):

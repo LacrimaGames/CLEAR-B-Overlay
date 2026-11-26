@@ -58,6 +58,18 @@ def setup(root):
     s.configure("Small.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(6, 1), font=FONT_SMALL, width=0)
     s.map("Small.TButton", background=[("active", CARD_HI)])
+    s.configure("TCombobox", fieldbackground=CARD_HI, foreground=TEXT, background=CARD, arrowcolor=MUTED,
+                bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(6, 2))
+    s.map("TCombobox", fieldbackground=[("readonly", CARD_HI)], foreground=[("readonly", TEXT)],
+          selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
+    root.option_add("*TCombobox*Listbox.background", CARD_HI)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+    root.option_add("*TCombobox*Listbox.font", FONT)
+    s.configure("TSpinbox", fieldbackground=CARD_HI, foreground=TEXT, background=CARD, arrowcolor=MUTED,
+                bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, arrowsize=10, padding=(4, 1))
+    s.map("TSpinbox", fieldbackground=[("readonly", CARD_HI)], foreground=[("readonly", TEXT)],
+          selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=22,
                 bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER)
     s.map("Treeview", background=[("selected", ACCENT_SOFT)], foreground=[("selected", TEXT)])
@@ -109,3 +121,31 @@ def paragraph(parent, text="", bg=CARD, fg=MUTED, font=FONT, **kw):
     lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, justify="left", anchor="w", **kw)
     lbl.bind("<Configure>", lambda e: lbl.configure(wraplength=max(50, e.width - 4)))
     return lbl
+
+
+def scrolled(parent, bg=BG):
+    """(outer, inner): a frame that scrolls up and down when `inner` is taller than `outer`, with
+    the mouse wheel too. The scrollbar only shows when there is something to scroll."""
+    outer = tk.Frame(parent, bg=bg)
+    canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0)
+    bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=bar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    inner = tk.Frame(canvas, bg=bg)
+    window = canvas.create_window((0, 0), window=inner, anchor="nw")
+
+    def fit(_=None):
+        canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        if inner.winfo_reqheight() > canvas.winfo_height() > 1:
+            if not bar.winfo_ismapped():
+                bar.pack(side="right", fill="y")
+        elif bar.winfo_ismapped():
+            bar.pack_forget()
+            canvas.yview_moveto(0)
+
+    inner.bind("<Configure>", fit)
+    canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
+    wheel = lambda e: bar.winfo_ismapped() and canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+    outer.bind("<Enter>", lambda e: outer.bind_all("<MouseWheel>", wheel))
+    outer.bind("<Leave>", lambda e: outer.unbind_all("<MouseWheel>"))
+    return outer, inner

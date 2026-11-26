@@ -6,10 +6,14 @@ duration is known). A buff turns orange when it runs low, red and blinking near 
 shows as "missing" when it isn't active at all. A chime plays when a watched buff runs low or
 ends (sounds.py).
 
-The overlay shows while the game window is in front. It takes mouse clicks so none reach the
-game through it (a click there would move the character), and never takes the game's focus.
-The gear button in its header opens a quick panel to unlock dragging, show or hide the
-partner's buffs, and tick watched buffs on and off.
+The overlay shows while the game window is in front. The mouse goes through it to the game,
+except while it is unlocked for dragging. Its gear and quick settings (and the overlays while
+unlocked) take clicks: the game reads the mouse directly whenever it is the active window, so
+while the cursor is on one of those, it becomes the active window, and the game gets the focus
+back when the cursor leaves.
+The gear button in its header opens a quick panel: unlock dragging, the partner's buffs, sizes,
+and tick watched buffs on and off. Short buffs go to the rotation bar (bar.py) instead of the
+list; the target and party frames (frames.py) come with it. Each has its own gear.
 """
 import logging
 import time
@@ -18,21 +22,20 @@ from tkinter import font as tkfont, ttk
 
 from . import status as B
 from . import sounds
+from .bar import RotationBar, on_bar
+from .floating import shows_off
+from .frames import PartyFrames, TargetFrame
 from .. import theme as T
 from ..winutil import (client_origin_and_size, force_foreground, in_front, move_window, overlay_style,
                        set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
-WIDTH, ROW_H, HEAD_H, SUB_H, PAD = 260, 20, 20, 16, 4
-ICON_W = 17              # the game's status icons are 17x17
-TIME_W = 58              # room kept on the right for "11h 34m", "missing", ...
+HEAD_H, PAD = 20, 4
 GEAR = 18
-FONT = ("Segoe UI", 9)
-FONT_BOLD = ("Segoe UI", 9, "bold")
 FONT_HEAD = ("Segoe UI", 8, "bold")
 ALPHA = 0.9
-DEFAULT_OFFSET = (-WIDTH - 16, 190)     # from the client area's top right corner
+DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
     "ok": "#2f8fc4", "warn": "#e39b2d", "critical": "#e2473c", "untimed": "#4a7a5a",
@@ -60,27 +63,31 @@ class BuffOverlay:
         self.app, self.client = app, client
         self.trackers = {"you": B.Tracker(app.durations), "partner": B.Tracker(app.durations)}
         self.tracked_name = client.name     # whose buffs the trackers have seen
-        self.font = tkfont.Font(font=FONT)  # for measuring buff names
-        self.fitted = {}                    # (name, width) -> the name, shortened to fit
+        self.fonts = {}
+        self.fitted = {}                    # (name, width, font) -> the name, shortened to fit
         self.sections = []          # [(key, title, [Row])] from the last read
         self.rows = {}              # {"you" | "partner": [Row]} from the last read
+        self.bar_rows = []          # [(who, [Row])] for the rotation bar
         self.read_at = 0.0
         self.visible = False
         self.drag = None
         self.panel = None
+        self.floating = ()
+        self.unlocked = False       # dragging allowed, for this client's overlays only
+        self.focused = None         # (window, hwnd) made the active window while the cursor is on it
+        self.click_through = None   # the list window's mouse style, as last set
 
         self.top = tk.Toplevel(app.root)
         self.top.title("IMAGINE Overlay: buffs")
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.top.attributes("-alpha", ALPHA)
-        self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=COLORS["bg"], width=WIDTH, height=HEAD_H)
+        self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=COLORS["bg"], width=200, height=HEAD_H)
         self.canvas.pack()
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
-        self.focus_taken = False    # the overlay is the active window (the cursor is on it)
-        self.watch_focus(self.canvas)
+        self.watch_focus(self.canvas)   # only reachable while unlocked (locked, the mouse goes through)
         self.top.update_idletasks()
         self.top.withdraw()
 
@@ -94,14 +101,35 @@ class BuffOverlay:
         self.gear_canvas.pack()
         self.gear_canvas.bind("<Enter>", lambda e: self._draw_gear(True))
         self.gear_canvas.bind("<Leave>", lambda e: self._draw_gear(False))
-        self.gear_canvas.bind("<Button-1>", lambda e: self.toggle_panel())
+        self.gear_canvas.bind("<Button-1>", lambda e: self.toggle_panel("list", self.gear))
         self.watch_focus(self.gear_canvas)
         self._draw_gear(False)
         self.gear.update_idletasks()
         self.gear.withdraw()
 
+        self.bar = RotationBar(self)
+        self.target = TargetFrame(self)
+        self.party = PartyFrames(self)
+        self.floating = (self.bar, self.target, self.party)
+
     def settings(self):
         return self.app.char_settings(self.client.name)
+
+    # ------------------------------------------------------------ sizes
+
+    def font(self, size, bold=False):
+        key = (size, bold)
+        if key not in self.fonts:
+            self.fonts[key] = tkfont.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
+        return self.fonts[key]
+
+    def _dims(self):
+        """(width, icon size, row height, font, bold font, time column width) from the settings."""
+        s = self.settings()
+        font, bold = self.font(s["list_text"]), self.font(s["list_text"], True)
+        icon = s["list_icon"]
+        row_h = max(icon + 3, font.metrics("linespace") + 5)
+        return s["list_width"], icon, row_h, font, bold, bold.measure("11h 34m") + 4
 
     # ------------------------------------------------------------ reading
 
@@ -124,14 +152,19 @@ class BuffOverlay:
             partner = self._partner()
             if partner is not None:
                 targets.append(("partner", partner.get("effects", {}), partner.get("effectsLeft", {})))
-        sections, alerts, self.rows = [], [], {}
+        sections, bar, alerts, self.rows = [], [], [], {}
         for key, effects, left in targets:
-            rows, new = self.trackers[key].update(effects, left, shown_watch(s, key), table, overrides,
-                                                  warn, critical)
-            sections.append((key, "Partner" if key == "partner" else client.label(), rows))
+            watch = shown_watch(s, key)
+            rows, new = self.trackers[key].update(effects, left, watch, table, overrides, warn, critical)
+            listed = [r for r in rows if not on_bar(r, s) and (r.state != "missing" or shows_off(s, key, r.sid))]
+            if listed or key == "you":
+                sections.append((key, "Partner" if key == "partner" else client.label(), listed))
+            # the bar keeps the watch order: icons that move about can't be found at a glance
+            barred = [r for r in rows if on_bar(r, s) and (r.state != "missing" or shows_off(s, "bar", r.sid))]
+            bar.append((key, sorted(barred, key=lambda r: watch.index(r.sid))))
             self.rows[key] = rows       # for the app window's "Watched buffs" card
-            alerts += new
-        self.sections = sections
+            alerts += [(kind, r) for kind, r in new if not on_bar(r, s)]   # short buffs come and go
+        self.sections, self.bar_rows = sections, bar
         self.app.durations.flush()
         if alerts and s["buff_sound"]:
             kind = "ended" if any(k == "ended" for k, _ in alerts) else "low"
@@ -151,20 +184,22 @@ class BuffOverlay:
     # ------------------------------------------------------------ drawing
 
     def _height(self):
+        row_h = self._dims()[2]
         h = HEAD_H + PAD
         for key, _, rows in self.sections:
             if key == "partner":
-                h += SUB_H
-            h += len(rows) * ROW_H
+                h += HEAD_H - 4
+            h += len(rows) * row_h
         return h + PAD
 
     def draw(self):
         c = self.canvas
         c.delete("all")
+        width, _, row_h, *_ = self._dims()
         h = self._height()
-        c.configure(height=h)
-        unlocked = self.app.buffs_unlocked
-        c.create_rectangle(0, 0, WIDTH - 1, h - 1, outline="#5fb0e0" if unlocked else COLORS["border"],
+        c.configure(width=width, height=h)
+        unlocked = self.unlocked
+        c.create_rectangle(0, 0, width - 1, h - 1, outline="#5fb0e0" if unlocked else COLORS["border"],
                            dash=(4, 3) if unlocked else None)
         title = self.client.label().upper() + ("   ·   drag to move" if unlocked else "")
         c.create_text(PAD + 4, HEAD_H // 2 + 1, text=title, anchor="w", fill=COLORS["head"], font=FONT_HEAD)
@@ -172,17 +207,17 @@ class BuffOverlay:
         y = HEAD_H + PAD
         for key, title, rows in self.sections:
             if key == "partner":
-                c.create_text(PAD + 4, y + SUB_H // 2, text="PARTNER", anchor="w", fill=COLORS["head"], font=FONT_HEAD)
-                y += SUB_H
+                c.create_text(PAD + 4, y + (HEAD_H - 4) // 2, text="PARTNER", anchor="w",
+                              fill=COLORS["head"], font=FONT_HEAD)
+                y += HEAD_H - 4
             for row in rows:
                 self._draw_row(c, row, y, blink_off)
-                y += ROW_H
+                y += row_h
 
-    def _fit(self, text, width):
+    def _fit(self, text, width, font):
         """`text`, shortened with "…" to fit `width` pixels, so it never runs under the time."""
-        key = (text, width)
+        key = (text, width, str(font))
         if key not in self.fitted:
-            font = self.font
             fitted = text
             while fitted and font.measure(fitted + ("…" if fitted != text else "")) > width:
                 fitted = fitted[:-1]
@@ -190,39 +225,40 @@ class BuffOverlay:
         return self.fitted[key]
 
     def _draw_row(self, c, row, y, blink_off):
-        x0, x1 = PAD, WIDTH - PAD
-        icon = self.app.icon_for(row.sid)
-        text_x = x0 + ICON_W + 6
-        name = self._fit(row.name, x1 - 6 - TIME_W - text_x)
+        width, icon_size, row_h, font, bold, time_w = self._dims()
+        x0, x1 = PAD, width - PAD
+        icon = self.app.icon_for(row.sid, icon_size)
+        text_x = x0 + icon_size + 6
+        name = self._fit(row.name, x1 - 6 - time_w - text_x, font)
+        mid = y + row_h // 2
         if row.state == "missing":
-            c.create_rectangle(x0, y + 1, x1, y + ROW_H - 1, fill=COLORS["missing_bg"], outline="")
-            c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
-            c.create_text(text_x, y + ROW_H // 2, text=name, anchor="w", fill=COLORS["name"], font=FONT)
+            c.create_rectangle(x0, y + 1, x1, y + row_h - 1, fill=COLORS["missing_bg"], outline="")
+            c.create_image(x0 + 3, mid, image=icon, anchor="w")
+            c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
             if not blink_off:
-                c.create_text(x1 - 6, y + ROW_H // 2, text="missing", anchor="e",
-                              fill=COLORS["missing"], font=FONT_BOLD)
+                c.create_text(x1 - 6, mid, text="missing", anchor="e", fill=COLORS["missing"], font=bold)
             return
         color = COLORS[row.state]
         frac = row.fraction
         if frac is not None and not (row.state == "critical" and blink_off):
-            c.create_rectangle(x0, y + 1, x0 + (x1 - x0) * frac, y + ROW_H - 1, fill=dim(color), outline="")
-            c.create_rectangle(x0, y + ROW_H - 3, x0 + (x1 - x0) * frac, y + ROW_H - 1, fill=color, outline="")
+            c.create_rectangle(x0, y + 1, x0 + (x1 - x0) * frac, y + row_h - 1, fill=dim(color), outline="")
+            c.create_rectangle(x0, y + row_h - 3, x0 + (x1 - x0) * frac, y + row_h - 1, fill=color, outline="")
         elif frac is None:          # full duration not learned yet: a thin grey line
-            c.create_rectangle(x0, y + ROW_H - 2, x1, y + ROW_H - 1, fill=COLORS["unknown"], outline="")
-        c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
-        c.create_text(text_x, y + ROW_H // 2, text=name, anchor="w", fill=COLORS["name"], font=FONT)
+            c.create_rectangle(x0, y + row_h - 2, x1, y + row_h - 1, fill=COLORS["unknown"], outline="")
+        c.create_image(x0 + 3, mid, image=icon, anchor="w")
+        c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]
         else:
             right, right_color = B.time_text(row.left), (color if row.state != "ok" else COLORS["name"])
         if not (row.state == "critical" and blink_off):
-            c.create_text(x1 - 6, y + ROW_H // 2, text=right, anchor="e", fill=right_color,
-                          font=FONT_BOLD if row.state in ("warn", "critical") else FONT)
+            c.create_text(x1 - 6, mid, text=right, anchor="e", fill=right_color,
+                          font=bold if row.state in ("warn", "critical") else font)
 
     def _draw_gear(self, hover):
         c = self.gear_canvas
         c.delete("all")
-        on = hover or self.panel is not None
+        on = hover or self.panel_is("list")
         c.create_text(GEAR // 2, GEAR // 2, text="⚙", fill=T.ACCENT_HI if on else COLORS["head"],
                       font=("Segoe UI Symbol", 11))
 
@@ -230,23 +266,24 @@ class BuffOverlay:
 
     def _offset(self):
         position = self.settings()["buff_position"]
-        return tuple(position) if position else DEFAULT_OFFSET
+        return tuple(position) if position else (-self._dims()[0] - 16, DEFAULT_TOP)
 
     def _place(self):
         ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
         dx, dy = self._offset()
         x, y = ox + (cw + dx if dx < 0 else dx), oy + dy     # a negative x is from the right edge
-        self.top.geometry(f"{WIDTH}x{self._height()}+{x}+{y}")
+        self.top.geometry(f"{self._dims()[0]}x{self._height()}+{x}+{y}")
         self._place_extras(x, y)
 
     def _place_extras(self, x, y):
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + WIDTH - GEAR - 3}+{y + (HEAD_H - GEAR) // 2 + 1}")
+        width = self._dims()[0]
+        self.gear.geometry(f"{GEAR}x{GEAR}+{x + width - GEAR - 3}+{y + (HEAD_H - GEAR) // 2 + 1}")
         self.gear.lift()
-        if self.panel:
-            self.panel.place(x, y + self._height() + 4)
+        if self.panel_is("list"):
+            self.panel.place_by(self.gear)
 
     def _drag_start(self, e):
-        if self.app.buffs_unlocked:
+        if self.unlocked:
             self.drag = (e.x_root - self.top.winfo_x(), e.y_root - self.top.winfo_y())
 
     def _drag_move(self, e):
@@ -259,44 +296,69 @@ class BuffOverlay:
         if not self.drag:
             return
         self.drag = None
+        width = self._dims()[0]
         ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
         dx, dy = self.top.winfo_x() - ox, self.top.winfo_y() - oy
-        if dx + WIDTH / 2 > cw / 2:              # right half: keep it to the right edge
+        if dx + width / 2 > cw / 2:              # right half: keep it to the right edge
             dx = dx - cw
         self.settings()["buff_position"] = [dx, dy]
         self.app.save_settings()
 
-    # ------------------------------------------------------------ the quick panel
+    # ------------------------------------------------------------ the quick panels
 
-    def toggle_panel(self):
+    def panel_is(self, kind):
+        return self.panel is not None and self.panel.kind == kind
+
+    def toggle_panel(self, kind, gear):
+        """Open the quick settings of `kind` ("list", "bar", "target", "party") by its gear, or
+        close them if they are open."""
+        was = self.panel.kind if self.panel else None
         if self.panel:
             self.panel.close()
-        else:
-            self.panel = QuickPanel(self)
-            self._place()
-        self._draw_gear(False)
+        if was != kind:
+            self.panel = QuickPanel(self, kind, gear)
+            self.panel.place_by(gear)
+        self._redraw_gears()
+
+    def close_panel(self, kind):
+        if self.panel_is(kind):
+            self.panel.close()
 
     def panel_closed(self):
         self.panel = None
+        self._redraw_gears()
+        self.top.after(150, self.give_back_focus)
+
+    def _redraw_gears(self):
         self._draw_gear(False)
+        for f in self.floating:
+            f._draw_gear(False)
 
-    # ------------------------------------------------------------ keeping clicks from the game
+    # ------------------------------------------------------------ the mouse
 
-    # The game reads the mouse directly while it is the active window, so it sees a click
-    # wherever the cursor is, even on top of the overlay. While the cursor is on the overlay
-    # (its list, gear or quick panel), the overlay is the active window instead; when the cursor
-    # leaves, the game gets its focus back.
+    def set_unlocked(self, on):
+        """Let this client's overlays be dragged (or not). Unlocking closes the quick settings,
+        so they don't cover what is being moved."""
+        self.unlocked = bool(on)
+        if on and self.panel:
+            self.panel.close()
+        self.app.unlock_changed(self)
 
-    def watch_focus(self, widget):
-        widget.bind("<Enter>", lambda e: self.take_focus(), add="+")
-        widget.bind("<Leave>", lambda e: self.top.after(150, self.give_back_focus), add="+")
+    def clickable_windows(self):
+        """The windows that take clicks: the gears and quick settings, and while unlocked the
+        overlays themselves (locked, the mouse goes through them)."""
+        windows = [self.gear] if self.visible else []
+        if self.visible and self.unlocked:
+            windows.append(self.top)
+        if self.panel and self.panel.shown:
+            windows.append(self.panel.top)
+        for f in self.floating:
+            if f.visible:
+                windows += [f.gear] + ([f.top] if self.unlocked else [])
+        return windows
 
-    def _windows(self):
-        return [self.top, self.gear] + ([self.panel.top] if self.panel and self.panel.shown else [])
-
-    def _pointer_over_us(self):
-        x, y = self.top.winfo_pointerxy()
-        for w in self._windows():
+    def pointer_over_us(self, x, y):
+        for w in self.clickable_windows():
             try:
                 left, top = w.winfo_rootx(), w.winfo_rooty()
                 if w.winfo_viewable() and left <= x < left + w.winfo_width() and top <= y < top + w.winfo_height():
@@ -305,29 +367,71 @@ class BuffOverlay:
                 pass
         return False
 
-    def take_focus(self):
-        if self.focus_taken or not in_front(self.client.hwnd):
+    def outside_click(self, x, y, on_game):
+        """A click that isn't on this client's clickable windows: the quick settings close, and
+        a click into this client's game (`on_game`) while unlocked locks the overlays again."""
+        if self.pointer_over_us(x, y):
             return
-        set_activatable(self.top, True)
-        if force_foreground(toplevel_hwnd(self.top)):
-            self.focus_taken = True
+        if self.panel:
+            self.panel.close()
+        if self.unlocked and on_game == self.client.hwnd:
+            self.set_unlocked(False)
+
+    # The game reads the mouse directly while it is the active window, so it would see a click
+    # on a gear or quick panel too. While the cursor is on one, that window is made the active
+    # window instead; when the cursor leaves, the game gets its focus back.
+
+    def watch_focus(self, widget):
+        widget.bind("<Enter>", lambda e: self.take_focus(widget.winfo_toplevel()), add="+")
+        widget.bind("<Leave>", lambda e: self.top.after(150, self.give_back_focus), add="+")
+
+    def take_focus(self, window):
+        if self.focused and self.focused[0] is window:
+            return
+        if not (in_front(self.client.hwnd) or self.focused):
+            return
+        hwnd = toplevel_hwnd(window)
+        set_activatable(window, True)
+        if force_foreground(hwnd):
+            self._release(keep_focus=True)
+            self.focused = (window, hwnd)
         else:
-            set_activatable(self.top, False)
+            set_activatable(window, False)
+
+    def _release(self, keep_focus=False):
+        """Make the focused window un-activatable again; hand the focus back to the game if it
+        is still ours (not if the user went on to the buff picker, say)."""
+        if not self.focused:
+            return
+        window, hwnd = self.focused
+        self.focused = None
+        try:
+            set_activatable(window, False)
+        except tk.TclError:          # it was closed meanwhile
+            pass
+        if keep_focus or not self.client.hwnd:
+            return
+        ours = {hwnd, 0}            # 0: the focused window was closed (a quick panel's ×)
+        for w in [self.top] + self.clickable_windows():
+            try:
+                ours.add(toplevel_hwnd(w))
+            except tk.TclError:
+                pass
+        if user32.GetForegroundWindow() in ours:
+            force_foreground(self.client.hwnd)
 
     def give_back_focus(self):
-        if not self.focus_taken or self._pointer_over_us():
+        if not self.focused:
             return
-        self.focus_taken = False
-        set_activatable(self.top, False)
-        # Only if the focus is still ours: not if the user went on to the buff picker, say.
-        if user32.GetForegroundWindow() in {toplevel_hwnd(w) for w in self._windows()}:
-            force_foreground(self.client.hwnd)
+        x, y = self.top.winfo_pointerxy()
+        if not self.pointer_over_us(x, y):
+            self._release()
 
     # ------------------------------------------------------------ every tick
 
     def tick(self):
         client = self.client
-        unlocked = self.app.buffs_unlocked
+        unlocked = self.unlocked
         if not client.hwnd or not client.name:
             self._hide()
             return
@@ -338,61 +442,105 @@ class BuffOverlay:
                 self.read()
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
-        enabled = s["buffs_you"] or s["buffs_partner"]
-        if self.focus_taken:
+            for frame in (self.target, self.party):
+                try:
+                    frame.read()
+                except Exception as e:
+                    log.debug("%s: %s read failed: %s", client.label(), frame.kind, e)
+        if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
-        if not ((enabled and (in_front(client.hwnd) or self.focus_taken)) or unlocked):
+        if not (in_front(client.hwnd) or unlocked or self.focused):
             self._hide()
             return
-        if not self.drag:
-            self._place()
-        self.draw()
-        if not self.visible:
-            self.top.deiconify()
-            overlay_style(self.top)   # takes clicks (they mustn't reach the game: a click moves you)
-            self.gear.deiconify()
-            overlay_style(self.gear)
-            self.visible = True
+        if s["list_enabled"] and (s["buffs_you"] or s["buffs_partner"] or unlocked):
+            if not self.drag:
+                self._place()
+            self.draw()
+            if not self.visible:
+                self.top.deiconify()
+                self.gear.deiconify()
+                overlay_style(self.gear)
+                self.visible, self.click_through = True, None
+            through = not unlocked
+            if self.click_through != through:
+                self.click_through = through
+                overlay_style(self.top, click_through=through)
+        else:
+            self._hide_list()
+        self.bar.show_rows(self.bar_rows)
+        self.target.show()
+        self.party.show()
         if self.panel:
             self.panel.refresh()
 
-    def _hide(self):
+    def _hide_list(self):
         if self.visible:
             self.top.withdraw()
             self.gear.withdraw()
-            if self.panel:
-                self.panel.close()
+            self.close_panel("list")
             self.visible = False
+
+    def _hide(self):
+        for f in self.floating:
+            f.hide()
+        self._hide_list()
+        if self.panel:
+            self.panel.close()
 
     def close(self):
         self.app.durations.flush(force=True)
         if self.panel:
             self.panel.close()
+        for f in self.floating:
+            f.close()
         self.gear.destroy()
         self.top.destroy()
 
 
-class QuickPanel:
-    """Quick settings under the overlay: unlock to drag, the partner's buffs, and the watched
-    buffs to tick on and off (a ticked-off buff stays watched, just not shown)."""
+# What each quick panel offers: (settings key, label, lowest, highest, step) per size.
+SIZES = {
+    "list": [("list_width", "Width", 160, 600, 10), ("list_icon", "Icons", 12, 48, 1),
+             ("list_text", "Text", 7, 20, 1)],
+    "bar": [("bar_icon", "Icons", 16, 96, 2), ("bar_text", "Text", 7, 24, 1),
+            ("bar_max_seconds", "Short means up to (s)", 5, 600, 5)],
+    "target": [("target_width", "Width", 160, 700, 10), ("target_icon", "Icons", 12, 64, 2),
+               ("target_text", "Text", 7, 24, 1)],
+    "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
+              ("party_text", "Text", 7, 20, 1)],
+}
+SWITCHES = {
+    "list": [("buffs_partner", "Show my partner's buffs")],
+    "bar": [("bar_enabled", "Show the rotation bar")],
+    "target": [("target_enabled", "Show the target frame")],
+    "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons")],
+}
+TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames"}
+HINTS = {
+    "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
+    "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
+    "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
+}
 
-    def __init__(self, overlay):
-        self.overlay, self.app = overlay, overlay.app
+
+class QuickPanel:
+    """Quick settings of one overlay part, by its gear: unlock to drag, on/off switches, sizes,
+    and for the list the watched buffs to tick on and off (a ticked-off buff stays watched)."""
+
+    def __init__(self, overlay, kind, gear):
+        self.overlay, self.app, self.kind, self.gear = overlay, overlay.app, kind, gear
         self.top = tk.Toplevel(self.app.root, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         self.top.title("IMAGINE Overlay: quick settings")
-        self.top.withdraw()          # shown by the first place(), already in position
+        self.top.withdraw()          # shown by the first place_by(), already in position
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.shown = False
         self.body = tk.Frame(self.top, bg=T.CARD, padx=12, pady=10)
         self.body.pack(fill="both", expand=True)
         self.v_unlock = tk.BooleanVar()
-        self.v_partner = tk.BooleanVar()
-        self.checks = {}             # (who, sid) -> BooleanVar
         self.shape = None
         self.build()
         self.top.update_idletasks()
-        overlay.watch_focus(self.top)    # the panel keeps clicks from the game too
+        overlay.watch_focus(self.top)    # keeps the game from seeing clicks on the panel
 
     def build(self):
         s = self.overlay.settings()
@@ -400,18 +548,43 @@ class QuickPanel:
             w.destroy()
         head = tk.Frame(self.body, bg=T.CARD)
         head.pack(fill="x")
-        T.label(head, "Quick settings", font=T.FONT_HEAD).pack(side="left")
+        T.label(head, TITLES[self.kind], font=T.FONT_HEAD).pack(side="left")
         close = T.label(head, "×", fg=T.MUTED, font=("Segoe UI", 12), cursor="hand2")
-        close.pack(side="right")
+        close.pack(side="right", padx=(12, 0))
         close.bind("<Button-1>", lambda e: self.close())
-        self.v_unlock.set(self.app.buffs_unlocked)
-        self.v_partner.set(s["buffs_partner"])
-        ttk.Checkbutton(self.body, text="Unlock to drag", style="Card.TCheckbutton", variable=self.v_unlock,
-                        command=self._unlock).pack(anchor="w", pady=(8, 2))
-        ttk.Checkbutton(self.body, text="Show my partner's buffs", style="Card.TCheckbutton",
-                        variable=self.v_partner, command=self._partner).pack(anchor="w", pady=2)
+        self.v_unlock.set(self.overlay.unlocked)
+        ttk.Checkbutton(self.body, text="Unlock to drag (click the game to lock)", style="Card.TCheckbutton",
+                        variable=self.v_unlock, command=self._unlock).pack(anchor="w", pady=(8, 2))
+        for key, text in SWITCHES[self.kind]:
+            var = tk.BooleanVar(value=s[key])
+            ttk.Checkbutton(self.body, text=text, style="Card.TCheckbutton", variable=var,
+                            command=lambda k=key, v=var: self._switch(k, v)).pack(anchor="w", pady=2)
+        grid = tk.Frame(self.body, bg=T.CARD)
+        grid.pack(fill="x", pady=(8, 0))
+        for i, (key, text, lo, hi, step) in enumerate(SIZES[self.kind]):
+            T.label(grid, text).grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=str(s[key]))
+            ttk.Spinbox(grid, from_=lo, to=hi, increment=step, width=5, textvariable=var, state="readonly",
+                        command=lambda k=key, v=var: self._size(k, v)).grid(row=i, column=1, sticky="e",
+                                                                             padx=(12, 0), pady=2)
+        grid.columnconfigure(0, weight=1)
+        if self.kind in HINTS:
+            T.label(self.body, HINTS[self.kind], fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
+                    justify="left").pack(anchor="w", pady=(8, 0))
+        if self.kind == "list":
+            self._watched(s)
+        if self.kind == "target":
+            new = len(self.app.new_debuffs(s))
+            if new:
+                T.label(self.body, f"{new} new enemy debuff{'s' if new > 1 else ''} ready: add them in the "
+                                   "app's Overlays tab.", fg=T.ACCENT_HI, font=T.FONT_SMALL, wraplength=220,
+                        justify="left").pack(anchor="w", pady=(8, 0))
+        b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
+        b.pack(fill="x", pady=(10, 0))
+        self.shape = self._shape(s)
+
+    def _watched(self, s):
         table = self.app.status_table()
-        self.checks = {}
         for who, title in (("you", "MY BUFFS"), ("partner", "PARTNER'S BUFFS")):
             watch = s[f"buff_watch_{who}"]
             if who == "partner" and not s["buffs_partner"]:
@@ -426,23 +599,27 @@ class QuickPanel:
                                 image=self.app.icon_for(sid), compound="left",
                                 style="Card.TCheckbutton", variable=var,
                                 command=lambda w=who, i=sid, v=var: self._show(w, i, v)).pack(anchor="w", pady=1)
-                self.checks[(who, sid)] = var
-        b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
-        b.pack(fill="x", pady=(10, 0))
-        self.shape = self._shape(s)
 
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""
+        if self.kind != "list":
+            return None
         return (s["buffs_partner"], tuple(s["buff_watch_you"]), tuple(s["buff_watch_partner"]))
 
     def refresh(self):
         s = self.overlay.settings()
         if self._shape(s) != self.shape:
             self.build()
-        self.v_unlock.set(self.app.buffs_unlocked)
+        self.v_unlock.set(self.overlay.unlocked)
 
-    def place(self, x, y):
-        x = x + WIDTH - self.top.winfo_reqwidth()
+    def place_by(self, gear):
+        """Next to `gear`: below it, or above it in the lower half of the game window."""
+        self.top.update_idletasks()
+        w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
+        gx, gy = gear.winfo_rootx(), gear.winfo_rooty()
+        ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
+        x = max(ox, min(gx + GEAR - w, ox + cw - w))
+        y = gy - h - 4 if gy > oy + ch / 2 else gy + GEAR + 4
         if not self.shown:
             self.top.geometry(f"+{x}+{y}")
             self.top.deiconify()
@@ -451,12 +628,22 @@ class QuickPanel:
         move_window(self.top, x, y)
 
     def _unlock(self):
-        self.app.set_unlocked(bool(self.v_unlock.get()))
+        self.overlay.set_unlocked(bool(self.v_unlock.get()))
 
-    def _partner(self):
-        self.overlay.settings()["buffs_partner"] = bool(self.v_partner.get())
+    def _switch(self, key, var):
+        self.overlay.settings()[key] = bool(var.get())
         self.app.save_settings()
         self.app.settings_changed()
+
+    def _size(self, key, var):
+        try:
+            value = int(float(var.get()))
+        except ValueError:
+            return
+        if value > 0:
+            self.overlay.settings()[key] = value
+            self.app.save_settings()
+            self.app.settings_changed()
 
     def _show(self, who, sid, var):
         hidden = self.overlay.settings()[f"buff_hidden_{who}"]
@@ -468,6 +655,8 @@ class QuickPanel:
         self.app.settings_changed()
 
     def _picker(self):
+        self.overlay._release(keep_focus=True)      # the picker takes the focus from here
+        self.close()
         self.app.open_picker(self.overlay.client.name)
 
     def close(self):
