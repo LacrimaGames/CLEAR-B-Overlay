@@ -20,8 +20,9 @@ class ClassPicker:
 
         self.top = tk.Toplevel(app.root, bg=T.BG)
         self.top.title(f"Classes of {name}")
-        self.top.geometry("820x780")
-        self.top.minsize(700, 640)
+        height = min(900, self.top.winfo_screenheight() - 120)      # fits the screen; scrolls inside
+        self.top.geometry(f"860x{height}")
+        self.top.minsize(700, 420)
         self.top.protocol("WM_DELETE_WINDOW", self.skip)
         T.dark_title_bar(self.top)
         self.top.lift()
@@ -31,7 +32,8 @@ class ClassPicker:
 
         T.label(frame, f"Which classes does {name} play?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
         T.paragraph(frame, "Tick every class you use. Their buffs are added to the overlay's watched "
-                           "buffs; you can change them any time with Classes or Choose buffs.",
+                           "buffs; you can change them any time with Classes or Choose buffs. New here? "
+                           "The Guide button (bottom left in the app) explains every setting.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
 
         buttons = tk.Frame(frame, bg=T.BG)
@@ -39,8 +41,8 @@ class ClassPicker:
         ttk.Button(buttons, text="Apply", style="Accent.TButton", command=self.apply).pack(side="right")
         ttk.Button(buttons, text="Skip", style="Ghost.TButton", command=self.skip).pack(side="right", padx=8)
 
-        grid = tk.Frame(frame, bg=T.BG)
-        grid.pack(fill="both", expand=True)
+        area, grid = T.scrolled(frame)
+        area.pack(fill="both", expand=True)
         grid.columnconfigure(0, weight=1, uniform="c")
         grid.columnconfigure(1, weight=1, uniform="c")
         self.picked, self.demon = {}, {}

@@ -9,7 +9,7 @@ u16 sort number, ...). Active effects and their seconds left come from the bundl
 
 The game sends only the time left, never a buff's full duration, so durations are learned:
 when a buff appears or is refreshed while the overlay runs, its time left is its full length.
-Learned durations are kept in durations.json; settings can override any of them.
+Learned durations are kept in durations.json.
 """
 import json
 import logging
@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 
 from ..storage import DATA_DIR, atomic_write
-from .presets import BUNDLES, BUNDLE_BASE, pick
+from .presets import BUNDLES, BUNDLE_BASE, ENEMY, pick
 
 log = logging.getLogger("buffs")
 
@@ -127,17 +127,22 @@ SORT_GROUPS = [
 ]
 
 
-AILMENTS = "Ailments and debuffs"
+AILMENTS, ENEMY_ONLY = "Ailments and debuffs", "Enemy only"
+# The enemy-only debuffs the presets know (bundles and their members), besides the statuses whose
+# game description says "Enemy only."
+ENEMY_IDS = {sid for e in ENEMY for sid in ((e, *BUNDLES[e].members) if e in BUNDLES else (e,))}
 
 
 def ailments(table):
-    """The status IDs of the "Ailments and debuffs" group, in the game's own order: what a new
-    character watches on its target."""
-    found = [s for s in table.values() if s.id < BUNDLE_BASE and s.group == AILMENTS]
+    """The status IDs of the "Ailments and debuffs" and "Enemy only" groups, in the game's own
+    order (once a new character's target list; now only to take them off it again)."""
+    found = [s for s in table.values() if s.id < BUNDLE_BASE and s.group in (AILMENTS, ENEMY_ONLY)]
     return [s.id for s in sorted(found, key=lambda s: (s.sort, s.id))]
 
 
 def group_of(status):
+    if status.id in ENEMY_IDS or "enemy only" in status.description.lower():
+        return ENEMY_ONLY
     name = status.name.lower()
     for keyword, group in KEYWORD_GROUPS:
         if keyword in name:
@@ -157,7 +162,7 @@ EMPTY_READS_TO_BELIEVE = 4   # reads (2 s) before "every effect is gone" is take
 
 
 class Durations:
-    """Full durations of buffs, in seconds: learned while playing, or set by hand."""
+    """Full durations of buffs, in seconds, learned while playing."""
 
     def __init__(self):
         self.learned = {}
@@ -170,13 +175,13 @@ class Durations:
             pass
         self.dirty, self.saved_at = False, 0.0
 
-    def full(self, sid, overrides):
+    def full(self, sid):
         """The full duration of `sid`, or None if not known yet. A bundle's is its longest
         known member's."""
-        known = overrides.get(sid) or self.learned.get(sid)
+        known = self.learned.get(sid)
         if known or sid not in BUNDLES:
             return known
-        return max((self.full(m, overrides) or 0 for m in BUNDLES[sid].members), default=0) or None
+        return max((self.full(m) or 0 for m in BUNDLES[sid].members), default=0) or None
 
     def observe(self, sid, left, fresh):
         """Learn from a time left: a fresh or refreshed buff shows its full duration."""
@@ -227,7 +232,7 @@ class Tracker:
         self.empty_reads = 0       # reads in a row with no effects at all, after some
         self.last = ([], [])
 
-    def update(self, effects, effects_left, watch, table, overrides, warn_seconds, critical_seconds):
+    def update(self, effects, effects_left, watch, table, warn_seconds, critical_seconds):
         """Rows for the watched buffs, most urgent first, and the alerts that just became due:
         [("low" | "ended", Row)]."""
         # Every effect gone at once can be a loading screen or zone change rather than all buffs
@@ -260,13 +265,13 @@ class Tracker:
             if sid in BUNDLES:
                 on = pick(BUNDLES[sid], current)
             if on not in current:
-                row = Row(sid, name, None, self.durations.full(sid, overrides), "missing")
+                row = Row(sid, name, None, self.durations.full(sid), "missing")
             elif current[on] is None:
                 row = Row(sid, name, None, None, "untimed")
             else:
                 left = current[on]
                 state = "critical" if left <= critical_seconds else "warn" if left <= warn_seconds else "ok"
-                full = overrides.get(sid) or self.durations.full(on, overrides)
+                full = self.durations.full(on)
                 row = Row(sid, name, left, full, state)
             before = self.states.get(sid)
             if not first_read and before != row.state:

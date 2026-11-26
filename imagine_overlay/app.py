@@ -26,7 +26,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, theme as T, updater
+from . import APP_NAME, REPO, __version__, theme as T, updater
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -59,7 +59,6 @@ GLOBAL_DEFAULTS = {
     "start_in_tray": False,    # start with the window hidden, only the tray icon showing
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
-    "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -83,6 +82,7 @@ CHARACTER_DEFAULTS = {
     "buff_show_off": [],
     "presets_version": 1,      # the class presets last applied (presets.PRESETS_VERSION)
     "defaults_given": False,   # a new character's starting watch lists were filled in (once)
+    "target_cleaned": False,   # the target list lost the ailments 1.0 gave every character (once)
     "list_width": 260, "list_icon": 17, "list_text": 9,     # sizes, in pixels and points
     "bar_icon": 34, "bar_text": 10,
     "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
@@ -111,7 +111,8 @@ CHOICES = {
     "dps_mode": {"wow": "WoW: the whole fight", "act": "ACT: clock stops in pauses"},
     "dps_demon": {"separate": "Separate", "included": "Included in mine"},
 }
-OFF_MODES = {"all": "Show greyed", "none": "Hide", "chosen": "Only reminders"}
+OFF_MODES = {"all": "Show greyed out", "none": "Hide", "chosen": "Only reminders"}
+GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 POLL_MS = 100            # how often the overlays follow the game
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 SCAN_MS = 2000           # how often new or closed clients are noticed
@@ -132,9 +133,6 @@ def _clean(key, value):
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
-    if key == "buff_durations":
-        return {str(k): round(v) for k, v in value.items()
-                if str(k).isdigit() and type(v) in (int, float) and v > 0}
     if key == "dps_best":
         return {str(k): int(v) for k, v in value.items() if type(v) in (int, float) and 0 < v < 10 ** 12}
     if key == "buff_place":
@@ -394,6 +392,8 @@ class App:
         self.v_updates = tk.BooleanVar(value=self.settings["check_updates"])
         ttk.Checkbutton(bottom, text="Check for updates at start", style="Side.TCheckbutton",
                         variable=self.v_updates, command=self._save_app_options).pack(anchor="w", pady=(2, 6))
+        ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
+                   command=self._open_guide).pack(fill="x", pady=(0, 8))
         version = tk.Frame(bottom, bg=T.SIDEBAR)
         version.pack(fill="x", pady=(0, 8))
         T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
@@ -458,8 +458,8 @@ class App:
         return e
 
     def _build_buffs_page(self, parent):
-        page = tk.Frame(parent, bg=T.BG)
-        cols = tk.Frame(page, bg=T.BG)
+        page, content = T.scrolled(parent)           # a long watched list: it scrolls
+        cols = tk.Frame(content, bg=T.BG)
         cols.pack(fill="both", expand=True)
         cols.columnconfigure(0, weight=1, uniform="c")
         cols.columnconfigure(1, weight=1, uniform="c")
@@ -516,10 +516,10 @@ class App:
         T.paragraph(body, "About the bars: the game only tells how long a buff has left, not how long it "
                           "lasts. So a buff's full duration is learned: once the buff is put on or refreshed "
                           "while this app is running, its length is noted and remembered from then on, for "
-                          "all characters. Until then it shows 'no bar yet'. You can also set a duration by "
-                          "hand in Choose buffs.", fg=T.FAINT, font=T.FONT_SMALL).pack(
+                          "all characters. Until then it shows 'no bar yet'.", fg=T.FAINT, font=T.FONT_SMALL).pack(
             side="bottom", fill="x", pady=(10, 0))
         self.watch_box = tk.Frame(body, bg=T.CARD)
+        self.watch_key = None            # what the watched-buffs list was built from
         self.watch_box.pack(fill="both", expand=True, pady=(10, 0))
         return page
 
@@ -643,12 +643,24 @@ class App:
         self._refresh_dps()
 
     def _refresh_watched(self, client):
-        for w in self.watch_box.winfo_children():
-            w.destroy()
+        """The watched buffs, as a list: what is watched and how it shows, not its live state
+        (the overlay in the game has that). Rebuilt only when something in it changes."""
         s = self.char_settings(self.current)
         table = self.status_table()
-        live = client.buffs.rows if client else {}
-        for who, title, enabled in (("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])):
+        lists = [("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])]
+        watched = [sid for who, _, _ in lists for sid in s[f"buff_watch_{who}"]]
+        key = (self.current, len(table), bool(self.icons.game_dir),
+               tuple((who, enabled, tuple(s[f"buff_watch_{who}"]), tuple(s[f"buff_hidden_{who}"]))
+                     for who, _, enabled in lists),
+               tuple(s["buff_show_off"]), tuple(sorted(s["buff_place"].items())), s["bar_enabled"],
+               s["bar_max_seconds"], s["party_enabled"], tuple(s["buff_watch_party"]),
+               tuple(sid for sid in watched if self.durations.full(sid)))
+        if key == self.watch_key:
+            return
+        self.watch_key = key
+        for w in self.watch_box.winfo_children():
+            w.destroy()
+        for who, title, enabled in lists:
             if who == "partner" and not enabled:      # partner buffs switched off: no section
                 continue
             watch = s[f"buff_watch_{who}"]
@@ -657,7 +669,6 @@ class App:
             if not watch:
                 T.label(self.watch_box, "None chosen", fg=T.MUTED).pack(anchor="w")
                 continue
-            rows = {r.sid: r for r in live.get(who, [])}
             hidden = s[f"buff_hidden_{who}"]
             for sid in watch:
                 line = tk.Frame(self.watch_box, bg=T.CARD)
@@ -665,30 +676,20 @@ class App:
                 status = table.get(sid)
                 T.label(line, "  " + (status.name if status else f"Status {sid}"), image=self.icon_for(sid),
                         compound="left", fg=T.FAINT if sid in hidden else T.TEXT).pack(side="left")
-                row = rows.get(sid)
+                full = self.durations.full(sid)
                 if sid in hidden:
-                    text, color = "ticked off", T.FAINT
-                elif row is None:
-                    text, color = "", T.MUTED
-                elif row.state == "missing":
-                    text, color = "missing", T.RED
-                elif row.state == "untimed":
-                    text, color = "on", T.MUTED
+                    tags = [("ticked off", T.FAINT)]
                 else:
-                    text = B.time_text(row.left)
-                    color = {"warn": T.ORANGE, "critical": T.RED}.get(row.state, T.TEXT)
-                T.label(line, text, fg=color, font=T.FONT_BOLD).pack(side="right")
-                if row is not None and sid not in hidden and on_bar(row, s):
-                    T.label(line, "bar", fg=T.ACCENT_HI, font=T.FONT_SMALL).pack(side="right", padx=(0, 8))
-                overrides = {int(k): v for k, v in self.settings["buff_durations"].items()}
-                if sid not in hidden and not self.durations.full(sid, overrides):
-                    T.label(line, "no bar yet", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right", padx=(0, 8))
-        for who, title, enabled in (("party", "PARTY", s["party_enabled"]),):
-            watch = s[f"buff_watch_{who}"]
-            if not (watch and enabled):
-                continue
-            T.label(self.watch_box, title, fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(6, 2))
-            names = [(table.get(sid).name if table.get(sid) else f"Status {sid}") for sid in watch]
+                    tags = [("bar", T.ACCENT_HI)] if on_bar(B.Row(sid, "", None, full, "ok"), s) else []
+                    if sid in s["buff_show_off"]:
+                        tags.append(("reminder", T.MUTED))
+                    if not full:
+                        tags.append(("no bar yet", T.FAINT))
+                for text, color in reversed(tags):
+                    T.label(line, text, fg=color, font=T.FONT_SMALL).pack(side="right", padx=(8, 0))
+        if s["party_enabled"] and s["buff_watch_party"]:
+            T.label(self.watch_box, "PARTY", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(6, 2))
+            names = [(table[sid].name if sid in table else f"Status {sid}") for sid in s["buff_watch_party"]]
             T.paragraph(self.watch_box, ", ".join(names), fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
 
     # ------------------------------------------------------------ saving the form
@@ -907,9 +908,9 @@ class App:
             self._option_card(sides[i % 2], title, text, options)
         self._mode_keys = labels
         body = self._section(sides[1], "Buffs that are off", None)
-        T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed, so you notice it is "
+        T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed out, so you notice it is "
                           "missing. Per overlay above:").grid(row=1, column=0, sticky="ew")
-        T.paragraph(body, "Show greyed: all of them.  Hide: none.\nOnly reminders: just the ones ticked "
+        T.paragraph(body, "Show greyed out: all of them.  Hide: none.\nOnly reminders: just the ones ticked "
                           "under Remind in Choose buffs, e.g. the Kajas you must keep up.",
                     fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
@@ -1048,9 +1049,9 @@ class App:
         self._onboard()            # another new character may be waiting
 
     def _onboard(self):
-        """A character that is new here: watch the starting buffs on itself (as reminders) and
-        every ailment and debuff on its target (once its client's status table can be read), and
-        ask it for its classes, once."""
+        """A character that is new here: watch the starting buffs on itself, as reminders, and
+        ask it for its classes, once. (Version 1.0 also put every ailment on the target's list;
+        that is taken off again, once the client's status table can be read.)"""
         if self.closing:
             return
         for client in self.clients.values():
@@ -1058,19 +1059,25 @@ class App:
                 continue
             s = self.char_settings(client.name)
             if not s["defaults_given"]:
+                for sid in P.STARTING_BUFFS:
+                    for key in ("buff_watch_you", "buff_show_off"):
+                        if sid not in s[key]:
+                            s[key].append(sid)
+                s["defaults_given"] = True
+                self.save_settings()
+            if not s["target_cleaned"]:
                 try:
-                    found = B.ailments(client.status_table())
+                    found = set(B.ailments(client.status_table()))
                 except Exception:
-                    found = []       # still loading: next scan
+                    found = set()    # still loading: next scan
                 if found:
-                    s["buff_watch_target"] += [sid for sid in found if sid not in s["buff_watch_target"]]
-                    for sid in P.STARTING_BUFFS:
-                        for key in ("buff_watch_you", "buff_show_off"):
-                            if sid not in s[key]:
-                                s[key].append(sid)
-                    s["defaults_given"] = True
+                    keep = set(P.preset_watch(s["classes"], s["classes_demon"])["target"])
+                    before = len(s["buff_watch_target"])
+                    s["buff_watch_target"] = [sid for sid in s["buff_watch_target"] if sid not in found or sid in keep]
+                    s["target_cleaned"] = True
                     self.save_settings()
-                    log.info("%s: watching %s ailments and debuffs on the target", client.name, len(found))
+                    log.info("%s: %s ailments taken off the target's list", client.name,
+                             before - len(s["buff_watch_target"]))
         if self.class_picker is not None:
             return
         for client in self.clients.values():
@@ -1249,6 +1256,10 @@ class App:
         else:
             self.root.withdraw()
 
+    def _open_guide(self):
+        import webbrowser
+        webbrowser.open(GUIDE_URL)
+
     def _save_app_options(self):
         self.settings["start_in_tray"] = bool(self.v_tray.get())
         self.settings["check_updates"] = bool(self.v_updates.get())
@@ -1313,11 +1324,16 @@ class UpdateDialog:
         body.pack(fill="both", expand=True)
         T.label(body, f"Version {release.version} is available", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
         T.label(body, f"You have {__version__}.", bg=T.BG, fg=T.MUTED).pack(anchor="w", pady=(0, 10))
-        notes = tk.Text(body, bg=T.CARD, fg=T.TEXT, relief="flat", wrap="word", font=T.FONT, height=10,
+        box = tk.Frame(body, bg=T.BG)
+        box.pack(fill="both", expand=True)
+        notes = tk.Text(box, bg=T.CARD, fg=T.TEXT, relief="flat", wrap="word", font=T.FONT, height=10,
                         highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
+        bar = ttk.Scrollbar(box, orient="vertical", command=notes.yview)
+        notes.configure(yscrollcommand=bar.set)
         notes.insert("1.0", release.notes.strip()[:4000] or "No release notes.")
         notes.configure(state="disabled")
-        notes.pack(fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        notes.pack(side="left", fill="both", expand=True)
         self.status = T.label(body, "", bg=T.BG, fg=T.MUTED)
         self.status.pack(anchor="w", pady=(8, 0))
         buttons = tk.Frame(body, bg=T.BG)

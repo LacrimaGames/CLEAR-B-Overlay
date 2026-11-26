@@ -1,0 +1,193 @@
+# CLEAR-B Overlay guide
+
+What every part of CLEAR-B Overlay does, and what each setting means. If you only read one part,
+read [The words](#the-words): You, Partner, Party, Target, Where and Remind come up everywhere.
+
+- [Getting started](#getting-started)
+- [The words](#the-words)
+- [The app window](#the-app-window)
+  - [Buffs tab](#buffs-tab)
+  - [Choose buffs](#choose-buffs)
+  - [Overlays tab](#overlays-tab)
+  - [DPS meter tab](#dps-meter-tab)
+  - [Repair tab](#repair-tab)
+- [In the game](#in-the-game)
+- [Questions](#questions)
+
+## Getting started
+
+1. Install [IMAGINATION](https://github.com/tcadamson/IMAGINATION) and start it once. CLEAR-B
+   Overlay reads the game through it.
+2. Start `CLEAR-B Overlay.exe` and log in to the game. Your characters appear on the left of the
+   app window, each with its own settings.
+3. The first time a character shows up, it asks for its **classes**. Tick the ones you play and
+   click **Apply**: the buffs those classes care about are watched for you. You can change this
+   any time with **Classes** in the Buffs tab.
+4. Play. The overlays show over the game window while it's in front.
+
+## The words
+
+| Word | What it means |
+|---|---|
+| **You** | Buffs on your own character. Shown in the buff list (and on the rotation bar). |
+| **Partner** | Buffs on your summoned demon. Shown in the buff list under *Partner*. |
+| **Party** | Buffs you keep up on your party members (and their demons). Shown in the party frames. Mostly for supports such as Enhancement and Support Bullet. |
+| **Target** | Effects on whatever you have targeted, usually an enemy's debuffs. The target frame shows every effect on the target anyway; the ones you watch here come first, outlined, and can stay visible greyed out while they're off. |
+| **Watched** | A buff you ticked under You, Partner, Party or Target. Only watched buffs show on the overlays (the target frame shows everything). |
+| **Where** | Where a watched buff of yours or your partner shows: on the **rotation bar** (big icons near the middle) or in the **list** (by the edge of the screen). *auto* means: rotation buffs and buffs lasting 60 seconds or less go on the bar, everything else in the list. |
+| **Remind** | Keep showing this buff, greyed out, while it's off, so you notice it's missing. Matters where an overlay is set to *Only reminders*. |
+| **Show greyed out / Hide / Only reminders** | What an overlay does with watched buffs that are off: **Show greyed out** shows all of them, greyed; **Hide** shows only buffs that are on; **Only reminders** shows just the ones ticked under *Remind*. |
+| **Rotation buffs** | Short buffs that are part of a rotation (Momentum, Steel Focus, High Noon, ...). They always go on the rotation bar unless you set *Where* to *list*. |
+| **"any version"** | One entry for a buff the game has several of: *Momentum (any element)* counts any element's Momentum, *Ironclad (any version)* any of the game's Ironclads. *Kajas (all 4)* counts only when all four -kajas are on. |
+| **no bar yet** | The game only says how long a buff has *left*, not how long it lasts. The app learns a buff's full length the first time it sees it put on or refreshed; until then the buff has no draining bar. Learned lengths are shared by all your characters. |
+
+## The app window
+
+On the left: your characters (a green dot means logged in), then:
+
+- **Start minimized to tray**: the app starts with only its tray icon showing.
+- **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
+- **Guide**: opens this page.
+- **Check now**: looks for an update right away.
+
+Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
+icon, which Windows treats as closing) quits the app.
+
+### Buffs tab
+
+**Buff overlay**
+
+- **Show my buffs** / **Show my partner's buffs**: the *You* and *Partner* parts of the buff list.
+- **Orange below (minutes)**: a buff turns orange when it has less time left than this (default 5).
+- **Red and blinking below (seconds)**: and red and blinking under this (default 60).
+
+**Sounds**
+
+- **Play sounds for watched buffs**: *Running low* plays once when a watched buff turns red;
+  *Ended* plays once when a watched buff runs out. Buffs on the rotation bar play no sounds
+  (short buffs come and go all the time).
+- **▶** plays the sound, **Choose...** picks your own `.wav`, **Default** goes back to the app's chime.
+
+**Watched buffs**
+
+The list of what this character watches. Next to a buff:
+*bar* (it shows on the rotation bar), *reminder* (Remind is ticked), *no bar yet* (its length
+isn't learned yet), *ticked off* (watched, but switched off in the overlay's quick settings).
+The live time left is on the overlay in the game, not here.
+
+- **Classes**: pick this character's classes again (see [Getting started](#getting-started)).
+  Buffs the old classes added go, the new classes' buffs come, buffs you picked by hand stay.
+- **Choose buffs**: every buff in the game, to watch by hand (next section).
+
+### Choose buffs
+
+Every status effect of the game, grouped by what it does. *Active and selected* at the top lists
+what your open clients have on right now and what this character already watches. *Enemy only*
+holds effects only enemies get (Arcane Burn, the hexes and Guard Crushed, Curse of Four Wounds,
+Lifebreak, ...): they can only be watched on your target, so their other columns show "–".
+Type in the box to search.
+
+Click a column in a buff's row:
+
+| Column | Click to ... |
+|---|---|
+| **YOU** | watch it on yourself |
+| **PARTNER** | watch it on your demon |
+| **PARTY** | watch it on party members (party frames) |
+| **TARGET** | watch it on your target (target frame) |
+| **FULL DURATION** | (shows the learned length, or *not learned yet*) |
+| **WHERE** | switch between *auto*, *bar* and *list* (see [The words](#the-words)) |
+| **REMIND** | keep it showing, greyed out, while it's off |
+
+### Overlays tab
+
+Which overlays show, and what each does with watched buffs that are off. Each overlay's switch
+also hides it while unlocked for dragging.
+
+- **Buff list**: your and your partner's longer buffs. *My buffs that are off* and *Partner's
+  that are off* (Show greyed out / Hide / Only reminders).
+- **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
+  buffs, buffs lasting this long or less go on the bar (default 60).
+- **Target frame**: *Effects that are off*: what to do with watched target effects that aren't on.
+- **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
+  **With their demons**, *Buffs that are off*.
+- **Buffs that are off**: the short version of [The words](#the-words).
+- **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
+  ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
+  move them; a click into the game locks them again.
+
+### DPS meter tab
+
+The DPS meter counts **your own damage and your demon's**, read from the game's damage log.
+Nobody else's damage is ever counted.
+
+- **Show the DPS meter**: off until you switch it on.
+- **How DPS is counted**:
+  - *WoW: the whole fight*: damage divided by the whole fight, from your first hit to your
+    last, pauses included (like WoW's Details!).
+  - *ACT: clock stops in pauses*: the fight clock stops after a few seconds without damage and
+    goes on with the next hit (like FFXIV's ACT). Gives a higher number when you pause a lot.
+- **Your demon's damage**:
+  - *Separate*: your DPS is yours alone; the demon has its own line with its own DPS, and its
+    own green line in the graph. If only your demon has done damage, the big number shows its
+    DPS, marked *demon*.
+  - *Included in mine*: your DPS covers both; the demon is a green part of your bar.
+- **ACT: clock stops after (s)**: for the ACT way: this many seconds without damage stop the clock (default 5).
+- **New fight after (s)**: this many seconds without damage end the fight; the next hit starts a new one (default 30).
+- **End the fight on a zone change** / **when the target dies**: end it early.
+- **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
+- **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
+- **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in
+  that fight). **Forget** clears it.
+- **Fight history**: every finished fight, kept across restarts. Click one to see its parts
+  (Hits, Technical Attack, Pursuit, Demon) and its targets. **Clear** empties it.
+
+On the meter: the big number is your DPS, then fight time (blue while the fight runs), total,
+hits and biggest hit; one bar for your damage split by colour (blue Hits, red Technical
+Attack, orange Pursuit); a DPS curve; the enemies you hit; your best on the main target and
+this session's DPS.
+
+### Repair tab
+
+**Repair All** puts a button next to *Repair* in any repair window. It repairs every item the
+window offers, one by one, and checks each payment.
+
+- **Stop once it has spent (macca)**: no new repair starts once this much is spent.
+- **Close the repair window afterwards**.
+
+Repair All clicks the game's buttons like you would; automation may be against your server's
+rules, so check them first.
+
+## In the game
+
+- **Buff list** (by the right edge): watched buffs with time left and a bar that drains. Orange
+  when low, red and blinking near the end, *missing* when off (as your settings say).
+- **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in
+  the last 3 seconds; greyed while off.
+- **Target frame** (top middle): name, HP, and every effect on the target. Hover an effect for
+  its name, what it does and its time left; a small number on an icon is its stacks.
+- **Party frames** (left): each member's HP, MP and the buffs you keep up on them.
+- **DPS meter** (right): see [DPS meter tab](#dps-meter-tab).
+
+Every overlay has a **⚙** next to it: its quick settings. *Unlock to drag*, switch it on or off,
+its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
+for now (*ticked off*) and their **Remind** boxes; the DPS meter's has *End fight*, *Reset* and
+its last fights. A click anywhere else closes the quick settings.
+
+## Questions
+
+**Nothing shows over the game.** The overlays show while the game window is in front. Check
+that IMAGINATION is installed and was started once, and that your character is logged in (it
+has a green dot in the app).
+
+**A buff has no bar.** Its length isn't learned yet: put it on (or refresh it) once while the app runs.
+
+**The DPS meter stays at "Waiting for damage."** It starts with your first hit after it was
+switched on.
+
+**The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
+closing a window; closing CLEAR-B Overlay's window quits it.
+
+**Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
+DPS history, the log). Nothing about you is sent anywhere; the only network access is the
+update check on GitHub.

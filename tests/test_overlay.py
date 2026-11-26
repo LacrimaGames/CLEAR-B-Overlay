@@ -159,7 +159,7 @@ class Tracker(unittest.TestCase):
         B.DURATIONS_PATH = self.old
 
     def up(self, fx, left, watch=(160, 600)):
-        return self.t.update(fx, left, list(watch), self.table, {}, 300, 60)
+        return self.t.update(fx, left, list(watch), self.table, 300, 60)
 
     def test_learning_and_states(self):
         self.up({160: 1}, {160: 1800.0})
@@ -210,7 +210,7 @@ class Bundles(unittest.TestCase):
         B.DURATIONS_PATH = self.old
 
     def up(self, left, watch):
-        return {r.sid: r for r in self.t.update(dict.fromkeys(left, 1), left, watch, self.table, {}, 300, 60)[0]}
+        return {r.sid: r for r in self.t.update(dict.fromkeys(left, 1), left, watch, self.table, 300, 60)[0]}
 
     def test_all_kajas(self):
         rows = self.up({71: 900.0, 72: 800.0, 73: 700.0}, [P.KAJAS])
@@ -224,7 +224,7 @@ class Bundles(unittest.TestCase):
         self.up({}, [P.MOMENTUM])
         rows = self.up({7012: 120.0}, [P.MOMENTUM])                       # put on: learned
         self.assertEqual(rows[P.MOMENTUM].state, "warn")             # under 5 minutes
-        self.assertEqual(self.d.full(P.MOMENTUM, {}), 120.0)
+        self.assertEqual(self.d.full(P.MOMENTUM), 120.0)
         rows = self.up({7012: 60.5}, [P.MOMENTUM])
         self.assertAlmostEqual(rows[P.MOMENTUM].fraction, 60.5 / 120)
 
@@ -359,6 +359,11 @@ class TargetDefaults(unittest.TestCase):
         table = B.add_bundles({1: B.Status(1, "Stone", "", 0, 400), 5: B.Status(5, "Panic", "", 0, 403),
                                3: B.Status(3, "Sleep", "", 0, 401), 71: B.Status(71, "Tarukaja", "", 0, 210)})
         self.assertEqual(B.ailments(table), [1, 3, 5])
+
+    def test_enemy_only_group(self):
+        self.assertEqual(B.Status(281, "Makarakarn (Lucifuge)", "Enemy only.", 0, 0).group, "Enemy only")
+        self.assertEqual(B.Status(7100, "Close-Range Guard Crushed", "", 0, 434).group, "Enemy only")
+        self.assertEqual(B.Status(3, "Sleep", "Unable to move", 0, 401).group, "Ailments and debuffs")
 
 
 class DpsMeter(unittest.TestCase):

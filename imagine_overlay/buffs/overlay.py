@@ -145,7 +145,6 @@ class BuffOverlay:
         s = self.settings()                      # this character's own settings
         table = client.status_table()
         # durations are facts about the game, the same for every character
-        overrides = {int(k): v for k, v in self.app.settings["buff_durations"].items()}
         warn, critical = s["buff_warn_minutes"] * 60, s["buff_critical_seconds"]
         targets = []
         if s["buffs_you"]:
@@ -158,7 +157,7 @@ class BuffOverlay:
         sections, bar, alerts, self.rows = [], [], [], {}
         for key, effects, left in targets:
             watch = shown_watch(s, key)
-            rows, new = self.trackers[key].update(effects, left, watch, table, overrides, warn, critical)
+            rows, new = self.trackers[key].update(effects, left, watch, table, warn, critical)
             listed = [r for r in rows if not on_bar(r, s) and (r.state != "missing" or shows_off(s, key, r.sid))]
             if listed or key == "you":
                 sections.append((key, "Partner" if key == "partner" else client.label(), listed))
@@ -542,7 +541,13 @@ class QuickPanel:
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.shown = False
-        self.body = tk.Frame(self.top, bg=T.CARD, padx=12, pady=10)
+        try:
+            game_height = client_origin_and_size(overlay.client.hwnd)[3]
+        except Exception:
+            game_height = 700
+        area, inner = T.scrolled(self.top, bg=T.CARD, max_height=max(240, game_height - 80))
+        area.pack(fill="both", expand=True)
+        self.body = tk.Frame(inner, bg=T.CARD, padx=12, pady=10)
         self.body.pack(fill="both", expand=True)
         self.v_unlock = tk.BooleanVar()
         self.shape = None
@@ -614,7 +619,7 @@ class QuickPanel:
                 ttk.Checkbutton(grid, style="Card.TCheckbutton", variable=remind,
                                 command=lambda i=sid, v=remind: self._remind(i, v)).grid(
                     row=row, column=1, padx=(12, 0))
-        T.label(self.body, "Remind: still shown, greyed, while off (where an overlay is set to "
+        T.label(self.body, "Remind: still shown, greyed out, while off (where an overlay is set to "
                            "'Only reminders').", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                 justify="left").pack(anchor="w", pady=(6, 0))
 

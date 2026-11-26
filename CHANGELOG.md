@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.1.0
+
+- A guide (GUIDE.md, and the Guide button in the app) explains every setting: what You,
+  Partner, Party and Target mean, Where, Remind, the ways to show buffs that are off, the DPS
+  meter's options and more.
+- "Show greyed" is now "Show greyed out".
+- The Watched buffs card no longer flickers: it lists what is watched and how it shows (bar,
+  reminder, no bar yet, ticked off) and is rebuilt only when that changes; the live state is on
+  the overlay in the game.
+- Effects only enemies get have their own group in Choose buffs, "Enemy only". New characters
+  no longer get every ailment on the target's list, and the lists 1.0 filled that way are
+  cleaned once (the enemy debuffs your classes watch stay).
+- Setting a buff's full duration by hand is gone: the app learns durations itself, and Choose
+  buffs still shows them.
+- Enemy-only effects (Arcane Burn, Damage Hex, Close-Range, Long-Range and Spell Guard Crushed,
+  Lifebreak, Curse of Four Wounds, ...) show only in their own group, and only their Target and
+  Remind columns can be ticked.
+- Windows that can run out of room scroll: the class picker (which also opens at a size that
+  fits the screen), the Buffs tab, the update notes, and the buff list's quick settings in the
+  game (up to the game window's height).
+
 ## 1.0.1
 
 - DPS meter, demon kept separate: when only your demon has done damage, the big number shows

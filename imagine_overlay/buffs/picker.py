@@ -3,8 +3,8 @@ for its partner.
 
 Every status effect of the game, grouped by what it does, with the ones active on any open
 client in an "Active now" group at the top. Click the You or Partner column to watch a buff
-there. A selected buff's full duration (for its bar) can be set by hand here; otherwise it is
-learned the next time the buff is put on. Durations are shared by all characters. The Where
+there. A buff's full duration (for its bar) is learned the next time it is put on, and shown
+here. Durations are shared by all characters. The Where
 column sends a buff to the rotation bar or the list by hand ("auto": short buffs go to the bar).
 """
 import tkinter as tk
@@ -13,7 +13,7 @@ from tkinter import ttk
 from . import status as B
 from .. import theme as T
 
-ON, OFF = "☑", "☐"
+ON, OFF, NONE = "☑", "☐", "–"
 ACTIVE = "Active and selected"
 # The order of the groups in the list; a group not named here goes just before "Other".
 GROUP_ORDER = [
@@ -21,7 +21,7 @@ GROUP_ORDER = [
     "Damage dealt", "Damage taken", "Limit Break", "Stats", "Digitalize", "Kaja buffs", "Critical",
     "Demon and partner", "Imbuements and incense", "Stealth", "Event boosts", "Event chances",
     "Experience", "Expertise", "Special buffs", "Movement speed", "Memberships and mounts",
-    "Cameos and disguises", "Permits and cards", "Ailments and debuffs", "Other",
+    "Cameos and disguises", "Permits and cards", "Ailments and debuffs", "Enemy only", "Other",
 ]
 
 
@@ -47,7 +47,7 @@ class BuffPicker:
         T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
         T.paragraph(frame, "Click You, Partner, Party or Target to watch a buff there. Where: the rotation "
                            "bar or the list ('auto': rotation and short buffs go on the bar). Remind: keep "
-                           "showing the buff, greyed, while it is off, even where an overlay is set to "
+                           "showing the buff, greyed out, while it is off, even where an overlay is set to "
                            "'Only reminders' (Overlays tab), so you notice it is missing. 'Active and "
                            "selected' lists what your open clients have on, and what this character "
                            "already watches.",
@@ -91,12 +91,6 @@ class BuffPicker:
         self.info.pack(fill="x")
         row = tk.Frame(frame, bg=T.BG)
         row.pack(fill="x", pady=(8, 0))
-        T.label(row, "Full duration of the selected buff", bg=T.BG).pack(side="left")
-        self.minutes = tk.StringVar()
-        ttk.Entry(row, textvariable=self.minutes, width=7, justify="right").pack(side="left", padx=6)
-        T.label(row, "minutes", bg=T.BG, fg=T.MUTED).pack(side="left")
-        ttk.Button(row, text="Set", style="Ghost.TButton", command=self._set_duration).pack(side="left", padx=(10, 0))
-        ttk.Button(row, text="Use learned", style="Ghost.TButton", command=self._clear_duration).pack(side="left", padx=6)
         ttk.Button(row, text="Done", style="Accent.TButton", command=self.top.destroy).pack(side="right")
         self.fill()
 
@@ -109,8 +103,9 @@ class BuffPicker:
             if q and q not in status.name.lower():
                 continue
             groups.setdefault(status.group, []).append(status)
-            # what's on right now, and what this character already watches
-            if status.id in self.active or self._any(status.id):
+            # what's on right now, and what this character already watches (enemy-only effects
+            # stay in their own group: they are only ever on an enemy)
+            if (status.id in self.active or self._any(status.id)) and status.group != B.ENEMY_ONLY:
                 groups.setdefault(ACTIVE, []).append(status)
         position = {g: i for i, g in enumerate(GROUP_ORDER)}
         order = sorted(groups, key=lambda g: position.get(g, position["Other"] - 0.5))
@@ -140,17 +135,21 @@ class BuffPicker:
     def _tag(self, sid):
         return "watched" if self._any(sid) else "plain"
 
+    def _enemy_only(self, sid):
+        status = self.table.get(sid)
+        return status is not None and status.group == B.ENEMY_ONLY
+
     def _values(self, sid):
-        return (ON if self._watched(sid, "you") else OFF, ON if self._watched(sid, "partner") else OFF,
-                ON if self._watched(sid, "party") else OFF, ON if self._watched(sid, "target") else OFF,
+        mark = lambda who: ON if self._watched(sid, who) else OFF
+        if self._enemy_only(sid):        # only ever on an enemy: only the target column applies
+            return (NONE, NONE, NONE, mark("target"), self._duration_text(sid), NONE,
+                    ON if sid in self.settings["buff_show_off"] else OFF)
+        return (mark("you"), mark("partner"), mark("party"), mark("target"),
                 self._duration_text(sid), self.settings["buff_place"].get(str(sid), "auto"),
                 ON if sid in self.settings["buff_show_off"] else OFF)
 
     def _duration_text(self, sid):
-        override = self.app.settings["buff_durations"].get(str(sid))
-        if override:
-            return f"{B.time_text(override)}  (set)"
-        learned = self.app.durations.full(sid, {})
+        learned = self.app.durations.full(sid)
         return f"{B.time_text(learned)}  (learned)" if learned else "not learned yet"
 
     def _refresh(self, sid):
@@ -167,6 +166,8 @@ class BuffPicker:
         if not iid or iid.startswith("g:") or column not in ("#1", "#2", "#3", "#4", "#6", "#7"):
             return
         sid = int(iid.rsplit(":", 1)[1])
+        if self._enemy_only(sid) and column in ("#1", "#2", "#3", "#6"):
+            return                       # not for you, your partner or the party
         if column == "#7":           # shown while off, where a part shows "only chosen" ones
             chosen = self.settings["buff_show_off"]
             chosen.remove(sid) if sid in chosen else chosen.append(sid)
@@ -209,26 +210,3 @@ class BuffPicker:
             return
         s = self.table.get(sid)
         self.info.configure(text=f"{s.name}  ·  ID {sid}  ·  {s.description}" if s else f"ID {sid}")
-        override = self.app.settings["buff_durations"].get(str(sid))
-        self.minutes.set(f"{override / 60:g}" if override else "")
-
-    def _set_duration(self):
-        sid = self._selected()
-        try:
-            minutes = float(self.minutes.get().replace(",", "."))
-        except ValueError:
-            return
-        if sid is None or minutes <= 0:
-            return
-        self.app.settings["buff_durations"][str(sid)] = round(minutes * 60)
-        self._changed()
-        self._refresh(sid)
-
-    def _clear_duration(self):
-        sid = self._selected()
-        if sid is None:
-            return
-        self.app.settings["buff_durations"].pop(str(sid), None)
-        self.minutes.set("")
-        self._changed()
-        self._refresh(sid)

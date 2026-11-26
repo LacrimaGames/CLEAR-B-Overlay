@@ -123,9 +123,12 @@ def paragraph(parent, text="", bg=CARD, fg=MUTED, font=FONT, **kw):
     return lbl
 
 
-def scrolled(parent, bg=BG):
+def scrolled(parent, bg=BG, max_height=None):
     """(outer, inner): a frame that scrolls up and down when `inner` is taller than `outer`, with
-    the mouse wheel too. The scrollbar only shows when there is something to scroll."""
+    the mouse wheel too. The scrollbar only shows when there is something to scroll.
+
+    With `max_height`, the frame instead takes the size of what is in it, up to that height, and
+    scrolls beyond it (for small windows that grow with their content)."""
     outer = tk.Frame(parent, bg=bg)
     canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0)
     bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
@@ -136,6 +139,15 @@ def scrolled(parent, bg=BG):
 
     def fit(_=None):
         canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        if max_height is not None:
+            canvas.configure(width=inner.winfo_reqwidth(), height=min(inner.winfo_reqheight(), max_height))
+            if inner.winfo_reqheight() > max_height:
+                if not bar.winfo_ismapped():
+                    bar.pack(side="right", fill="y")
+            elif bar.winfo_ismapped():
+                bar.pack_forget()
+                canvas.yview_moveto(0)
+            return
         if inner.winfo_reqheight() > canvas.winfo_height() > 1:
             if not bar.winfo_ismapped():
                 bar.pack(side="right", fill="y")
@@ -144,7 +156,8 @@ def scrolled(parent, bg=BG):
             canvas.yview_moveto(0)
 
     inner.bind("<Configure>", fit)
-    canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
+    if max_height is None:
+        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
     wheel = lambda e: bar.winfo_ismapped() and canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
     outer.bind("<Enter>", lambda e: outer.bind_all("<MouseWheel>", wheel))
     outer.bind("<Leave>", lambda e: outer.unbind_all("<MouseWheel>"))

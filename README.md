@@ -21,6 +21,9 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
 - One window for all your open clients, with separate settings per character, a tray icon,
   and an update check against this repository's releases.
 
+New to it? The [guide](GUIDE.md) explains every setting: what You, Partner, Party and Target
+mean, what Where and Remind do, and more.
+
 ## Requirements
 
 - Windows 10 or 11.
