@@ -51,9 +51,12 @@ BUNDLES = {
     BUNDLE_BASE + 12: _any("Critical Up (any version)", (2191, 2266), "Any of the game's Critical Ups."),
     BUNDLE_BASE + 13: _any("Curse of Four Wounds (any version)", (7050, 7112),
                            "Either of the game's Curses of Four Wounds."),
+    BUNDLE_BASE + 14: _any("Movement Speed Up EX (any version)", (160, 185, 551),
+                           "Any of the game's Movement Speed Up EX."),
 }
 KAJAS, MOMENTUM, FULL_MOMENTUM, ARCANE_OVERDRIVE, ETHEREAL, ARCANE_BURN, IRONCLAD, ASSAULT, \
-    SUPER_ARMOR, SUMMON_SYNCHRO, OFFENSE_UP, CRITICAL_UP, FOUR_WOUNDS = (BUNDLE_BASE + i for i in range(1, 14))
+    SUPER_ARMOR, SUMMON_SYNCHRO, OFFENSE_UP, CRITICAL_UP, FOUR_WOUNDS, SPEED_EX = \
+    (BUNDLE_BASE + i for i in range(1, 15))
 
 
 def pick(bundle, current):
@@ -91,6 +94,9 @@ PARTY_ONLY = (7234, 7042, 7043)
 # Only ever on enemies: the three hexes (in this server's table: Close-Range, Long-Range and
 # Spell Guard Crushed), Curse of Four Wounds, Damage Hex, Lifebreak, Arcane Burn.
 ENEMY = (7100, 7101, 7102, FOUR_WOUNDS, 7110, 7245, ARCANE_BURN)
+# Every new character watches these on itself, as reminders (shown while off): Movement Speed
+# Up EX and Hustle Boost (from a Hustle Drink).
+STARTING_BUFFS = (SPEED_EX, 635)
 PRESETS_VERSION = 2      # raised when the presets change: characters get the new ones once
 
 

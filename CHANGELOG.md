@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 0.13.0
+
+- The target frame shows every effect on the target; nothing needs adding by hand. The enemy
+  debuff tracker (learning debuffs, Add / Ignore) is gone, with its settings.
+- Hover an effect in the target frame for a tooltip: its name, what it does (the game's own
+  description) and the time left. An effect with several stacks shows their number on its icon.
+- A new character watches every "Ailments and debuffs" status on its target, and Movement
+  Speed Up EX (any version) and Hustle Boost on itself, as reminders.
+- The buff list's quick settings have a Remind checkbox next to each buff.
+- The gears of the rotation bar, target and party frames show next to them from the start
+  (they could sit hidden under a new window).
+
 ## 0.12.0
 
 - The overlays let clicks through to the game while locked, so the cursor can cross them

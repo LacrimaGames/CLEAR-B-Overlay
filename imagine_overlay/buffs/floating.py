@@ -64,6 +64,9 @@ class Floating:
         self.overlay, self.app = overlay, overlay.app
         self.visible, self.click_through, self.drag = False, None, None
         self.fonts = {}
+        self.hits = []             # [(x0, y0, x1, y1, status ID, seconds left)]: icons with a tooltip
+        self.tip = None            # the tooltip window, made when first needed
+        self.tip_for = None        # (status ID, text) it shows
         self.top = tk.Toplevel(self.app.root)
         self.top.title(self.title)
         self.top.overrideredirect(True)
@@ -165,9 +168,12 @@ class Floating:
         (ax, ay), (dx, dy) = self.anchor, self._offset()
         return int(ox + ax * cw + dx - ax * w), int(oy + ay * ch + dy - ay * h)
 
-    def _place_gear(self):
-        x, y = self.top.winfo_x(), self.top.winfo_y()
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + self.top.winfo_width() + 2}+{y}")
+    def _place_gear(self, x=None, y=None, w=None):
+        """Next to the window's top right corner. Given the place and width just set: the
+        window's own may not have caught up yet (a new window reports width 1)."""
+        if x is None:
+            x, y, w = self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width()
+        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w + 2}+{y}")
         self.gear.lift()
 
     def _drag_start(self, e):
@@ -209,14 +215,17 @@ class Floating:
         c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
+        self.hits = []
         if unlocked:
             c.create_rectangle(1, 1, w - 2, h - 2, outline=COLORS["unlocked"], dash=(4, 3), fill=COLORS["bg"])
         self.paint(c, w, h)
         if unlocked and not self.has_content():
             self.text(c, w // 2, h // 2, self.title.split(": ")[-1], COLORS["text"], self.font(9, True))
+        placed = None
         if not self.drag:
             x, y = self._xy(w, h)
             self.top.geometry(f"{w}x{h}+{x}+{y}")
+            placed = (x, y, w)
         if not self.visible:
             self.top.deiconify()
             self.gear.deiconify()
@@ -227,9 +236,68 @@ class Floating:
             self.click_through = through
             overlay_style(self.top, click_through=through)
         self.top.update_idletasks()
-        self._place_gear()
+        self._place_gear(*(placed or ()))
+        self._hover()
+
+    # ------------------------------------------------------------ tooltips
+
+    # Locked, the window lets the mouse through, so it never hears of the cursor: where the
+    # cursor is gets looked up every tick instead.
+
+    def _hover(self):
+        x, y = self.top.winfo_pointerxy()
+        x, y = x - self.top.winfo_rootx(), y - self.top.winfo_rooty()
+        hit = next((h for h in self.hits if h[0] <= x < h[2] and h[1] <= y < h[3]), None)
+        if hit is None:
+            self._hide_tip()
+            return
+        sid, left = hit[4], hit[5]
+        status = self.app.status_table().get(sid)
+        name = status.name if status else f"Status {sid}"
+        about = (status.description if status else "").replace("\n", " ").strip()
+        when = "no timer" if left is None else f"{seconds_text(left)} left"
+        text = (name, about, when)
+        if self.tip is None:
+            self._make_tip()
+        if self.tip_for != text:
+            self.tip_for = text
+            self.tip_name.configure(text=name)
+            self.tip_about.configure(text=about or "No description in the game's data.")
+            self.tip_when.configure(text=when)
+        self.tip.update_idletasks()
+        px, py = self.top.winfo_pointerxy()
+        tw, th = self.tip.winfo_reqwidth(), self.tip.winfo_reqheight()
+        sw, sh = self.tip.winfo_screenwidth(), self.tip.winfo_screenheight()
+        tx = px + 16 if px + 16 + tw < sw else px - tw - 8
+        ty = py + 18 if py + 18 + th < sh else py - th - 8
+        self.tip.geometry(f"+{tx}+{ty}")
+        if not self.tip.winfo_viewable():
+            self.tip.deiconify()
+            overlay_style(self.tip, click_through=True)
+        self.tip.lift()
+
+    def _make_tip(self):
+        self.tip = tk.Toplevel(self.app.root, bg=COLORS["border"])
+        self.tip.title(self.title + " tooltip")
+        self.tip.overrideredirect(True)
+        self.tip.attributes("-topmost", True)
+        body = tk.Frame(self.tip, bg=COLORS["bg"], padx=10, pady=7)
+        body.pack(padx=1, pady=1)
+        self.tip_name = tk.Label(body, bg=COLORS["bg"], fg=COLORS["text"], font=self.font(10, True), anchor="w")
+        self.tip_name.pack(anchor="w")
+        self.tip_about = tk.Label(body, bg=COLORS["bg"], fg="#c9d3da", font=self.font(9), justify="left",
+                                  anchor="w", wraplength=280)
+        self.tip_about.pack(anchor="w", pady=(2, 4))
+        self.tip_when = tk.Label(body, bg=COLORS["bg"], fg=COLORS["ok"], font=self.font(8, True), anchor="w")
+        self.tip_when.pack(anchor="w")
+        self.tip.withdraw()
+
+    def _hide_tip(self):
+        if self.tip is not None and self.tip.winfo_viewable():
+            self.tip.withdraw()
 
     def hide(self):
+        self._hide_tip()
         if self.visible:
             self.top.withdraw()
             self.gear.withdraw()
@@ -240,5 +308,7 @@ class Floating:
         return [self.top, self.gear] if self.visible else []
 
     def close(self):
+        if self.tip is not None:
+            self.tip.destroy()
         self.gear.destroy()
         self.top.destroy()

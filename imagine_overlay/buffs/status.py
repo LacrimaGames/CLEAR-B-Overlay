@@ -127,6 +127,16 @@ SORT_GROUPS = [
 ]
 
 
+AILMENTS = "Ailments and debuffs"
+
+
+def ailments(table):
+    """The status IDs of the "Ailments and debuffs" group, in the game's own order: what a new
+    character watches on its target."""
+    found = [s for s in table.values() if s.id < BUNDLE_BASE and s.group == AILMENTS]
+    return [s.id for s in sorted(found, key=lambda s: (s.sort, s.id))]
+
+
 def group_of(status):
     name = status.name.lower()
     for keyword, group in KEYWORD_GROUPS:

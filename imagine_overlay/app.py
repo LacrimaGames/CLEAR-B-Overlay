@@ -55,7 +55,6 @@ GLOBAL_DEFAULTS = {
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
     "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
-    "enemy_seen": [],          # status IDs seen on enemies (learned while playing)
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -77,8 +76,8 @@ CHARACTER_DEFAULTS = {
     # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
     "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "chosen",
     "buff_show_off": [],
-    "target_ignored": [],      # enemy debuffs this character doesn't want offered again
     "presets_version": 1,      # the class presets last applied (presets.PRESETS_VERSION)
+    "defaults_given": False,   # a new character's starting watch lists were filled in (once)
     "list_width": 260, "list_icon": 17, "list_text": 9,     # sizes, in pixels and points
     "bar_icon": 34, "bar_text": 10,
     "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
@@ -109,7 +108,7 @@ def _clean(key, value):
         return list(dict.fromkeys(v for v in value if v in P.BY_KEY))
     if key.startswith("off_"):
         return value if value in OFF_MODES else "all"
-    if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off", "enemy_seen", "target_ignored")):
+    if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_durations":
         return {str(k): round(v) for k, v in value.items()
@@ -616,7 +615,6 @@ class App:
         for w in self.watch_box.winfo_children():
             w.destroy()
         s = self.char_settings(self.current)
-        self._refresh_notice(s)
         table = self.status_table()
         live = client.buffs.rows if client else {}
         for who, title, enabled in (("you", "YOU", s["buffs_you"]), ("partner", "PARTNER", s["buffs_partner"])):
@@ -661,82 +659,6 @@ class App:
             T.label(self.watch_box, title, fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(6, 2))
             names = [(table.get(sid).name if table.get(sid) else f"Status {sid}") for sid in watch]
             T.paragraph(self.watch_box, ", ".join(names), fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
-
-    # ------------------------------------------------------------ enemy debuffs, learned
-
-    def saw_on_enemy(self, effects):
-        """Effects seen on an enemy target: remember the ones not seen before."""
-        seen = self.settings["enemy_seen"]
-        new = [sid for sid in effects if sid not in seen and 0 < sid < P.BUNDLE_BASE]
-        if new:
-            seen.extend(new)
-            self.save_settings()
-            for sid in new:
-                status = self.status_table().get(sid)
-                log.info("learned: %s (status %s) is put on enemies", status.name if status else "?", sid)
-
-    def new_debuffs(self, s):
-        """Effects seen on enemies that character settings `s` neither tracks nor ignores."""
-        covered = set(s["buff_watch_target"]) | set(s["target_ignored"])
-        for sid in s["buff_watch_target"]:
-            if sid in P.BUNDLES:
-                covered |= P.BUNDLES[sid].members
-        return [sid for sid in self.settings["enemy_seen"] if sid not in covered]
-
-    def _refresh_notice(self, s):
-        """The enemy debuff tracker in the Target frame card: what is tracked, and the new
-        debuffs seen on enemies, ready to add. Rebuilt only when it changes (so its buttons keep
-        working between refreshes)."""
-        new = self.new_debuffs(s)
-        key = (self.current, tuple(new), tuple(s["buff_watch_target"]))
-        if key == self.notice_key:
-            return
-        self.notice_key = key
-        for w in self.notice_box.winfo_children():
-            w.destroy()
-        table = self.status_table()
-        name = lambda sid: table[sid].name if sid in table else f"Status {sid}"
-        T.label(self.notice_box, "ENEMY DEBUFF TRACKER", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
-        tracked = s["buff_watch_target"]
-        T.paragraph(self.notice_box, ", ".join(name(sid) for sid in tracked) if tracked else "Nothing tracked yet.",
-                    fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
-        if not new:
-            T.paragraph(self.notice_box, "Debuffs seen on enemies you target are learned; new ones show up here "
-                                         "to add.", fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x", pady=(4, 0))
-            return
-        box = tk.Frame(self.notice_box, bg=T.ACCENT_SOFT, highlightthickness=1, highlightbackground=T.ACCENT,
-                       padx=10, pady=8)
-        box.pack(fill="x", pady=(8, 0))
-        T.label(box, f"{len(new)} new enemy debuff{'s' if len(new) > 1 else ''} ready for the tracker",
-                bg=T.ACCENT_SOFT, font=T.FONT_BOLD).pack(anchor="w")
-        T.paragraph(box, "Seen on enemies you targeted. Added ones show first in the target frame, outlined.",
-                    bg=T.ACCENT_SOFT, fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x", pady=(0, 4))
-        for sid in new[:8]:
-            line = tk.Frame(box, bg=T.ACCENT_SOFT)
-            line.pack(fill="x", pady=1)
-            T.label(line, "  " + name(sid), bg=T.ACCENT_SOFT, image=self.icon_for(sid),
-                    compound="left").pack(side="left")
-            ttk.Button(line, text="Ignore", style="Small.TButton",
-                       command=lambda i=sid: self._debuffs([i], add=False)).pack(side="right")
-            ttk.Button(line, text="Add", style="Small.TButton",
-                       command=lambda i=sid: self._debuffs([i], add=True)).pack(side="right", padx=4)
-        if len(new) > 8:
-            T.label(box, f"and {len(new) - 8} more", bg=T.ACCENT_SOFT, fg=T.MUTED,
-                    font=T.FONT_SMALL).pack(anchor="w")
-        if len(new) > 1:
-            row = tk.Frame(box, bg=T.ACCENT_SOFT)
-            row.pack(fill="x", pady=(6, 0))
-            ttk.Button(row, text="Ignore all", style="Small.TButton",
-                       command=lambda: self._debuffs(new, add=False)).pack(side="right")
-            ttk.Button(row, text="Add all", style="Small.TButton",
-                       command=lambda: self._debuffs(new, add=True)).pack(side="right", padx=4)
-
-    def _debuffs(self, sids, add):
-        s = self.char_settings(self.current)
-        key = "buff_watch_target" if add else "target_ignored"
-        s[key] += [sid for sid in sids if sid not in s[key]]
-        self.save_settings()
-        self._refresh_view()
 
     # ------------------------------------------------------------ saving the form
 
@@ -786,7 +708,7 @@ class App:
         ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
          [("bar_enabled", "check", "Show the rotation bar"), ("off_bar", "mode", "Buffs that are off"),
           ("bar_max_seconds", "number", "Also buffs up to (seconds)")]),
-        ("Target frame", "Your target's name, HP and the effects on it.",
+        ("Target frame", "Your target's name, HP and every effect on it; hover an effect for what it does.",
          [("target_enabled", "check", "Show the target frame"), ("off_target", "mode", "Effects that are off")]),
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
@@ -827,10 +749,6 @@ class App:
                     e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
                 self.ov_vars[key] = (kind, var)
             body.columnconfigure(0, weight=1)
-            if any(k == "off_target" for k, _, _ in options):          # the Target frame card
-                self.notice_box = tk.Frame(body, bg=T.CARD)
-                self.notice_box.grid(row=20, column=0, columnspan=2, sticky="ew")
-                self.notice_key = None
         self._mode_keys = labels
         body = self._section(sides[1], "Buffs that are off", None)
         T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed, so you notice it is "
@@ -967,8 +885,30 @@ class App:
         self._onboard()            # another new character may be waiting
 
     def _onboard(self):
-        """Ask a character that is new here for its classes, once."""
-        if self.class_picker is not None or self.closing:
+        """A character that is new here: watch the starting buffs on itself (as reminders) and
+        every ailment and debuff on its target (once its client's status table can be read), and
+        ask it for its classes, once."""
+        if self.closing:
+            return
+        for client in self.clients.values():
+            if not client.name:
+                continue
+            s = self.char_settings(client.name)
+            if not s["defaults_given"]:
+                try:
+                    found = B.ailments(client.status_table())
+                except Exception:
+                    found = []       # still loading: next scan
+                if found:
+                    s["buff_watch_target"] += [sid for sid in found if sid not in s["buff_watch_target"]]
+                    for sid in P.STARTING_BUFFS:
+                        for key in ("buff_watch_you", "buff_show_off"):
+                            if sid not in s[key]:
+                                s[key].append(sid)
+                    s["defaults_given"] = True
+                    self.save_settings()
+                    log.info("%s: watching %s ailments and debuffs on the target", client.name, len(found))
+        if self.class_picker is not None:
             return
         for client in self.clients.values():
             if client.name and not self.char_settings(client.name)["classes_asked"]:

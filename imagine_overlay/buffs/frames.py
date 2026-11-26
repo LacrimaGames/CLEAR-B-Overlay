@@ -1,8 +1,6 @@
 """The target frame and the party frames.
 
-Target frame: like an MMO's target frame. Every effect seen on an enemy (the target, or any
-enemy nearby) is remembered, and the app offers the new ones for the target tracker
-(App.saw_on_enemy).
+Target frame: like an MMO's target frame. Hovering an effect shows its name and what it does.
  The targeted enemy's (or player's) name, its HP as a
 bar with numbers, and the status effects on it with their seconds left. The game doesn't say
 who put an effect on, so all are shown; the ones this character watches on the target (its
@@ -29,7 +27,6 @@ class TargetFrame(Floating):
     def __init__(self, overlay):
         super().__init__(overlay)
         self.unit = None
-        self.reads = 0
 
     def enabled(self):
         return self.settings()["target_enabled"]
@@ -39,14 +36,6 @@ class TargetFrame(Floating):
 
     def read(self):
         self.unit = world.target(self.overlay.client) if self.enabled() else None
-        # learning which debuffs exist: from the target, and every few reads from all enemies near
-        if self.unit and self.unit.enemy and self.unit.effects:
-            self.app.saw_on_enemy(self.unit.effects)
-        self.reads += 1
-        if self.reads % 4 == 0:
-            seen = world.enemy_effects(self.overlay.client)
-            if seen:
-                self.app.saw_on_enemy(seen)
 
     def _effects(self):
         """[(status ID, seconds left or None, watched, on)] on the target: watched ones first,
@@ -107,6 +96,10 @@ class TargetFrame(Floating):
             if mine and on:
                 c.create_rectangle(x - 3, y - 3, x + icon + 2, y + icon + 2, outline=COLORS["mine"], width=2)
             self.icon(c, sid, x, y, icon, left, on, small)
+            stacks = (u.effects or {}).get(sid, 1) if on else 1
+            if stacks > 1:           # the stack count, small, on the icon's lower right corner
+                self.text(c, x + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
+            self.hits.append((x - 2, y - 2, x + icon + 2, y + icon + 2, sid, left if on else None))
             x += icon + 6
 
 

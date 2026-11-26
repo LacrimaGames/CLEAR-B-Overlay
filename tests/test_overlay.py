@@ -354,26 +354,11 @@ class Others(unittest.TestCase):
         self.assertEqual((m.demon.name, m.demon.hp), ("Samael", 7651))
 
 
-class EnemyDebuffs(unittest.TestCase):
-    def test_new_ones_are_offered_once(self):
-        from imagine_overlay import app as A
-
-        class Fake:
-            settings = {"enemy_seen": []}
-            saved = 0
-
-            def save_settings(self):
-                self.saved += 1
-
-            def status_table(self):
-                return {}
-
-        f = Fake()
-        A.App.saw_on_enemy(f, {7110: 1, 7227: 1, 7300: 1})
-        A.App.saw_on_enemy(f, {7110: 1})
-        self.assertEqual((f.settings["enemy_seen"], f.saved), ([7110, 7227, 7300], 1))
-        s = {"buff_watch_target": [P.ARCANE_BURN], "target_ignored": [7300]}
-        self.assertEqual(A.App.new_debuffs(f, s), [7110])        # Arcane Burn: Ice is in the bundle
+class TargetDefaults(unittest.TestCase):
+    def test_ailments_in_game_order(self):
+        table = B.add_bundles({1: B.Status(1, "Stone", "", 0, 400), 5: B.Status(5, "Panic", "", 0, 403),
+                               3: B.Status(3, "Sleep", "", 0, 401), 71: B.Status(71, "Tarukaja", "", 0, 210)})
+        self.assertEqual(B.ailments(table), [1, 3, 5])
 
 
 class Updater(unittest.TestCase):

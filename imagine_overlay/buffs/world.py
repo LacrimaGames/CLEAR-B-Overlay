@@ -33,7 +33,6 @@ class Unit:
     effects: dict | None = None      # {status ID: stacks}; None when it is out of reach
     left: dict = field(default_factory=dict)    # {status ID: seconds left}
     demon: "Unit | None" = None
-    enemy: bool = False
 
     @property
     def hp_fraction(self):
@@ -79,36 +78,14 @@ def target(client):
         return None
     if eid is None or eid < 0:
         return None
-    name = enemy = None
+    name = None
     try:
         enemy = next((e for e in client.reads.enemies() if e["entityID"] == eid), None)
         if enemy:
             name = client.demon_name(enemy["type"])
     except Exception:
         pass
-    unit = entity(client, eid, name)
-    if unit is not None:
-        unit.enemy = enemy is not None
-    return unit
-
-
-def enemy_effects(client, most=30):
-    """The status IDs on the nearby enemies (at most `most` of them), for learning which
-    debuffs exist."""
-    seen = set()
-    try:
-        enemies = client.reads.enemies()[:most]
-    except Exception:
-        return seen
-    for e in enemies:
-        base = _record(client.reads, e["entityID"])
-        if base is None:
-            continue
-        try:
-            seen |= {int(k) for k in client.reads._effects(base)[0]}
-        except Exception:
-            pass
-    return seen
+    return entity(client, eid, name)
 
 
 def _text(m, at):

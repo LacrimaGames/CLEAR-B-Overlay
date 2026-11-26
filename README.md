@@ -8,8 +8,8 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
   on at all. Optional sounds (your own WAV files too) when a buff runs low or ends.
 - **Rotation bar**: short buffs as big icons with a countdown near the middle of the screen,
   glowing in their last seconds and greyed while off.
-- **Target frame**: the target's name, HP and the effects on it, like an MMO's target frame,
-  with an enemy debuff tracker that learns which debuffs exist as you play.
+- **Target frame**: the target's name, HP and every effect on it, like an MMO's target frame;
+  hover an effect to see what it does.
 - **Party frames**: your party members and their demons, with HP, MP and the buffs you keep up
   on them.
 - **Class presets**: pick your classes once per character, and their buffs are watched for

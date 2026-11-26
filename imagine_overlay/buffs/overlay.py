@@ -573,12 +573,6 @@ class QuickPanel:
                     justify="left").pack(anchor="w", pady=(8, 0))
         if self.kind == "list":
             self._watched(s)
-        if self.kind == "target":
-            new = len(self.app.new_debuffs(s))
-            if new:
-                T.label(self.body, f"{new} new enemy debuff{'s' if new > 1 else ''} ready: add them in the "
-                                   "app's Overlays tab.", fg=T.ACCENT_HI, font=T.FONT_SMALL, wraplength=220,
-                        justify="left").pack(anchor="w", pady=(8, 0))
         b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
         b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
@@ -589,16 +583,29 @@ class QuickPanel:
             watch = s[f"buff_watch_{who}"]
             if who == "partner" and not s["buffs_partner"]:
                 continue
-            T.label(self.body, title, fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
+            grid = tk.Frame(self.body, bg=T.CARD)
+            grid.pack(fill="x", pady=(10, 0))
+            grid.columnconfigure(0, weight=1)
+            T.label(grid, title, fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=0, sticky="w", pady=(0, 2))
             if not watch:
-                T.label(self.body, "None chosen", fg=T.MUTED).pack(anchor="w")
-            for sid in watch:
+                T.label(grid, "None chosen", fg=T.MUTED).grid(row=1, column=0, sticky="w")
+                continue
+            T.label(grid, "REMIND", fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=1, padx=(12, 0))
+            for row, sid in enumerate(watch, start=1):
                 var = tk.BooleanVar(value=sid not in s[f"buff_hidden_{who}"])
                 status = table.get(sid)
-                ttk.Checkbutton(self.body, text=" " + (status.name if status else f"Status {sid}"),
+                ttk.Checkbutton(grid, text=" " + (status.name if status else f"Status {sid}"),
                                 image=self.app.icon_for(sid), compound="left",
                                 style="Card.TCheckbutton", variable=var,
-                                command=lambda w=who, i=sid, v=var: self._show(w, i, v)).pack(anchor="w", pady=1)
+                                command=lambda w=who, i=sid, v=var: self._show(w, i, v)).grid(
+                    row=row, column=0, sticky="w", pady=1)
+                remind = tk.BooleanVar(value=sid in s["buff_show_off"])
+                ttk.Checkbutton(grid, style="Card.TCheckbutton", variable=remind,
+                                command=lambda i=sid, v=remind: self._remind(i, v)).grid(
+                    row=row, column=1, padx=(12, 0))
+        T.label(self.body, "Remind: still shown, greyed, while off (where an overlay is set to "
+                           "'Only reminders').", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
+                justify="left").pack(anchor="w", pady=(6, 0))
 
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""
@@ -651,6 +658,15 @@ class QuickPanel:
             hidden.remove(sid)
         elif not var.get() and sid not in hidden:
             hidden.append(sid)
+        self.app.save_settings()
+        self.app.settings_changed()
+
+    def _remind(self, sid, var):
+        chosen = self.overlay.settings()["buff_show_off"]
+        if var.get() and sid not in chosen:
+            chosen.append(sid)
+        elif not var.get() and sid in chosen:
+            chosen.remove(sid)
         self.app.save_settings()
         self.app.settings_changed()
 
