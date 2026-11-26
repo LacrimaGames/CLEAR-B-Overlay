@@ -1,8 +1,9 @@
 """The DPS meter overlay: the current (or last) fight's DPS, its parts, a DPS curve, the targets
 hit, and the best DPS on the main target. Off until switched on (Overlays tab or its gear).
 
-Fights end on their timers (meter.py), on a zone change, when the targeted enemy dies, or from
-the quick settings ("End fight"). The quick settings also list the last fights; one can be shown
+Fights end on their timers (meter.py), on a zone change, when the targeted enemy dies and no
+other enemy hit in the fight is still alive (a boss's adds dying don't end the boss fight), or
+from the quick settings ("End fight"). The quick settings also list the last fights; one can be shown
 until the next fight starts.
 """
 import logging
@@ -76,7 +77,10 @@ class DpsFrame(Floating):
             unit = world.target(client)
             if unit and unit.hp == 0 and unit.max_hp and unit.eid != self.killed:
                 self.killed = unit.eid
-                self._ended(now, self.meter.end())
+                if world.others_alive(client, unit.eid, set(self.meter.current.targets)):
+                    log.debug("%s died; other enemies of the fight still alive", unit.name)
+                else:
+                    self._ended(now, self.meter.end())
 
     def _ended(self, now, fight):
         self.ended_at = now

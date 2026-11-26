@@ -725,5 +725,18 @@ class Debuffs(unittest.TestCase):
         self.assertFalse(B.is_debuff(None))
 
 
+
+class ShortBuffsAreSilent(unittest.TestCase):
+    def test_a_minute_or_less_plays_no_sound(self):
+        from imagine_overlay.buffs.overlay import silent
+        s = {"bar_enabled": True, "bar_max_seconds": 30, "buff_place": {}}
+        row = lambda full, sid=1: B.Row(sid, "x", 10.0, full, "critical")
+        self.assertTrue(silent(row(45), s))          # past the bar's 30 s, still under a minute
+        self.assertTrue(silent(row(20), s))          # on the bar
+        self.assertFalse(silent(row(300), s))
+        self.assertFalse(silent(row(None), s))
+        self.assertTrue(silent(row(None, P.MOMENTUM), s))   # a rotation buff
+
+
 if __name__ == "__main__":
     unittest.main()

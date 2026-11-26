@@ -23,6 +23,7 @@ from tkinter import font as tkfont, ttk
 from . import status as B
 from . import sounds
 from .bar import RotationBar, on_bar
+from .presets import in_rotation
 from ..overlays.floating import shows_off
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..dps.frame import DpsFrame
@@ -38,6 +39,13 @@ GEAR = 18
 FONT_HEAD = ("Segoe UI", 8, "bold")
 ALPHA = 0.9
 DEBUFF = "#c0392b"       # the frame round a debuff's icon
+SILENT_UP_TO = 60        # seconds: buffs lasting this long or less never play a sound
+
+
+def silent(row, settings):
+    """No sound for a short buff: one on the rotation bar, a rotation buff, or one lasting a
+    minute or less (wherever it shows)."""
+    return on_bar(row, settings) or in_rotation(row.sid) or (row.full is not None and row.full <= SILENT_UP_TO)
 DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
@@ -167,7 +175,7 @@ class BuffOverlay:
             barred = [r for r in rows if on_bar(r, s) and (r.state != "missing" or shows_off(s, "bar", r.sid))]
             bar.append((key, sorted(barred, key=lambda r: watch.index(r.sid))))
             self.rows[key] = rows       # for the app window's "Watched buffs" card
-            alerts += [(kind, r) for kind, r in new if not on_bar(r, s)]   # short buffs come and go
+            alerts += [(kind, r) for kind, r in new if not silent(r, s)]   # short buffs come and go
         self.sections, self.bar_rows = sections, bar
         self.app.durations.flush()
         if alerts and s["buff_sound"]:

@@ -80,7 +80,7 @@ CHARACTER_DEFAULTS = {
     "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
     "list_enabled": True,      # the buff list (long buffs)
     # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
-    "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "chosen",
+    "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "none",
     "buff_show_off": [],
     "presets_version": 1,      # the class presets last applied (presets.PRESETS_VERSION)
     "defaults_given": False,   # a new character's starting watch lists were filled in (once)

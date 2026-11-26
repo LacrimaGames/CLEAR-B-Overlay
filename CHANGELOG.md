@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.2.1
+
+- DPS meter: a boss fight is no longer cut into pieces when its adds die. "End the fight when
+  the target dies" now ends it only when no other enemy you hit in the fight is still alive.
+- No sounds for buffs lasting a minute or less, wherever they show (before, only buffs on the
+  rotation bar were silent, so with a shorter bar limit some short buffs still played sounds).
+- New characters start with the target frame's "Effects that are off" on Hide.
+
 ## 1.2.0
 
 - Repair kits after Repair All (Repair tab): a failed repair point lowers an item's maximum

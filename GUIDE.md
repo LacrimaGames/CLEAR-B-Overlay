@@ -66,8 +66,8 @@ icon, which Windows treats as closing) quits the app.
 **Sounds**
 
 - **Play sounds for watched buffs**: *Running low* plays once when a watched buff turns red;
-  *Ended* plays once when a watched buff runs out. Buffs on the rotation bar play no sounds
-  (short buffs come and go all the time).
+  *Ended* plays once when a watched buff runs out. Buffs on the rotation bar, and any buff
+  lasting a minute or less, play no sounds (short buffs come and go all the time).
 - **▶** plays the sound, **Choose...** picks your own `.wav`, **Default** goes back to the app's chime.
 
 **Watched buffs**
@@ -110,7 +110,8 @@ also hides it while unlocked for dragging.
   that are off* (Show greyed out / Hide / Only reminders).
 - **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
   buffs, buffs lasting this long or less go on the bar (default 60).
-- **Target frame**: *Effects that are off*: what to do with watched target effects that aren't on.
+- **Target frame**: *Effects that are off*: what to do with watched target effects that aren't on
+  (*Hide* for new characters).
 - **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
   **With their demons**, **Also every debuff on them** (every debuff on a member, red, so you
   see what to cleanse; on for Enhancement and Support Bullet), *Buffs that are off*.
@@ -137,7 +138,9 @@ Nobody else's damage is ever counted.
   - *Included in mine*: your DPS covers both; the demon is a green part of your bar.
 - **ACT: clock stops after (s)**: for the ACT way: this many seconds without damage stop the clock (default 5).
 - **New fight after (s)**: this many seconds without damage end the fight; the next hit starts a new one (default 30).
-- **End the fight on a zone change** / **when the target dies**: end it early.
+- **End the fight on a zone change** / **when the target dies**: end it early. A dying target
+  only ends the fight when no other enemy you hit in it is still alive, so a boss's adds dying
+  don't cut the boss fight up.
 - **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
 - **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
 - **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in
