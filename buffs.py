@@ -1,0 +1,252 @@
+"""Buffs: the game's status effect names, what each buff does, how long it lasts, and which
+watched buffs are running low or missing.
+
+Names come from the client's own status table (CStatusData), which the game decrypts into
+memory at start-up: a table object at a fixed global, with its record count and records just
+before it, each record 444 bytes (u32 ID, Shift-JIS name[36], description[260], u16 icon,
+u16 sort number, ...). Active effects and their seconds left come from the bundle
+(Game.character_effects() and Game.partner_data()).
+
+The game sends only the time left, never a buff's full duration, so durations are learned:
+when a buff appears or is refreshed while the overlay runs, its time left is its full length.
+Learned durations are kept in durations.json; settings can override any of them.
+"""
+import json
+import logging
+import math
+import os
+import struct
+import time
+from dataclasses import dataclass
+
+from imagine_api import DATA_DIR
+
+log = logging.getLogger("buffs")
+
+# ---------------------------------------------------------------- the status table
+
+STATUS_TABLE_GLOBAL = 0x87DF90C       # -> the table object (ImagineClient.exe's one known build)
+STATUS_FORMAT = b"; MiCStatusData"    # the object's format text, at +8
+RECORD_SIZE = 444
+TABLE_CACHE = os.path.join(DATA_DIR, "status_table.json")
+
+
+@dataclass(frozen=True)
+class Status:
+    id: int
+    name: str
+    description: str
+    icon: int
+    sort: int
+
+    @property
+    def group(self):
+        return group_of(self)
+
+
+def _text(raw):
+    return raw.split(b"\0", 1)[0].decode("cp932", "replace").strip()
+
+
+def read_status_table(m):
+    """{status ID: Status} from a client's memory (`m`: the bundle's memory.Memory)."""
+    u32 = lambda a: struct.unpack("<I", m.read(a, 4))[0]
+    obj = u32(STATUS_TABLE_GLOBAL)
+    if m.read(obj + 8, len(STATUS_FORMAT)) != STATUS_FORMAT:
+        raise RuntimeError("the client's status table is not where expected")
+    if u32(obj - 0x24) != RECORD_SIZE:
+        raise RuntimeError("the client's status records are not the expected size")
+    records, count = u32(obj - 0x10), u32(obj - 0x0C)
+    if not 0 < count < 50_000:
+        raise RuntimeError(f"the client's status table claims {count} records")
+    data = m.read(records, count * RECORD_SIZE)
+    table = {}
+    for i in range(count):
+        rec = data[i * RECORD_SIZE:(i + 1) * RECORD_SIZE]
+        sid = struct.unpack_from("<I", rec, 0)[0]
+        icon, sort = struct.unpack_from("<HH", rec, 300)
+        name = _text(rec[4:40]) or f"Status {sid}"
+        table[sid] = Status(sid, name, _text(rec[40:300]), icon, sort)
+    return table
+
+
+def save_table_cache(table):
+    """Keep the names for the buff picker, for when no client is open."""
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(TABLE_CACHE, "w", encoding="utf-8") as f:
+            json.dump([[s.id, s.name, s.description, s.icon, s.sort] for s in table.values()],
+                      f, ensure_ascii=False)
+    except OSError as e:
+        log.warning("can't cache the status table: %s", e)
+
+
+def load_table_cache():
+    try:
+        with open(TABLE_CACHE, encoding="utf-8") as f:
+            return {row[0]: Status(*row) for row in json.load(f)}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+# ---------------------------------------------------------------- groups
+
+# Names that say clearly what a buff does win over the sort number.
+KEYWORD_GROUPS = [
+    ("limit break", "Limit Break"), ("lb cap", "Limit Break"),
+    ("critical", "Critical"),
+    ("movement speed", "Movement speed"), ("movespeed", "Movement speed"),
+    ("experience", "Experience"),
+    ("expertise", "Expertise"),
+    ("max hp", "HP / MP"), ("max mp", "HP / MP"),
+    ("digitaliz", "Digitalize"),
+]
+
+# The table's sort number keeps related effects together; these ranges are labelled by what
+# the effects in them do.
+SORT_GROUPS = [
+    (1, 19, "Experience"), (20, 39, "Expertise"), (40, 49, "Movement speed"),
+    (50, 79, "Damage dealt"), (80, 109, "Damage taken"), (120, 139, "HP / MP"),
+    (140, 209, "Stats"), (210, 219, "-kaja buffs"), (220, 239, "Regeneration and skill costs"),
+    (240, 269, "Special buffs"), (340, 359, "Imbuements and incense"),
+    (400, 459, "Ailments and debuffs"), (500, 509, "Barriers"), (510, 649, "Resistances"),
+    (700, 729, "Demon and partner"), (990, 999, "Digitalize"), (1000, 1019, "Permits and cards"),
+    (1100, 1309, "Memberships and mounts"), (1400, 1439, "Food and fortune"),
+    (1500, 1509, "Stealth"), (1600, 1649, "Cameos and disguises"),
+    (1700, 1719, "Event chances"), (1720, 1739, "Limit Break"), (1740, 1799, "Event boosts"),
+]
+
+
+def group_of(status):
+    name = status.name.lower()
+    for keyword, group in KEYWORD_GROUPS:
+        if keyword in name:
+            return group
+    for lo, hi, group in SORT_GROUPS:
+        if lo <= status.sort <= hi:
+            return group
+    return "Other"
+
+
+# ---------------------------------------------------------------- durations
+
+DURATIONS_PATH = os.path.join(DATA_DIR, "durations.json")
+SAVE_EVERY = 5.0      # seconds between saves of newly learned durations
+REFRESH_JUMP = 2.0    # time left growing by more than this means the buff was refreshed
+
+
+class Durations:
+    """Full durations of buffs, in seconds: learned while playing, or set by hand."""
+
+    def __init__(self):
+        self.learned = {}
+        try:
+            with open(DURATIONS_PATH, encoding="utf-8") as f:
+                saved = json.load(f)
+            self.learned = {int(k): float(v) for k, v in saved.items()
+                            if str(k).isdigit() and isinstance(v, (int, float)) and v > 0}
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.dirty, self.saved_at = False, 0.0
+
+    def full(self, sid, overrides):
+        """The full duration of `sid`, or None if not known yet."""
+        return overrides.get(sid) or self.learned.get(sid)
+
+    def observe(self, sid, left, fresh):
+        """Learn from a time left: a fresh or refreshed buff shows its full duration."""
+        known = self.learned.get(sid)
+        if fresh or (known is not None and left > known):
+            value = float(math.ceil(left))
+            if known is None or value > known:
+                self.learned[sid] = value
+                self.dirty = True
+                log.info("learned: status %s lasts %ss", sid, int(value))
+
+    def flush(self, force=False):
+        if not self.dirty or (not force and time.monotonic() - self.saved_at < SAVE_EVERY):
+            return
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(DURATIONS_PATH, "w", encoding="utf-8") as f:
+                json.dump({str(k): v for k, v in sorted(self.learned.items())}, f, indent=1)
+            self.dirty, self.saved_at = False, time.monotonic()
+        except OSError as e:
+            log.warning("can't save durations: %s", e)
+
+
+# ---------------------------------------------------------------- watched buffs
+
+@dataclass
+class Row:
+    sid: int
+    name: str
+    left: float | None     # seconds; None for a buff without a timer, or a missing one
+    full: float | None     # the full duration, if known
+    state: str             # "ok", "warn", "critical", "untimed" or "missing"
+
+    @property
+    def fraction(self):
+        if self.state == "untimed":
+            return 1.0
+        if self.left is None or not self.full:
+            return None
+        return max(0.0, min(1.0, self.left / self.full))
+
+
+class Tracker:
+    """One target's (a character's, or its partner's) watched buffs, read after read."""
+
+    def __init__(self, durations):
+        self.durations = durations
+        self.previous = None       # {status ID: seconds left or None} at the last read
+        self.states = {}           # {status ID: last state}, for alerts on changes
+
+    def update(self, effects, effects_left, watch, table, overrides, warn_seconds, critical_seconds):
+        """Rows for the watched buffs, most urgent first, and the alerts that just became due:
+        [("low" | "ended", Row)]."""
+        current = {sid: effects_left.get(sid) for sid in effects}
+        for sid, left in current.items():
+            if left is None:
+                continue
+            if self.previous is None:            # the first read: buffs may be part way through
+                fresh = False
+            else:
+                before = self.previous.get(sid, "absent")
+                fresh = before == "absent" or (before is not None and left > before + REFRESH_JUMP)
+            self.durations.observe(sid, left, fresh)
+        first_read, self.previous = self.previous is None, current
+
+        rows, alerts = [], []
+        for sid in watch:
+            status = table.get(sid)
+            name = status.name if status else f"Status {sid}"
+            if sid not in current:
+                row = Row(sid, name, None, self.durations.full(sid, overrides), "missing")
+            elif current[sid] is None:
+                row = Row(sid, name, None, None, "untimed")
+            else:
+                left = current[sid]
+                state = "critical" if left <= critical_seconds else "warn" if left <= warn_seconds else "ok"
+                row = Row(sid, name, left, self.durations.full(sid, overrides), state)
+            before = self.states.get(sid)
+            if not first_read and before != row.state:
+                if row.state == "critical" and before in ("ok", "warn"):
+                    alerts.append(("low", row))
+                elif row.state == "missing" and before not in (None, "missing"):
+                    alerts.append(("ended", row))
+            self.states[sid] = row.state
+            rows.append(row)
+        order = {"missing": 0, "critical": 1, "warn": 2, "ok": 3, "untimed": 4}
+        rows.sort(key=lambda r: (order[r.state], r.left if r.left is not None else math.inf, r.name))
+        return rows, alerts
+
+
+def time_text(seconds):
+    """3d 4h, 11h 34m, 33:23, 0:48."""
+    s = int(seconds)
+    if s >= 86400:
+        return f"{s // 86400}d {s % 86400 // 3600}h"
+    if s >= 3600:
+        return f"{s // 3600}h {s % 3600 // 60}m"
+    return f"{s // 60}:{s % 60:02d}"

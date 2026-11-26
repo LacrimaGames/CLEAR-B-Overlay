@@ -3,7 +3,7 @@
     py -3.14 make_shortcut.py             (shortcut next to this file)
     py -3.14 make_shortcut.py --desktop   (shortcut on the desktop)
 
-Double-clicking repair_app.pyw only works if .pyw files are linked to Python, which a Python
+Double-clicking overlay_app.pyw only works if .pyw files are linked to Python, which a Python
 install doesn't always do; the shortcut points at this Python's pythonw.exe directly.
 """
 import argparse
@@ -39,7 +39,7 @@ def main():
     folder = os.path.join(os.environ["USERPROFILE"], "Desktop") if args.desktop else HERE
     link = os.path.join(folder, "IMAGINE Overlay.lnk")
     env = dict(os.environ, LNK_PATH=link, LNK_TARGET=pythonw,
-               LNK_SCRIPT=os.path.join(HERE, "repair_app.pyw"), LNK_DIR=HERE)
+               LNK_SCRIPT=os.path.join(HERE, "overlay_app.pyw"), LNK_DIR=HERE)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SCRIPT], env=env, check=True)
     print(f"Created {link}")
 
