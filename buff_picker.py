@@ -13,7 +13,15 @@ import buffs as B
 import theme as T
 
 ON, OFF = "☑", "☐"
-ACTIVE = "Active now"
+ACTIVE = "Active and selected"
+# The order of the groups in the list; a group not named here goes just before "Other".
+GROUP_ORDER = [
+    ACTIVE, "HP / MP", "Regeneration and skill costs", "Resistances", "Barriers", "Food and fortune",
+    "Damage dealt", "Damage taken", "Limit Break", "Stats", "Digitalize", "Kaja buffs", "Critical",
+    "Demon and partner", "Imbuements and incense", "Stealth", "Event boosts", "Event chances",
+    "Experience", "Expertise", "Special buffs", "Movement speed", "Memberships and mounts",
+    "Cameos and disguises", "Permits and cards", "Ailments and debuffs", "Other",
+]
 
 
 class BuffPicker:
@@ -36,8 +44,9 @@ class BuffPicker:
         frame.pack(fill="both", expand=True)
 
         T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.label(frame, "Click You or Partner to watch a buff. Active now lists what your open clients have on.",
-                bg=T.BG, fg=T.MUTED).pack(anchor="w", pady=(0, 8))
+        T.paragraph(frame, "Click You or Partner to watch a buff. 'Active and selected' lists what your "
+                           "open clients have on, and what this character already watches.",
+                    bg=T.BG).pack(fill="x", pady=(0, 8))
         self.query = tk.StringVar()
         entry = ttk.Entry(frame, textvariable=self.query)
         entry.pack(fill="x")
@@ -64,7 +73,7 @@ class BuffPicker:
         self.tree.bind("<Button-1>", self._click)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_selected())
 
-        self.info = T.label(frame, " ", bg=T.BG, fg=T.MUTED, wraplength=620, justify="left", anchor="w")
+        self.info = T.paragraph(frame, " ", bg=T.BG)
         self.info.pack(fill="x")
         row = tk.Frame(frame, bg=T.BG)
         row.pack(fill="x", pady=(8, 0))
@@ -86,9 +95,11 @@ class BuffPicker:
             if q and q not in status.name.lower():
                 continue
             groups.setdefault(status.group, []).append(status)
-            if status.id in self.active:
+            # what's on right now, and what this character already watches
+            if status.id in self.active or self._watched(status.id, "you") or self._watched(status.id, "partner"):
                 groups.setdefault(ACTIVE, []).append(status)
-        order = sorted(groups, key=lambda g: (g != ACTIVE, g == "Other", g))
+        position = {g: i for i, g in enumerate(GROUP_ORDER)}
+        order = sorted(groups, key=lambda g: position.get(g, position["Other"] - 0.5))
         return [(g, sorted(groups[g], key=lambda s: (s.sort or 1_000_000, s.name))) for g in order]
 
     def fill(self):

@@ -19,7 +19,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from imagine_api import DATA_DIR
+from imagine_api import DATA_DIR, atomic_write
 
 log = logging.getLogger("buffs")
 
@@ -73,10 +73,8 @@ def read_status_table(m):
 def save_table_cache(table):
     """Keep the names for the buff picker, for when no client is open."""
     try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(TABLE_CACHE, "w", encoding="utf-8") as f:
-            json.dump([[s.id, s.name, s.description, s.icon, s.sort] for s in table.values()],
-                      f, ensure_ascii=False)
+        atomic_write(TABLE_CACHE, json.dumps([[s.id, s.name, s.description, s.icon, s.sort]
+                                              for s in table.values()], ensure_ascii=False))
     except OSError as e:
         log.warning("can't cache the status table: %s", e)
 
@@ -107,7 +105,7 @@ KEYWORD_GROUPS = [
 SORT_GROUPS = [
     (1, 19, "Experience"), (20, 39, "Expertise"), (40, 49, "Movement speed"),
     (50, 79, "Damage dealt"), (80, 109, "Damage taken"), (120, 139, "HP / MP"),
-    (140, 209, "Stats"), (210, 219, "-kaja buffs"), (220, 239, "Regeneration and skill costs"),
+    (140, 209, "Stats"), (210, 219, "Kaja buffs"), (220, 239, "Regeneration and skill costs"),
     (240, 269, "Special buffs"), (340, 359, "Imbuements and incense"),
     (400, 459, "Ailments and debuffs"), (500, 509, "Barriers"), (510, 649, "Resistances"),
     (700, 729, "Demon and partner"), (990, 999, "Digitalize"), (1000, 1019, "Permits and cards"),
@@ -133,6 +131,7 @@ def group_of(status):
 DURATIONS_PATH = os.path.join(DATA_DIR, "durations.json")
 SAVE_EVERY = 5.0      # seconds between saves of newly learned durations
 REFRESH_JUMP = 2.0    # time left growing by more than this means the buff was refreshed
+EMPTY_READS_TO_BELIEVE = 4   # reads (2 s) before "every effect is gone" is taken as real
 
 
 class Durations:
@@ -167,9 +166,7 @@ class Durations:
         if not self.dirty or (not force and time.monotonic() - self.saved_at < SAVE_EVERY):
             return
         try:
-            os.makedirs(DATA_DIR, exist_ok=True)
-            with open(DURATIONS_PATH, "w", encoding="utf-8") as f:
-                json.dump({str(k): v for k, v in sorted(self.learned.items())}, f, indent=1)
+            atomic_write(DURATIONS_PATH, json.dumps({str(k): v for k, v in sorted(self.learned.items())}, indent=1))
             self.dirty, self.saved_at = False, time.monotonic()
         except OSError as e:
             log.warning("can't save durations: %s", e)
@@ -201,21 +198,33 @@ class Tracker:
         self.durations = durations
         self.previous = None       # {status ID: seconds left or None} at the last read
         self.states = {}           # {status ID: last state}, for alerts on changes
+        self.empty_reads = 0       # reads in a row with no effects at all, after some
+        self.last = ([], [])
 
     def update(self, effects, effects_left, watch, table, overrides, warn_seconds, critical_seconds):
         """Rows for the watched buffs, most urgent first, and the alerts that just became due:
         [("low" | "ended", Row)]."""
+        # Every effect gone at once can be a loading screen or zone change rather than all buffs
+        # really ending: only believe it once it has lasted a few reads.
+        if not effects and self.previous:
+            self.empty_reads += 1
+            if self.empty_reads < EMPTY_READS_TO_BELIEVE:
+                return self.last[0], []
+        else:
+            self.empty_reads = 0
         current = {sid: effects_left.get(sid) for sid in effects}
         for sid, left in current.items():
             if left is None:
                 continue
-            if self.previous is None:            # the first read: buffs may be part way through
-                fresh = False
+            if not self.previous:                # the first read, or after nothing at all (a
+                fresh = False                    # login, a loading screen): maybe part way through
             else:
                 before = self.previous.get(sid, "absent")
                 fresh = before == "absent" or (before is not None and left > before + REFRESH_JUMP)
             self.durations.observe(sid, left, fresh)
         first_read, self.previous = self.previous is None, current
+        # forget buffs no longer shown, so ticking one back on doesn't alert about the past
+        self.states = {sid: state for sid, state in self.states.items() if sid in watch}
 
         rows, alerts = [], []
         for sid in watch:
@@ -239,6 +248,7 @@ class Tracker:
             rows.append(row)
         order = {"missing": 0, "critical": 1, "warn": 2, "ok": 3, "untimed": 4}
         rows.sort(key=lambda r: (order[r.state], r.left if r.left is not None else math.inf, r.name))
+        self.last = (rows, alerts)
         return rows, alerts
 
 

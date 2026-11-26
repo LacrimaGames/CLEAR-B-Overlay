@@ -13,7 +13,7 @@ unlock dragging, show or hide the partner's buffs, and tick watched buffs on and
 import logging
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 
 import buffs as B
 import sounds
@@ -24,6 +24,7 @@ READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
 WIDTH, ROW_H, HEAD_H, SUB_H, PAD = 260, 20, 20, 16, 4
 ICON_W = 17              # the game's status icons are 17x17
+TIME_W = 58              # room kept on the right for "11h 34m", "missing", ...
 GEAR = 18
 FONT = ("Segoe UI", 9)
 FONT_BOLD = ("Segoe UI", 9, "bold")
@@ -56,6 +57,9 @@ class BuffOverlay:
     def __init__(self, app, client):
         self.app, self.client = app, client
         self.trackers = {"you": B.Tracker(app.durations), "partner": B.Tracker(app.durations)}
+        self.tracked_name = client.name     # whose buffs the trackers have seen
+        self.font = tkfont.Font(font=FONT)  # for measuring buff names
+        self.fitted = {}                    # (name, width) -> the name, shortened to fit
         self.sections = []          # [(key, title, [Row])] from the last read
         self.rows = {}              # {"you" | "partner": [Row]} from the last read
         self.read_at = 0.0
@@ -100,6 +104,9 @@ class BuffOverlay:
     def read(self):
         """Read the client's and its partner's effects, and turn them into lines."""
         client = self.client
+        if client.name != self.tracked_name:      # a re-login as someone else: start afresh
+            self.trackers = {"you": B.Tracker(self.app.durations), "partner": B.Tracker(self.app.durations)}
+            self.tracked_name = client.name
         s = self.settings()                      # this character's own settings
         table = client.status_table()
         # durations are facts about the game, the same for every character
@@ -167,14 +174,26 @@ class BuffOverlay:
                 self._draw_row(c, row, y, blink_off)
                 y += ROW_H
 
+    def _fit(self, text, width):
+        """`text`, shortened with "…" to fit `width` pixels, so it never runs under the time."""
+        key = (text, width)
+        if key not in self.fitted:
+            font = self.font
+            fitted = text
+            while fitted and font.measure(fitted + ("…" if fitted != text else "")) > width:
+                fitted = fitted[:-1]
+            self.fitted[key] = fitted if fitted == text else fitted.rstrip() + "…"
+        return self.fitted[key]
+
     def _draw_row(self, c, row, y, blink_off):
         x0, x1 = PAD, WIDTH - PAD
         icon = self.app.icon_for(row.sid)
         text_x = x0 + ICON_W + 6
+        name = self._fit(row.name, x1 - 6 - TIME_W - text_x)
         if row.state == "missing":
             c.create_rectangle(x0, y + 1, x1, y + ROW_H - 1, fill=COLORS["missing_bg"], outline="")
             c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
-            c.create_text(text_x, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
+            c.create_text(text_x, y + ROW_H // 2, text=name, anchor="w", fill=COLORS["name"], font=FONT)
             if not blink_off:
                 c.create_text(x1 - 6, y + ROW_H // 2, text="missing", anchor="e",
                               fill=COLORS["missing"], font=FONT_BOLD)
@@ -187,7 +206,7 @@ class BuffOverlay:
         elif frac is None:          # full duration not learned yet: a thin grey line
             c.create_rectangle(x0, y + ROW_H - 2, x1, y + ROW_H - 1, fill=COLORS["unknown"], outline="")
         c.create_image(x0 + 3, y + ROW_H // 2, image=icon, anchor="w")
-        c.create_text(text_x, y + ROW_H // 2, text=row.name, anchor="w", fill=COLORS["name"], font=FONT)
+        c.create_text(text_x, y + ROW_H // 2, text=name, anchor="w", fill=COLORS["name"], font=FONT)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]
         else:

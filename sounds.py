@@ -52,8 +52,16 @@ def path(kind):
     return p
 
 
+def _remote(file):
+    """Whether `file` is on another computer (\\\\server\\share\\...). Opening one makes Windows
+    contact that server, which can hand it the user's login hash: only local files are used."""
+    return os.path.normpath(file).startswith(("\\\\", "//"))
+
+
 def check(file):
     """Why `file` can't be used as an alert sound, or None if it can."""
+    if _remote(file):
+        return "it is on a network share; copy it to this PC first"
     if not os.path.isfile(file):
         return "the file doesn't exist"
     if os.path.getsize(file) > 10_000_000:
@@ -70,7 +78,7 @@ def check(file):
 def play(kind, custom=""):
     """Play `kind` ("low" or "ended") without waiting for it to finish: the user's own `custom`
     .wav file if one is set and still there, else the built-in chime."""
-    file = custom if custom and os.path.isfile(custom) else path(kind)
+    file = custom if custom and not _remote(custom) and os.path.isfile(custom) else path(kind)
     try:
         winsound.PlaySound(file, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
     except Exception as e:

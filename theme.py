@@ -14,7 +14,6 @@ ACCENT = "#6d3fe0"      # buttons, selection
 ACCENT_HI = "#8152f0"
 ACCENT_SOFT = "#251c3d" # selected sidebar row
 PINK = "#e0457b"
-BLUE = "#33b5e6"
 GREEN = "#28c76f"
 ORANGE = "#e39b2d"
 RED = "#e2473c"
@@ -103,3 +102,10 @@ def pill(parent, text, color=ACCENT_HI, bg=CARD):
 
 def label(parent, text="", bg=CARD, fg=TEXT, font=FONT, **kw):
     return tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, **kw)
+
+
+def paragraph(parent, text="", bg=CARD, fg=MUTED, font=FONT, **kw):
+    """A label whose text wraps to the width it is given, however wide its card turns out."""
+    lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, justify="left", anchor="w", **kw)
+    lbl.bind("<Configure>", lambda e: lbl.configure(wraplength=max(50, e.width - 4)))
+    return lbl

@@ -36,7 +36,7 @@ def _fatal(text):
 
 
 try:
-    from imagine_api import APP_NAME, DATA_DIR, game as G, memory as M, reads as RD, input_ as I
+    from imagine_api import APP_NAME, DATA_DIR, atomic_write, game as G, memory as M, reads as RD, input_ as I
     import buffs as B
     import repair as RB
     import sounds
@@ -45,6 +45,7 @@ try:
     from buff_picker import BuffPicker
     from repair_button import RepairButton
     from icons import Icons
+    from tray import Tray
     from winutil import game_window, process_path
 except Exception as e:      # no bundle, wrong Python, a checksum mismatch, ...
     _fatal(f"IMAGINE Overlay can't start:\n\n{e}")
@@ -55,6 +56,7 @@ LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
 # Shared by all characters: facts about the game, and the app itself.
 GLOBAL_DEFAULTS = {
     "verbose_log": False,
+    "start_in_tray": False,    # start with the window hidden, only the tray icon showing
     "buff_durations": {},      # {"status ID": seconds}: full durations set by hand
 }
 # Each character has its own copy of these.
@@ -154,8 +156,8 @@ def number(text, current, units=True):
     try:
         mult = 1_000_000 if units and text.endswith("m") else 1_000 if units and text.endswith("k") else 1
         value = int(float(text.rstrip("mk") if units else text) * mult)
-        return value if value > 0 else current
-    except ValueError:
+        return value if 0 < value < 10 ** 12 else current
+    except (ValueError, OverflowError):     # not a number, "nan", "inf", ...
         return current
 
 
@@ -167,16 +169,21 @@ class Client:
     def __init__(self, app, pid):
         self.app, self.pid = app, pid
         self.mem = M.Memory(pid)              # read-only
-        self.reads = RD.Reads(self.mem)
-        self.gui = I.Gui(self.mem)
-        self.game = G.Game(pid)               # used here for reading only
-        self.game.__enter__()
-        self.hwnd = game_window(pid)
-        self.name = None
-        self._table = None
-        self.repair = RepairButton(app, self)
-        self.buffs = BuffOverlay(app, self)
-        self.refresh()
+        self.game = self.repair = self.buffs = None
+        try:
+            self.reads = RD.Reads(self.mem)
+            self.gui = I.Gui(self.mem)
+            self.game = G.Game(pid)           # used here for reading only
+            self.game.__enter__()
+            self.hwnd = game_window(pid)
+            self.name = None
+            self._table = None
+            self.repair = RepairButton(app, self)
+            self.buffs = BuffOverlay(app, self)
+            self.refresh()
+        except Exception:
+            self.close()   # a client still starting up is retried; don't leak its handles each time
+            raise
 
     def label(self):
         return self.name or f"pid {self.pid}"
@@ -214,11 +221,14 @@ class Client:
             return False
 
     def close(self):
-        self.repair.close()
-        self.buffs.close()
-        for close in (lambda: self.game.__exit__(None, None, None), self.mem.close):
+        for part in (self.repair, self.buffs):
+            if part is not None:
+                part.close()
+        game = self.game
+        for close in ((lambda: game.__exit__(None, None, None)) if game else None, self.mem.close):
             try:
-                close()
+                if close:
+                    close()
             except Exception:
                 pass
 
@@ -237,6 +247,7 @@ class App:
         self.busy = None             # the Client whose Repair All is running
         self.events = queue.Queue()  # from the repair thread
         self.buffs_unlocked = False
+        self.closing = False         # set by quit(): the update loops stop rescheduling
         self.current = None          # the character whose settings the window shows
         self.tab = "buffs"
 
@@ -249,6 +260,15 @@ class App:
         self.icons = Icons(self.root)   # loaded from the game folder once a client is found
         self._build()
         T.dark_title_bar(self.root)
+        self.tray = None
+        try:
+            self.tray = Tray(APP_NAME)
+            self.root.iconbitmap(default=self.tray.icon_path)
+            # Minimizing sends the window to the tray (the icon there brings it back).
+            self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
+                           and self.root.after(0, self.root.withdraw))
+        except Exception:
+            log.exception("no tray icon; minimizing goes to the taskbar")
         # pythonw has no console: errors in window callbacks go to the log, not nowhere
         self.root.report_callback_exception = lambda *exc: log.error("window callback failed",
                                                                       exc_info=exc)
@@ -267,9 +287,7 @@ class App:
 
     def save_settings(self):
         try:
-            os.makedirs(DATA_DIR, exist_ok=True)
-            with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-                json.dump(self.settings, f, indent=2, ensure_ascii=False)
+            atomic_write(SETTINGS_PATH, json.dumps(self.settings, indent=2, ensure_ascii=False))
         except OSError as e:
             log.error("can't save settings: %s", e)
 
@@ -292,12 +310,14 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        T.label(bottom, f"Closing this window quits\n{APP_NAME}.", bg=T.SIDEBAR, fg=T.FAINT,
-                font=T.FONT_SMALL, justify="left").pack(anchor="w")
+        self.v_tray = tk.BooleanVar(value=self.settings["start_in_tray"])
+        ttk.Checkbutton(bottom, text="Start minimized to tray", style="Side.TCheckbutton", variable=self.v_tray,
+                        command=self._save_tray).pack(anchor="w", pady=(0, 8))
+        T.label(bottom, f"Minimizing sends it to the tray.\nClosing this window quits\n{APP_NAME}.",
+                bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_SMALL, justify="left").pack(anchor="w")
 
         main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
         main.grid(row=0, column=1, sticky="nsew")
-        self.main = main
         self._build_header(main)
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
@@ -339,8 +359,7 @@ class App:
         body.pack(fill="x")
         T.label(body, title, font=T.FONT_HEAD).grid(row=0, column=0, columnspan=4, sticky="w")
         if subtitle:
-            T.label(body, subtitle, fg=T.MUTED, wraplength=300, justify="left", anchor="w").grid(
-                row=1, column=0, columnspan=4, sticky="w", pady=(0, 6))
+            T.paragraph(body, subtitle).grid(row=1, column=0, columnspan=4, sticky="ew", pady=(0, 6))
         return body
 
     def _entry(self, parent, var, width, row, column):
@@ -382,8 +401,8 @@ class App:
         ttk.Checkbutton(body, text="Play sounds for watched buffs", style="Card.TCheckbutton",
                         variable=self.v_sound, command=self._save_form).grid(
             row=1, column=0, columnspan=4, sticky="w", pady=(4, 2))
-        self.sound_when = T.label(body, "", fg=T.MUTED, wraplength=320, justify="left", anchor="w")
-        self.sound_when.grid(row=2, column=0, columnspan=4, sticky="w", pady=(0, 4))
+        self.sound_when = T.paragraph(body)
+        self.sound_when.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(0, 4))
         self.sound_names = {}
         for row, kind, title in ((3, "low", "Running low"), (4, "ended", "Ended")):
             names = tk.Frame(body, bg=T.CARD)
@@ -405,6 +424,12 @@ class App:
         top.pack(fill="x")
         T.label(top, "Watched buffs", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Choose buffs", style="Accent.TButton", command=self._open_picker).pack(side="right")
+        T.paragraph(body, "About the bars: the game only tells how long a buff has left, not how long it "
+                          "lasts. So a buff's full duration is learned: once the buff is put on or refreshed "
+                          "while this app is running, its length is noted and remembered from then on, for "
+                          "all characters. Until then it shows 'no bar yet'. You can also set a duration by "
+                          "hand in Choose buffs.", fg=T.FAINT, font=T.FONT_SMALL).pack(
+            side="bottom", fill="x", pady=(10, 0))
         self.watch_box = tk.Frame(body, bg=T.CARD)
         self.watch_box.pack(fill="both", expand=True, pady=(10, 0))
         return page
@@ -560,6 +585,9 @@ class App:
                     text = B.time_text(row.left)
                     color = {"warn": T.ORANGE, "critical": T.RED}.get(row.state, T.TEXT)
                 T.label(line, text, fg=color, font=T.FONT_BOLD).pack(side="right")
+                overrides = {int(k): v for k, v in self.settings["buff_durations"].items()}
+                if sid not in hidden and not self.durations.full(sid, overrides):
+                    T.label(line, "no bar yet", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right", padx=(0, 8))
 
     # ------------------------------------------------------------ saving the form
 
@@ -701,10 +729,16 @@ class App:
                 client.close()
                 del self.clients[pid]
                 log.info("client pid %s closed", pid)
-        self.root.after(SCAN_MS, self.scan)
+        if not self.closing:
+            self.root.after(SCAN_MS, self.scan)
 
     def poll(self):
         try:
+            while self.tray and not self.tray.events.empty():     # clicks on the tray icon
+                action = self.tray.events.get()
+                {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit}[action]()
+                if self.closing:                # quit from the tray: everything is gone already
+                    return
             while not self.events.empty():
                 self.handle(*self.events.get())
             for client in list(self.clients.values()):
@@ -714,9 +748,12 @@ class App:
                     except Exception:
                         log.exception("%s: overlay update failed", client.label())
         finally:
-            self.root.after(POLL_MS, self.poll)
+            if not self.closing:
+                self.root.after(POLL_MS, self.poll)
 
     def view(self):
+        if self.closing:
+            return
         try:
             self._refresh_view()
         except Exception:
@@ -775,19 +812,40 @@ class App:
     # ------------------------------------------------------------ run / quit
 
     def run(self):
+        if self.settings["start_in_tray"] and self.tray and self.tray.shown:
+            self.root.withdraw()
         self.scan()
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.mainloop()
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def toggle_window(self):
+        if self.root.state() in ("withdrawn", "iconic"):
+            self.show_window()
+        else:
+            self.root.withdraw()
+
+    def _save_tray(self):
+        self.settings["start_in_tray"] = bool(self.v_tray.get())
+        self.save_settings()
 
     def quit(self):
         if self.busy is not None and not messagebox.askyesno(
                 APP_NAME, f"A Repair All is running on {self.busy.label()}. Quit anyway?\n\n"
                           "It stops at once, maybe with a popup left open in the game."):
             return
+        self.closing = True
+        log.info("quitting")
         for client in list(self.clients.values()):
             client.close()
         self.durations.flush(force=True)
+        if self.tray:
+            self.tray.remove()
         self.root.destroy()
 
 

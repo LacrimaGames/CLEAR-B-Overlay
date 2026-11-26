@@ -23,7 +23,7 @@ IMAGE_FOLDERS = (os.path.join("Interface", "tga"), os.path.join("Interface", "tg
 GROUP_ICON_BUFF = {
     "Experience": "Experience Up", "Expertise": "Expertise Up", "Movement speed": "Movement Speed Up",
     "Damage dealt": "Killshot", "Damage taken": "Defense Etarna α",
-    "HP / MP": "Max HP Up", "Stats": "Strength Up", "-kaja buffs": "Tarukaja",
+    "HP / MP": "Max HP Up", "Stats": "Strength Up", "Kaja buffs": "Tarukaja",
     "Regeneration and skill costs": "HP Regeneracy", "Special buffs": "Command of the Tyrant",
     "Imbuements and incense": "Fire Imbuement", "Ailments and debuffs": "Poison",
     "Barriers": "Tetrakarn", "Resistances": "Null Slash", "Demon and partner": "Friendship Up",
@@ -44,6 +44,8 @@ def read_tga(path):
     w, h, bpp, desc = struct.unpack_from("<HHBB", data, 12)
     if kind not in (2, 10) or bpp not in (24, 32):
         raise ValueError(f"unsupported TGA (type {kind}, {bpp} bpp)")
+    if not (0 < w <= 256 and 0 < h <= 256):
+        raise ValueError(f"unexpected icon size {w}x{h}")
     pos = 18 + id_len + (cmap_len * ((cmap_bits + 7) // 8) if cmap_type else 0)
     px = bpp // 8
     out = bytearray()
@@ -129,7 +131,7 @@ class Icons:
             if path:
                 try:
                     image = tk.PhotoImage(master=self.root, data=png(*read_tga(path)), format="png")
-                except (OSError, ValueError, tk.TclError) as e:
+                except (OSError, ValueError, IndexError, struct.error, tk.TclError) as e:   # a damaged file
                     log.debug("can't read icon %s (%s): %s", number, path, e)
             self.images[number] = image
         return self.images[number] or self.blank
