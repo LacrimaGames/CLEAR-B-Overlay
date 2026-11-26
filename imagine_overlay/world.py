@@ -70,15 +70,14 @@ def entity(client, eid, name=None):
         return None
 
 
-def others_alive(client, dead, names):
-    """Whether an enemy other than entity `dead`, named one of `names`, is still alive nearby."""
+def alive_named(client, names):
+    """How many enemies nearby named one of `names` are alive (None if they can't be read)."""
     try:
         enemies = list(client.reads.enemies())
     except Exception:
-        return False
+        return None
+    alive = 0
     for e in enemies:
-        if e["entityID"] == dead:
-            continue
         try:
             name = client.demon_name(e["type"])
         except Exception:
@@ -86,8 +85,8 @@ def others_alive(client, dead, names):
         if name in names:
             unit = entity(client, e["entityID"], name)
             if unit and unit.hp:
-                return True
-    return False
+                alive += 1
+    return alive
 
 
 def target(client):

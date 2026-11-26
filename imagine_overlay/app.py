@@ -820,7 +820,7 @@ class App:
                  ("dps_pause_seconds", "number", "ACT: clock stops after (s)"),
                  ("dps_new_fight_seconds", "number", "New fight after (s)"),
                  ("dps_end_on_zone", "check", "End the fight on a zone change"),
-                 ("dps_end_on_kill", "check", "End the fight when the target dies"),
+                 ("dps_end_on_kill", "check", "End the fight once its enemies are dead"),
                  ("dps_history", "number", "Fights in the overlay's list"),
                  ("dps_hide_after_fight", "check", "Hide it after a fight"),
                  ("dps_hide_after", "number", "... after (seconds)")])

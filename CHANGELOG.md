@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.3.2
+
+- DPS meter: a fight now ends once no enemy you hit in it is left alive nearby (checked every
+  second, after 2 seconds without a hit). Before, a lone boss's death didn't always end the
+  fight. The option is now called "End
+  the fight once its enemies are dead".
+
 ## 1.3.1
 
 - Fixed: on some game clients the status table (the buffs' names) can't be read, and the buff

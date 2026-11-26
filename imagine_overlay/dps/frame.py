@@ -1,9 +1,10 @@
 """The DPS meter overlay: the current (or last) fight's DPS, its parts, a DPS curve, the targets
 hit, and the best DPS on the main target. Off until switched on (Overlays tab or its gear).
 
-Fights end on their timers (meter.py), on a zone change, when the targeted enemy dies and no
-other enemy hit in the fight is still alive (a boss's adds dying don't end the boss fight), or
-from the quick settings ("End fight"). The quick settings also list the last fights; one can be shown
+Fights end on their timers (meter.py), on a zone change, once no enemy hit in the fight is
+left alive nearby (checked every second, after a short pause in the damage: a boss's adds dying
+don't end the boss fight, and a boss that vanishes the moment it dies still ends it), or from
+the quick settings ("End fight"). The quick settings also list the last fights; one can be shown
 until the next fight starts.
 """
 import logging
@@ -16,6 +17,8 @@ from .meter import DEMON, HITS, Meter, Parser, short
 
 log = logging.getLogger("dps.frame")
 PAD = 8
+KILL_CHECK_EVERY = 1.0     # seconds between looks for enemies of the fight still alive
+KILL_QUIET = 2.0           # and no hit for this long before "all dead" ends the fight
 PART_COLORS = {HITS: "#5fb0e0", "Technical Attack": "#e2473c", "Pursuit": "#e39b2d", DEMON: "#3fbf6a"}
 PART_ORDER = [HITS, "Technical Attack", "Pursuit"]     # left to right in the bar
 
@@ -40,7 +43,9 @@ class DpsFrame(Floating):
         self.parser = None
         self.viewing = None        # an older fight picked in the quick settings
         self.zone = None
-        self.killed = None         # the target whose death ended a fight already
+        self.kill_fight = None     # the fight the kill check below is following
+        self.seen_alive = False    # an enemy of that fight was seen alive (so names match)
+        self.checked_at = 0.0
         self.ended_at = None       # when the last fight ended (for hiding after fights)
 
     def enabled(self):
@@ -73,14 +78,17 @@ class DpsFrame(Floating):
             if self.zone is not None and zone != self.zone and self.meter.current:
                 self._ended(now, self.meter.end())
             self.zone = zone
-        if s["dps_end_on_kill"] and self.meter.current:
-            unit = world.target(client)
-            if unit and unit.hp == 0 and unit.max_hp and unit.eid != self.killed:
-                self.killed = unit.eid
-                if world.others_alive(client, unit.eid, set(self.meter.current.targets)):
-                    log.debug("%s died; other enemies of the fight still alive", unit.name)
-                else:
-                    self._ended(now, self.meter.end())
+        f = self.meter.current
+        if s["dps_end_on_kill"] and f is not None and now - self.checked_at >= KILL_CHECK_EVERY:
+            self.checked_at = now
+            if f is not self.kill_fight:
+                self.kill_fight, self.seen_alive = f, False
+            alive = world.alive_named(client, set(f.targets))
+            if alive:
+                self.seen_alive = True
+            elif alive == 0 and self.seen_alive and now - f.last >= KILL_QUIET:
+                log.debug("no enemy of the fight left alive nearby (%s): fight over", ", ".join(f.targets))
+                self._ended(now, self.meter.end())
 
     def _ended(self, now, fight):
         self.ended_at = now

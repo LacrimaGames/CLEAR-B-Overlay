@@ -146,9 +146,9 @@ Nobody else's damage is ever counted.
   - *Included in mine*: your DPS covers both; the demon is a green part of your bar.
 - **ACT: clock stops after (s)**: for the ACT way: this many seconds without damage stop the clock (default 5).
 - **New fight after (s)**: this many seconds without damage end the fight; the next hit starts a new one (default 30).
-- **End the fight on a zone change** / **when the target dies**: end it early. A dying target
-  only ends the fight when no other enemy you hit in it is still alive, so a boss's adds dying
-  don't cut the boss fight up.
+- **End the fight on a zone change** / **once its enemies are dead**: end it early. The fight
+  ends once no enemy you hit in it is left alive nearby (and you've stopped hitting for 2
+  seconds), so a boss's adds dying don't cut the boss fight up, and a lone boss's death ends it.
 - **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
 - **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
 - **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in
