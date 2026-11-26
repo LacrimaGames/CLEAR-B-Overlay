@@ -39,6 +39,7 @@ try:
     from imagine_api import APP_NAME, DATA_DIR, game as G, memory as M, reads as RD, input_ as I
     import buffs as B
     import repair as RB
+    import sounds
     import theme as T
     from buff_overlay import BuffOverlay
     from buff_picker import BuffPicker
@@ -61,6 +62,7 @@ CHARACTER_DEFAULTS = {
     "buffs_you": True, "buffs_partner": True, "buff_sound": True,
     "buff_warn_minutes": 5, "buff_critical_seconds": 60,
     "buff_watch_you": [], "buff_watch_partner": [],
+    "buff_hidden_you": [], "buff_hidden_partner": [],   # watched, but ticked off in the quick panel
     "buff_position": [],       # [x, y] of the buff overlay in the game window; [] = default
 }
 
@@ -74,7 +76,7 @@ log = logging.getLogger("overlay.app")
 
 def _clean(key, value):
     """`value` for `key` with anything malformed dropped."""
-    if key.startswith("buff_watch_"):
+    if key.startswith(("buff_watch_", "buff_hidden_")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_durations":
         return {str(k): round(v) for k, v in value.items()
@@ -244,6 +246,9 @@ class App:
         T.setup(self.root)
         self._build()
         T.dark_title_bar(self.root)
+        # pythonw has no console: errors in window callbacks go to the log, not nowhere
+        self.root.report_callback_exception = lambda *exc: log.error("window callback failed",
+                                                                      exc_info=exc)
 
     # ------------------------------------------------------------ settings
 
@@ -284,11 +289,8 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        self.v_verbose = tk.BooleanVar(value=self.settings["verbose_log"])
-        ttk.Checkbutton(bottom, text="Detailed log", style="Side.TCheckbutton", variable=self.v_verbose,
-                        command=self._save_global).pack(anchor="w")
         T.label(bottom, f"Closing this window quits\n{APP_NAME}.", bg=T.SIDEBAR, fg=T.FAINT,
-                font=T.FONT_SMALL, justify="left").pack(anchor="w", pady=(8, 0))
+                font=T.FONT_SMALL, justify="left").pack(anchor="w")
 
         main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
         main.grid(row=0, column=1, sticky="nsew")
@@ -360,9 +362,11 @@ class App:
         self.v_you, self.v_partner, self.v_sound = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.v_warn, self.v_critical = tk.StringVar(), tk.StringVar()
         for row, text, var in ((2, "Show my buffs", self.v_you), (3, "Show my partner's buffs", self.v_partner),
-                               (4, "Sound when a watched buff runs low or ends", self.v_sound)):
+                               (4, "Chime when a watched buff runs low or ends", self.v_sound)):
             ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
-                            command=self._save_form).grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+                            command=self._save_form).grid(row=row, column=0, sticky="w", pady=3)
+        ttk.Button(body, text="Test", style="Ghost.TButton", command=self._test_sound).grid(
+            row=4, column=1, sticky="e", pady=3)
         T.label(body, "Orange below (minutes)").grid(row=5, column=0, sticky="w", pady=(8, 3))
         self._entry(body, self.v_warn, 6, 5, 1).grid(pady=(8, 3))
         T.label(body, "Red and blinking below (seconds)").grid(row=6, column=0, sticky="w")
@@ -373,8 +377,9 @@ class App:
         self.v_unlocked = tk.BooleanVar(value=False)
         ttk.Checkbutton(body, text="Unlock to drag it in the game window", style="Card.TCheckbutton",
                         variable=self.v_unlocked, command=self._toggle_unlock).grid(row=1, column=0, sticky="w", pady=(4, 0))
-        T.label(body, "Untick when done; the place is saved per character.", fg=T.MUTED).grid(
-            row=2, column=0, sticky="w")
+        T.label(body, "Untick when done; the place is saved per character. The ⚙ on the overlay "
+                      "opens these quick settings in the game too.", fg=T.MUTED, wraplength=300,
+                justify="left").grid(row=2, column=0, sticky="w")
 
         c = T.card(right, fill="both", expand=True)
         body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
@@ -517,13 +522,17 @@ class App:
                 T.label(self.watch_box, "None chosen", fg=T.MUTED).pack(anchor="w")
                 continue
             rows = {r.sid: r for r in live.get(who, [])}
+            hidden = s[f"buff_hidden_{who}"]
             for sid in watch:
                 line = tk.Frame(self.watch_box, bg=T.CARD)
                 line.pack(fill="x", pady=1)
                 status = table.get(sid)
-                T.label(line, status.name if status else f"Status {sid}").pack(side="left")
+                T.label(line, status.name if status else f"Status {sid}",
+                        fg=T.FAINT if sid in hidden else T.TEXT).pack(side="left")
                 row = rows.get(sid)
-                if row is None:
+                if sid in hidden:
+                    text, color = "ticked off", T.FAINT
+                elif row is None:
                     text, color = "", T.MUTED
                 elif row.state == "missing":
                     text, color = "missing", T.RED
@@ -551,17 +560,32 @@ class App:
         self.v_max.set(f"{s['max_macca']:,}")
         self.save_settings()
 
-    def _save_global(self):
-        self.settings["verbose_log"] = bool(self.v_verbose.get())
-        apply_verbose(self.settings["verbose_log"])
-        self.save_settings()
-
     def _toggle_unlock(self):
-        self.buffs_unlocked = bool(self.v_unlocked.get())
+        self.set_unlocked(bool(self.v_unlocked.get()))
+
+    def set_unlocked(self, on):
+        """Unlock (or lock) every buff overlay for dragging; from this window or a quick panel."""
+        self.buffs_unlocked = on
+        self.v_unlocked.set(on)
+
+    def settings_changed(self):
+        """A quick panel changed the settings: show them in this window too."""
+        if self.current:
+            s = self.char_settings(self.current)
+            self.v_you.set(s["buffs_you"])
+            self.v_partner.set(s["buffs_partner"])
+            self._refresh_view()
+
+    def _test_sound(self):
+        sounds.play("low")
+        self.root.after(900, lambda: sounds.play("ended"))
 
     def _open_picker(self):
         if self.current:
-            BuffPicker(self, self.current, on_change=self._refresh_view)
+            self.open_picker(self.current)
+
+    def open_picker(self, name):
+        BuffPicker(self, name, on_change=self._refresh_view)
 
     # ------------------------------------------------------------ status names
 
@@ -617,12 +641,17 @@ class App:
         self.root.after(SCAN_MS, self.scan)
 
     def poll(self):
-        while not self.events.empty():
-            self.handle(*self.events.get())
-        for client in list(self.clients.values()):
-            client.repair.follow()
-            client.buffs.tick()
-        self.root.after(POLL_MS, self.poll)
+        try:
+            while not self.events.empty():
+                self.handle(*self.events.get())
+            for client in list(self.clients.values()):
+                for update in (client.repair.follow, client.buffs.tick):
+                    try:            # one overlay failing must not stop the others
+                        update()
+                    except Exception:
+                        log.exception("%s: overlay update failed", client.label())
+        finally:
+            self.root.after(POLL_MS, self.poll)
 
     def view(self):
         try:

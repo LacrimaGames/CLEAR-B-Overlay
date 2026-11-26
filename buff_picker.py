@@ -27,8 +27,11 @@ class BuffPicker:
         self.top.title(f"Choose buffs for {name}")
         self.top.geometry("660x580")
         self.top.minsize(540, 420)
-        self.top.transient(app.root)
         T.dark_title_bar(self.top)
+        # Not tied to the main window, so it also shows when opened from the overlay's quick
+        # panel while the main window is minimized.
+        self.top.lift()
+        self.top.focus_force()
         frame = tk.Frame(self.top, bg=T.BG, padx=14, pady=12)
         frame.pack(fill="both", expand=True)
 

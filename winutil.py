@@ -44,6 +44,13 @@ def in_front(hwnd):
     return bool(hwnd) and user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd)
 
 
+def move_window(toplevel, x, y):
+    """Move a Tk toplevel to screen (x, y), on top, without activating it."""
+    hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
+    HWND_TOPMOST, SWP_NOSIZE, SWP_NOACTIVATE = -1, 0x1, 0x10
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+
+
 def overlay_style(toplevel, click_through=False):
     """Make a Tk toplevel an overlay: always on top, no taskbar entry, never takes focus, and
     with `click_through`, invisible to the mouse."""
