@@ -59,6 +59,37 @@ def in_front(hwnd):
     return bool(hwnd) and user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd)
 
 
+def toplevel_hwnd(toplevel):
+    """The Windows handle of a Tk toplevel's frame window."""
+    return user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
+
+
+def set_activatable(toplevel, on):
+    """Let the window become the active (focused) window, or not."""
+    hwnd = toplevel_hwnd(toplevel)
+    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    style = style & ~WS_EX_NOACTIVATE if on else style | WS_EX_NOACTIVATE
+    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+
+
+def force_foreground(hwnd):
+    """Make `hwnd` the active window. Windows only lets the active app hand focus over, so this
+    briefly attaches to the active window's input, the usual way to do it."""
+    kernel32 = ctypes.windll.kernel32
+    current = user32.GetForegroundWindow()
+    if current == hwnd:
+        return True
+    theirs = user32.GetWindowThreadProcessId(current, None) if current else 0
+    mine = kernel32.GetCurrentThreadId()
+    attached = bool(theirs) and theirs != mine and user32.AttachThreadInput(mine, theirs, True)
+    try:
+        user32.BringWindowToTop(hwnd)
+        return bool(user32.SetForegroundWindow(hwnd))
+    finally:
+        if attached:
+            user32.AttachThreadInput(mine, theirs, False)
+
+
 def move_window(toplevel, x, y):
     """Move a Tk toplevel to screen (x, y), on top, without activating it."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()

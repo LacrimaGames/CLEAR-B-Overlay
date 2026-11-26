@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 0.7.1
+
+- Clicks on the buff overlay no longer reach the game. The game reads the mouse directly
+  while it is the active window, so while the cursor is on the overlay (or its gear and quick
+  panel) the overlay becomes the active window, and the game gets its focus back when the
+  cursor leaves.
+
 ## 0.7.0
 
 - The overlay takes mouse clicks instead of letting them through to the game (where a click

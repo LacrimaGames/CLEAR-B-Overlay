@@ -19,7 +19,8 @@ from tkinter import font as tkfont, ttk
 from . import status as B
 from . import sounds
 from .. import theme as T
-from ..winutil import client_origin_and_size, in_front, move_window, overlay_style
+from ..winutil import (client_origin_and_size, force_foreground, in_front, move_window, overlay_style,
+                       set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
@@ -78,6 +79,8 @@ class BuffOverlay:
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
+        self.focus_taken = False    # the overlay is the active window (the cursor is on it)
+        self.watch_focus(self.canvas)
         self.top.update_idletasks()
         self.top.withdraw()
 
@@ -92,6 +95,7 @@ class BuffOverlay:
         self.gear_canvas.bind("<Enter>", lambda e: self._draw_gear(True))
         self.gear_canvas.bind("<Leave>", lambda e: self._draw_gear(False))
         self.gear_canvas.bind("<Button-1>", lambda e: self.toggle_panel())
+        self.watch_focus(self.gear_canvas)
         self._draw_gear(False)
         self.gear.update_idletasks()
         self.gear.withdraw()
@@ -276,6 +280,49 @@ class BuffOverlay:
         self.panel = None
         self._draw_gear(False)
 
+    # ------------------------------------------------------------ keeping clicks from the game
+
+    # The game reads the mouse directly while it is the active window, so it sees a click
+    # wherever the cursor is, even on top of the overlay. While the cursor is on the overlay
+    # (its list, gear or quick panel), the overlay is the active window instead; when the cursor
+    # leaves, the game gets its focus back.
+
+    def watch_focus(self, widget):
+        widget.bind("<Enter>", lambda e: self.take_focus(), add="+")
+        widget.bind("<Leave>", lambda e: self.top.after(150, self.give_back_focus), add="+")
+
+    def _windows(self):
+        return [self.top, self.gear] + ([self.panel.top] if self.panel and self.panel.shown else [])
+
+    def _pointer_over_us(self):
+        x, y = self.top.winfo_pointerxy()
+        for w in self._windows():
+            try:
+                left, top = w.winfo_rootx(), w.winfo_rooty()
+                if w.winfo_viewable() and left <= x < left + w.winfo_width() and top <= y < top + w.winfo_height():
+                    return True
+            except tk.TclError:
+                pass
+        return False
+
+    def take_focus(self):
+        if self.focus_taken or not in_front(self.client.hwnd):
+            return
+        set_activatable(self.top, True)
+        if force_foreground(toplevel_hwnd(self.top)):
+            self.focus_taken = True
+        else:
+            set_activatable(self.top, False)
+
+    def give_back_focus(self):
+        if not self.focus_taken or self._pointer_over_us():
+            return
+        self.focus_taken = False
+        set_activatable(self.top, False)
+        # Only if the focus is still ours: not if the user went on to the buff picker, say.
+        if user32.GetForegroundWindow() in {toplevel_hwnd(w) for w in self._windows()}:
+            force_foreground(self.client.hwnd)
+
     # ------------------------------------------------------------ every tick
 
     def tick(self):
@@ -292,7 +339,9 @@ class BuffOverlay:
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
         enabled = s["buffs_you"] or s["buffs_partner"]
-        if not ((enabled and in_front(client.hwnd)) or unlocked):
+        if self.focus_taken:
+            self.give_back_focus()       # in case a Leave event was missed
+        if not ((enabled and (in_front(client.hwnd) or self.focus_taken)) or unlocked):
             self._hide()
             return
         if not self.drag:
@@ -343,6 +392,7 @@ class QuickPanel:
         self.shape = None
         self.build()
         self.top.update_idletasks()
+        overlay.watch_focus(self.top)    # the panel keeps clicks from the game too
 
     def build(self):
         s = self.overlay.settings()
