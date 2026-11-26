@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+
+# Per-user files: never commit these (they hold your paths, character names and macca)
+*.lnk
+*.log
+*.log.*
+settings.json
+
+# IMAGINATION's bot bundle is loaded from its own install, never copied here
+*.pyd
