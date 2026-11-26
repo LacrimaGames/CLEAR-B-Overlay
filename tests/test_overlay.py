@@ -1,4 +1,4 @@
-"""Tests for IMAGINE Overlay. Run from the project folder:
+"""Tests for CLEAR-B Overlay. Run from the project folder:
 
     py -3.14 -m unittest discover -s tests -v
 
@@ -376,7 +376,8 @@ class DpsMeter(unittest.TestCase):
 
     def test_fights_pause_and_split(self):
         from imagine_overlay.dps.meter import Hit, Meter, short
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2, "dps_best": {}}
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2, "dps_best": {},
+             "dps_mode": "act", "dps_demon": "included"}
         m = Meter(lambda: s)
         hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
         m.add(hit(1000), 100.0)
@@ -396,6 +397,71 @@ class DpsMeter(unittest.TestCase):
         m.end(); m.add(hit(1), 300.0); m.end()
         self.assertEqual(len(m.history), 2)       # only the last 2 kept
         self.assertEqual((short(950), short(12_400), short(1_250_000), short(146_000)), ("950", "12.4k", "1.2m", "146k"))
+
+
+class DpsModes(unittest.TestCase):
+    def test_act_wow_and_the_demon(self):
+        from imagine_overlay.dps.history import fight_dps, summary
+        from imagine_overlay.dps.meter import Hit, Meter
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+             "dps_mode": "wow", "dps_demon": "separate"}
+        m = Meter(lambda: s)
+        m.add([Hit("you", "Hits", 6000, "Slime")], 100.0)
+        m.add([Hit("demon", "Demon", 3000, "Slime")], 102.0)
+        m.add([Hit("you", "Hits", 6000, "Slime")], 120.0)     # 18 s quiet in between
+        f = m.current
+        self.assertEqual((f.duration(mode="act"), f.duration(mode="wow")), (7.0, 20.0))
+        self.assertEqual(f.duration(125.0, "wow"), 25.0)       # live: WoW's clock keeps going
+        self.assertEqual(f.dps(mode="wow", include_demon=False), 12000 / 20)
+        self.assertEqual(f.dps(mode="act", include_demon=True), 15000 / 7)
+        self.assertEqual([round(v) for v in f.curve("demon")[:3]], [0, 0, 1000])
+        self.assertEqual(sum(f.curve("you")), sum(f.curve()) - sum(f.curve("demon")))
+        m.end()
+        self.assertEqual(s["dps_best"], {"Slime": 600})       # WoW time, without the demon
+        entry = summary(m.history[0])
+        self.assertEqual(fight_dps(entry, "act", True), 15000 / 7)
+        self.assertEqual(fight_dps(entry, "wow", False), 600)
+
+
+class DpsHistory(unittest.TestCase):
+    def test_saved_and_read_back(self):
+        from imagine_overlay.dps.history import History, KEEP
+        from imagine_overlay.dps.meter import Hit, Meter
+        path = os.path.join(tempfile.mkdtemp(), "dps_history.json")
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+             "dps_mode": "act", "dps_demon": "separate"}
+        m, h = Meter(lambda: s), History(path)
+        m.add([Hit("you", "Hits", 5000, "Slime"), Hit("you", "Pursuit", 2000, "Slime")], 10.0)
+        m.add([Hit("demon", "Demon", 1000, "Bat")], 12.0)
+        h.add("Hero", m.end())
+        back = History(path).fights("Hero")
+        self.assertEqual(len(back), 1)
+        self.assertEqual((back[0]["total"], back[0]["target"], back[0]["parts"]),
+                         (8000, "Slime", {"Hits": 5000, "Pursuit": 2000, "Demon": 1000}))
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"Hero": [{"when": "x"}] + back}, f)       # a damaged entry is dropped
+        self.assertEqual(len(History(path).fights("Hero")), 1)
+        self.assertGreater(KEEP, 10)
+
+
+class Rename(unittest.TestCase):
+    def test_old_data_moves_to_the_new_folder(self):
+        old_dirs = (storage.OLD_DATA_DIR, storage.DATA_DIR)
+        base = tempfile.mkdtemp()
+        storage.OLD_DATA_DIR, storage.DATA_DIR = os.path.join(base, "old"), os.path.join(base, "new")
+        try:
+            os.makedirs(os.path.join(storage.OLD_DATA_DIR, "sounds"))
+            for name in ("settings.json", "durations.json"):
+                open(os.path.join(storage.OLD_DATA_DIR, name), "w").write(name)
+            os.makedirs(os.path.join(storage.DATA_DIR, "sounds"))      # e.g. chimes made already
+            storage.move_old_data()
+            self.assertEqual(open(os.path.join(storage.DATA_DIR, "settings.json")).read(), "settings.json")
+            self.assertTrue(os.path.exists(os.path.join(storage.DATA_DIR, "durations.json")))
+            open(os.path.join(storage.OLD_DATA_DIR, "settings.json"), "w").write("later")
+            storage.move_old_data()                                     # once only
+            self.assertEqual(open(os.path.join(storage.DATA_DIR, "settings.json")).read(), "settings.json")
+        finally:
+            storage.OLD_DATA_DIR, storage.DATA_DIR = old_dirs
 
 
 class Updater(unittest.TestCase):

@@ -1,7 +1,7 @@
 """A notification-area (tray) icon for the app, with Windows' own API (no extra packages).
 
 Left-click the icon to show or hide the window; right-click for a menu with Open and Quit.
-The icon is a small purple diamond, written once as an .ico file in the app's data folder.
+The icon is the app's logo (assets/clear-b.ico).
 
 The icon lives in a thread of its own, with its own hidden window and message loop: Windows
 calls back into Python for every message, and doing that inside Tk's event loop crashes
@@ -11,12 +11,10 @@ the app reads from its own loop: "open", "quit" or "toggle".
 import ctypes
 import ctypes.wintypes as W
 import logging
-import os
 import queue
-import struct
 import threading
 
-from .storage import DATA_DIR
+from .storage import asset
 
 log = logging.getLogger("tray")
 
@@ -55,57 +53,9 @@ IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 CALLBACK = WM_APP + 1
 SHOW = WM_APP + 2          # from a second copy of the app: show this copy's window instead
 OPEN, QUIT = 1, 2
-CLASS_NAME = "IMAGINEOverlayTray"
+CLASS_NAME = "CLEARBOverlayTray"
 
-ICON_PATH = os.path.join(DATA_DIR, "icon.ico")
-PURPLE = (0x81, 0x52, 0xF0)
-
-
-class WNDCLASSW(ctypes.Structure):
-    _fields_ = [("style", W.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
-                ("cbWndExtra", ctypes.c_int), ("hInstance", W.HINSTANCE), ("hIcon", W.HICON),
-                ("hCursor", W.HANDLE), ("hbrBackground", W.HBRUSH), ("lpszMenuName", W.LPCWSTR),
-                ("lpszClassName", W.LPCWSTR)]
-
-
-class NOTIFYICONDATAW(ctypes.Structure):
-    _fields_ = [("cbSize", W.DWORD), ("hWnd", W.HWND), ("uID", W.UINT), ("uFlags", W.UINT),
-                ("uCallbackMessage", W.UINT), ("hIcon", W.HICON), ("szTip", W.WCHAR * 128),
-                ("dwState", W.DWORD), ("dwStateMask", W.DWORD), ("szInfo", W.WCHAR * 256),
-                ("uVersion", W.UINT), ("szInfoTitle", W.WCHAR * 64), ("dwInfoFlags", W.DWORD),
-                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", W.HICON)]
-
-
-def _diamond(size):
-    """BGRA rows, bottom row first (as .ico bitmaps store them), of a soft-edged purple diamond."""
-    rows = []
-    c = (size - 1) / 2
-    for y in range(size - 1, -1, -1):
-        row = bytearray()
-        for x in range(size):
-            a = max(0.0, min(1.0, size * 0.46 - (abs(x - c) + abs(y - c))))
-            row += bytes((PURPLE[2], PURPLE[1], PURPLE[0], round(a * 255)))
-        rows.append(bytes(row))
-    return b"".join(rows)
-
-
-def write_icon(path=ICON_PATH):
-    """An .ico with 16, 32 and 48 px images of the app's diamond."""
-    sizes = (16, 32, 48)
-    images = []
-    for s in sizes:
-        header = struct.pack("<IiiHHIIiiII", 40, s, s * 2, 1, 32, 0, 0, 0, 0, 0, 0)
-        mask = b"\0" * (((s + 31) // 32) * 4 * s)                 # all opaque; alpha does the rest
-        images.append(header + _diamond(s) + mask)
-    out = struct.pack("<HHH", 0, 1, len(sizes))
-    offset = 6 + 16 * len(sizes)
-    for s, img in zip(sizes, images):
-        out += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(img), offset)
-        offset += len(img)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(out + b"".join(images))
-    return path
+ICON_PATH = asset("clear-b.ico")
 
 
 def show_running_copy():
@@ -117,7 +67,7 @@ def show_running_copy():
 class Tray:
     def __init__(self, tooltip):
         self.tooltip = tooltip
-        self.icon_path = write_icon()
+        self.icon_path = ICON_PATH
         self.events = queue.Queue()          # "open", "quit", "toggle"
         self.hwnd = None
         self.shown = False
@@ -135,7 +85,7 @@ class Tray:
             hinst = kernel32.GetModuleHandleW(None)
             cls = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName=CLASS_NAME)
             user32.RegisterClassW(ctypes.byref(cls))
-            self.hwnd = user32.CreateWindowExW(0, CLASS_NAME, "IMAGINE Overlay tray", 0,
+            self.hwnd = user32.CreateWindowExW(0, CLASS_NAME, "CLEAR-B Overlay tray", 0,
                                                0, 0, 0, 0, None, None, hinst, None)
             hicon = user32.LoadImageW(None, self.icon_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
             self.data = NOTIFYICONDATAW(cbSize=ctypes.sizeof(NOTIFYICONDATAW), hWnd=self.hwnd, uID=1,
@@ -185,7 +135,7 @@ class Tray:
 
     def _menu(self):
         menu = user32.CreatePopupMenu()
-        user32.AppendMenuW(menu, MF_STRING, OPEN, "Open IMAGINE Overlay")
+        user32.AppendMenuW(menu, MF_STRING, OPEN, f"Open {self.tooltip}")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, QUIT, "Quit")
         point = W.POINT()

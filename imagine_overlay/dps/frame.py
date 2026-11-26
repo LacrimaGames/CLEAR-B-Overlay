@@ -26,7 +26,7 @@ def your_parts(f):
 
 
 class DpsFrame(Floating):
-    title = "IMAGINE Overlay: DPS meter"
+    title = "CLEAR-B Overlay: DPS meter"
     position_key = "dps_position"
     anchor = (1.0, 0.5)        # right middle
     default = (-16, 120)
@@ -60,8 +60,9 @@ class DpsFrame(Floating):
             if self.meter.current is None:
                 self.viewing = None          # a new fight shows itself
             self.meter.add(hits, now)
-        if self.meter.tick(now):
-            self._ended(now)
+        fight = self.meter.tick(now)
+        if fight:
+            self._ended(now, fight)
         s = self.settings()
         if s["dps_end_on_zone"]:
             try:
@@ -69,23 +70,24 @@ class DpsFrame(Floating):
             except Exception:
                 zone = self.zone
             if self.zone is not None and zone != self.zone and self.meter.current:
-                self.meter.end()
-                self._ended(now)
+                self._ended(now, self.meter.end())
             self.zone = zone
         if s["dps_end_on_kill"] and self.meter.current:
             unit = world.target(client)
             if unit and unit.hp == 0 and unit.max_hp and unit.eid != self.killed:
                 self.killed = unit.eid
-                self.meter.end()
-                self._ended(now)
+                self._ended(now, self.meter.end())
 
-    def _ended(self, now):
+    def _ended(self, now, fight):
         self.ended_at = now
         self.app.save_settings()             # a new best DPS may have been noted
+        if fight is not None:
+            self.app.fight_ended(self.overlay.client.name, fight)
 
     def end_fight(self):
-        if self.meter.end():
-            self._ended(time.monotonic())
+        fight = self.meter.end()
+        if fight:
+            self._ended(time.monotonic(), fight)
 
     def reset(self):
         self.meter.reset()
@@ -115,12 +117,15 @@ class DpsFrame(Floating):
         if f is None:
             out.append(("wait", None))
             return out
+        _, included = self.meter.how()
         parts = your_parts(f)
-        if parts:
-            out.append(("stack", parts))
-            out += [("legend", part) for part in parts]
-        if DEMON in f.parts:
-            out.append(("legend", DEMON))
+        demon = f.by_source.get("demon", 0) > 0
+        in_bar = parts + ([DEMON] if included and demon else [])
+        if in_bar:
+            out.append(("stack", in_bar))
+            out += [("legend", part) for part in in_bar]
+        if demon and not included:
+            out.append(("demon", None))          # the demon on its own line, with its own DPS
         out.append(("curve", None))
         for target, amount in sorted(f.targets.items(), key=lambda kv: -kv[1])[:3]:
             out.append(("target", (target, amount)))
@@ -133,6 +138,7 @@ class DpsFrame(Floating):
         line = normal.metrics("linespace")
         heights = {"head": big.metrics("linespace") + 2, "sub": small.metrics("linespace") + 4,
                    "wait": line * 2 + 4, "stack": line + 8, "legend": small.metrics("linespace") + 2,
+                   "demon": line + 6,
                    "curve": line * 2 + 10,
                    "target": small.metrics("linespace") + 2, "foot": small.metrics("linespace") + 6}
         return width, PAD * 2 + sum(heights[k] for k, _ in lines)
@@ -143,15 +149,17 @@ class DpsFrame(Floating):
         f = self.fight()
         now = time.monotonic()
         live = f is not None and f is self.meter.current
+        mode, included = self.meter.how()
+        at = now if live else None
         y = PAD
         line = normal.metrics("linespace")
         for kind, data in self._lines(f):
             if kind == "head":
                 lh = big.metrics("linespace")
-                dps = short(f.dps(now if live else None)) if f else "–"
+                dps = short(f.dps(at, mode, included)) if f else "–"
                 c.create_text(PAD, y + lh / 2, text=f"{dps} DPS", anchor="w", fill=COLORS["text"], font=big)
                 if f:
-                    secs = int(f.duration(now if live else None))
+                    secs = int(f.duration(at, mode))
                     state = "" if live else ("  shown" if f is self.viewing else "  last fight")
                     c.create_text(w - PAD, y + lh / 2, text=f"{secs // 60}:{secs % 60:02d}{state}", anchor="e",
                                   fill=COLORS["ok"] if live else COLORS["head"], font=bold)
@@ -160,7 +168,7 @@ class DpsFrame(Floating):
                 lh = small.metrics("linespace")
                 if f:
                     big_hit, part = f.biggest
-                    text = f"Total {short(f.total)}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
+                    text = f"Total {short(f.damage(included))}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
                     c.create_text(PAD, y + lh / 2, text=self.fit(text, small, w - 2 * PAD), anchor="w",
                                   fill=COLORS["head"], font=small)
                 y += lh + 4
@@ -179,19 +187,30 @@ class DpsFrame(Floating):
                     c.create_rectangle(x, y + 2, x1, y + line + 4, fill=PART_COLORS.get(part, COLORS["ok"]),
                                        outline="")
                     x = x1
-                self.text(c, PAD + 4, y + line / 2 + 3, f"You  {short(mine)}", COLORS["text"], bold, anchor="w")
+                who = "You + demon" if DEMON in data else "You"
+                self.text(c, PAD + 4, y + line / 2 + 3, f"{who}  {short(mine)}", COLORS["text"], bold, anchor="w")
                 y += line + 8
             elif kind == "legend":
                 part = data
                 amount = f.parts[part]
                 lh = small.metrics("linespace")
-                share = amount / f.total if f.total else 0
+                shown = f.damage(included) or 1
+                share = amount / shown
                 c.create_rectangle(PAD, y + lh / 2 - 4, PAD + 8, y + lh / 2 + 4,
                                    fill=PART_COLORS.get(part, COLORS["ok"]), outline="")
                 c.create_text(PAD + 14, y + lh / 2, text=part, anchor="w", fill=COLORS["text"], font=small)
                 c.create_text(w - PAD, y + lh / 2, text=f"{short(amount)}  {share * 100:.0f}%", anchor="e",
                               fill=COLORS["head"], font=small)
                 y += lh + 2
+            elif kind == "demon":
+                amount = f.by_source.get("demon", 0)
+                c.create_rectangle(PAD, y + line / 2 - 4, PAD + 8, y + line / 2 + 4, fill=PART_COLORS[DEMON],
+                                   outline="")
+                c.create_text(PAD + 14, y + line / 2, text="Demon", anchor="w", fill=COLORS["text"], font=bold)
+                demon_dps = amount / f.duration(at, mode)
+                c.create_text(w - PAD, y + line / 2, text=f"{short(amount)}  ·  {short(demon_dps)} DPS", anchor="e",
+                              fill=COLORS["text"], font=bold)
+                y += line + 6
             elif kind == "curve":
                 self._curve(c, f, PAD, y + 4, w - 2 * PAD, line * 2, small)
                 y += line * 2 + 10
@@ -212,14 +231,25 @@ class DpsFrame(Floating):
                 y += lh + 6
 
     def _curve(self, c, f, x, y, w, h, font):
-        points = f.curve()
+        """Damage per second over the fight: one line for you and your demon together (demon
+        included), or one each (separate), each only when it isn't all 0."""
         c.create_rectangle(x, y, x + w, y + h, fill=COLORS["bar_bg"], outline="")
-        if len(points) < 2:
+        _, included = self.meter.how()
+        length = max((max(d) for d in f.seconds.values() if d), default=-1) + 1
+        if included:
+            lines = [(f.curve(until=length), PART_COLORS[HITS])]
+        else:
+            lines = [(f.curve(src, until=length), color)
+                     for src, color in (("you", PART_COLORS[HITS]), ("demon", PART_COLORS[DEMON]))
+                     if f.by_source.get(src, 0) > 0]
+        lines = [(pts, color) for pts, color in lines if len(pts) >= 2 and max(pts) > 0]
+        if not lines:
             return
-        top = max(points) or 1
-        step = w / (len(points) - 1)
-        coords = []
-        for i, v in enumerate(points):
-            coords += [x + i * step, y + h - 2 - (h - 4) * v / top]
-        c.create_line(*coords, fill=COLORS["ok"], width=2, smooth=True)
+        top = max(max(pts) for pts, _ in lines)
+        for pts, color in lines:
+            step = w / (len(pts) - 1)
+            coords = []
+            for i, v in enumerate(pts):
+                coords += [x + i * step, y + h - 2 - (h - 4) * v / top]
+            c.create_line(*coords, fill=color, width=2, smooth=True)
         c.create_text(x + w - 3, y + 2, text=f"peak {short(top)}/s", anchor="ne", fill=COLORS["faint"], font=font)

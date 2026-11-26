@@ -4,9 +4,9 @@
     py -3.14 tools/build_exe.py
 
 Makes:
-    dist/IMAGINE Overlay/IMAGINE Overlay.exe          the program (one folder; start the .exe)
-    dist/IMAGINE-Overlay-<version>-windows.zip        that folder, zipped, for the release
-    dist/IMAGINE-Overlay-<version>-windows.zip.sha256 its SHA-256, for checking the download
+    dist/CLEAR-B Overlay/CLEAR-B Overlay.exe          the program (one folder; start the .exe)
+    dist/CLEAR-B-Overlay-<version>-windows.zip        that folder, zipped, for the release
+    dist/CLEAR-B-Overlay-<version>-windows.zip.sha256 its SHA-256, for checking the download
 
 Attach both the zip and the .sha256 to the release (tag v<version>); the update check finds the
 zip by its name, and won't install it without a checksum.
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from imagine_overlay import APP_NAME, __version__      # noqa: E402
-from imagine_overlay.tray import write_icon            # noqa: E402
+from imagine_overlay.storage import asset            # noqa: E402
 
 BUILD, DIST = os.path.join(ROOT, "build"), os.path.join(ROOT, "dist")
 # What IMAGINATION's bundle imports (measured by loading it and using it), plus standard
@@ -58,7 +58,7 @@ def main():
     if sys.version_info[:2] != (3, 14):
         raise SystemExit("build with Python 3.14 (IMAGINATION's bundle needs it): py -3.14 tools/build_exe.py")
     os.makedirs(BUILD, exist_ok=True)
-    icon = write_icon(os.path.join(BUILD, "icon.ico"))
+    icon = asset("clear-b.ico")
     numbers = tuple(int(p) for p in __version__.split("-")[0].split(".")) + (0,)
     version_file = os.path.join(BUILD, "version_info.txt")
     with open(version_file, "w", encoding="utf-8") as f:
@@ -66,6 +66,7 @@ def main():
 
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                     "--name", APP_NAME, "--icon", icon, "--version-file", version_file,
+                    "--add-data", f"{icon};assets", "--add-data", f"{asset('clear-b.png')};assets",
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
                     os.path.join(ROOT, "run.pyw")], check=True)
@@ -79,7 +80,7 @@ def main():
         for base, _, files in os.walk(folder):
             for name in files:
                 full = os.path.join(base, name)
-                z.write(full, os.path.relpath(full, DIST))      # keeps the "IMAGINE Overlay/" folder
+                z.write(full, os.path.relpath(full, DIST))      # keeps the "CLEAR-B Overlay/" folder
     digest = hashlib.sha256(open(zip_path, "rb").read()).hexdigest()
     with open(zip_path + ".sha256", "w", encoding="ascii") as f:
         f.write(f"{digest}  {os.path.basename(zip_path)}\n")

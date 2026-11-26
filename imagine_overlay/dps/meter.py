@@ -14,6 +14,7 @@ next hit), after `new_fight` seconds the next damage starts a new fight. DPS is 
 the fight clock.
 """
 import re
+import time
 from dataclasses import dataclass, field
 
 MAIN = re.compile(r"^(?P<who>.+?) dealt (?P<amount>\d+) damage to (?P<target>.+?)\s*$")
@@ -63,19 +64,24 @@ def short(n):
     return f"{n:.0f}"
 
 
+ACT, WOW = "act", "wow"     # how fight time is counted (see Fight.duration)
+
+
 @dataclass
 class Fight:
     start: float
     pause: float
     last: float = 0.0
-    clock: float = 0.0          # seconds of fight time up to `last` (gaps longer than `pause` cut)
-    total: int = 0
+    clock: float = 0.0          # ACT's fight time up to `last` (gaps longer than `pause` cut)
+    total: int = 0              # all damage, yours and your demon's
+    by_source: dict = field(default_factory=dict)   # "you" | "demon" -> damage
     parts: dict = field(default_factory=dict)       # part -> damage
     targets: dict = field(default_factory=dict)     # target -> damage
     hits: int = 0
     biggest: tuple = (0, "")                        # (amount, part)
-    seconds: dict = field(default_factory=dict)     # whole second of fight time -> damage
+    seconds: dict = field(default_factory=dict)     # source -> {second since the start: damage}
     ended: bool = False
+    wall: float = 0.0                               # when it started, as a date (time.time())
 
     def __post_init__(self):
         self.last = self.start
@@ -85,36 +91,50 @@ class Fight:
         self.clock += min(gap, self.pause) if gap > 0 else 0.0
         self.last = max(self.last, now)
         self.total += hit.amount
+        self.by_source[hit.source] = self.by_source.get(hit.source, 0) + hit.amount
         self.parts[hit.part] = self.parts.get(hit.part, 0) + hit.amount
         self.targets[hit.target] = self.targets.get(hit.target, 0) + hit.amount
         if hit.amount > 0:
             self.hits += 1
         if hit.amount > self.biggest[0]:
             self.biggest = (hit.amount, hit.part)
-        second = int(self.clock)
-        self.seconds[second] = self.seconds.get(second, 0) + hit.amount
+        per = self.seconds.setdefault(hit.source, {})
+        second = int(now - self.start)
+        per[second] = per.get(second, 0) + hit.amount
 
-    def duration(self, now=None):
-        """The fight clock: running on while damage came within `pause` seconds."""
-        if self.ended or now is None:
+    def duration(self, now=None, mode=ACT):
+        """The fight's time. ACT: a clock that runs while damage keeps coming, and stops after
+        `pause` seconds without any. WoW (Details!' "effective time"): all of it, from the first
+        damage to the last (to now, while the fight goes on)."""
+        live = not self.ended and now is not None
+        if mode == WOW:
+            return max((now if live else self.last) - self.start, 1.0)
+        if not live:
             return max(self.clock, 1.0)
         return max(self.clock + min(max(now - self.last, 0.0), self.pause), 1.0)
 
-    def dps(self, now=None):
-        return self.total / self.duration(now)
+    def damage(self, include_demon=True):
+        return self.total if include_demon else self.by_source.get("you", 0)
+
+    def dps(self, now=None, mode=ACT, include_demon=True):
+        return self.damage(include_demon) / self.duration(now, mode)
 
     def top_target(self):
         return max(self.targets, key=self.targets.get) if self.targets else ""
 
-    def curve(self, window=5):
-        """DPS over the fight, one point per second: the average of the last `window` seconds."""
-        if not self.seconds:
-            return []
-        end = max(self.seconds) + 1
+    def curve(self, source=None, window=5, until=None):
+        """Damage per second over the fight, one point per second (the average of the last
+        `window` seconds), for one source ("you", "demon") or both (None)."""
+        sources = [source] if source else list(self.seconds)
+        per = {}
+        for src in sources:
+            for sec, dmg in self.seconds.get(src, {}).items():
+                per[sec] = per.get(sec, 0) + dmg
+        end = until if until is not None else (max((max(d) for d in self.seconds.values() if d), default=-1) + 1)
         out = []
-        for s in range(end):
-            lo = max(0, s - window + 1)
-            out.append(sum(self.seconds.get(i, 0) for i in range(lo, s + 1)) / (s - lo + 1))
+        for sec in range(end):
+            lo = max(0, sec - window + 1)
+            out.append(sum(per.get(i, 0) for i in range(lo, sec + 1)) / (sec - lo + 1))
         return out
 
 
@@ -124,13 +144,17 @@ class Meter:
     def __init__(self, settings):
         self.settings = settings     # a callable giving the character's settings
         self.current = None
-        self.history = []            # ended fights, newest first
-        self.session = 0
-        self.session_time = 0.0
+        self.history = []            # ended fights, newest first (for the overlay)
+        self.session = []            # every fight ended since the app started
 
     def _limits(self):
         s = self.settings()
         return s["dps_pause_seconds"], s["dps_new_fight_seconds"], s["dps_history"]
+
+    def how(self):
+        """(time mode, include the demon's damage) from the settings."""
+        s = self.settings()
+        return s["dps_mode"], s["dps_demon"] == "included"
 
     def add(self, hits, now):
         pause, new_fight, _ = self._limits()
@@ -138,16 +162,15 @@ class Meter:
             if self.current and now - self.current.last > new_fight:
                 self.end()
             if self.current is None:
-                self.current = Fight(now, pause)
+                self.current = Fight(now, pause, wall=time.time())
             self.current.add(hit, now)
 
     def tick(self, now):
-        """Ends the fight once no damage came for the new-fight time. True if one ended."""
+        """Ends the fight once no damage came for the new-fight time; returns it, or None."""
         _, new_fight, _ = self._limits()
         if self.current and now - self.current.last > new_fight:
-            self.end()
-            return True
-        return False
+            return self.end()
+        return None
 
     def end(self):
         """The current fight ends now (a timer, a zone change, the target dying, the button);
@@ -159,20 +182,22 @@ class Meter:
         _, _, keep = self._limits()
         self.history.insert(0, fight)
         del self.history[keep:]
-        self.session += fight.total
-        self.session_time += fight.duration()
+        self.session.append(fight)
+        mode, demon = self.how()
         best = self.settings()["dps_best"]
         target = fight.top_target()
-        if target and fight.dps() > best.get(target, 0):
-            best[target] = round(fight.dps())
+        dps = fight.dps(mode=mode, include_demon=demon)
+        if target and dps > best.get(target, 0):
+            best[target] = round(dps)
         return fight
 
     def reset(self):
         self.current = None
         self.history = []
-        self.session, self.session_time = 0, 0.0
+        self.session = []
 
     def session_dps(self, now):
-        time = self.session_time + (self.current.duration(now) if self.current else 0.0)
-        total = self.session + (self.current.total if self.current else 0)
-        return total / time if time else 0.0
+        mode, demon = self.how()
+        fights = self.session + ([self.current] if self.current else [])
+        time_ = sum(f.duration(now, mode) for f in fights)
+        return sum(f.damage(demon) for f in fights) / time_ if time_ else 0.0

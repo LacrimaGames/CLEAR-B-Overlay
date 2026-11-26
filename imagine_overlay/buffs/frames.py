@@ -18,7 +18,7 @@ PAD = 6
 
 
 class TargetFrame(Floating):
-    title = "IMAGINE Overlay: target"
+    title = "CLEAR-B Overlay: target"
     position_key = "target_position"
     anchor = (0.5, 0.0)        # top centre
     default = (0, 90)
@@ -104,7 +104,7 @@ class TargetFrame(Floating):
 
 
 class PartyFrames(Floating):
-    title = "IMAGINE Overlay: party"
+    title = "CLEAR-B Overlay: party"
     position_key = "party_position"
     anchor = (0.0, 0.5)        # left middle
     default = (16, 0)

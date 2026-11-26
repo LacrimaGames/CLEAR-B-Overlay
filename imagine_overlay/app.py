@@ -6,7 +6,7 @@ r"""The app: its window, the open clients, and their overlays.
 
 The window lists your characters on the left; each has its own settings. Closing the window
 quits the program. Settings, learned buff durations and the log are kept in
-%LOCALAPPDATA%\IMAGINE Overlay.
+%LOCALAPPDATA%\CLEAR-B Overlay.
 
 The overlays are not part of the game: they are small always-on-top windows of this program,
 placed over the game by reading game memory, and they never take keyboard focus from it.
@@ -22,6 +22,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -33,9 +34,13 @@ from .buffs.classes import ClassPicker
 from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
+from .dps.history import History, fight_dps
+from .dps.meter import short
 from .repair import bot as RB
 from .repair.button import RepairButton
-from .storage import DATA_DIR, atomic_write
+from .storage import DATA_DIR, asset, atomic_write, move_old_data
+
+ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
 from .tray import Tray, show_running_copy
 from .winutil import bring_to_front, game_window, process_path, single_instance
 
@@ -91,6 +96,8 @@ CHARACTER_DEFAULTS = {
     "dps_history": 10,             # fights kept to look back at
     "dps_hide_after_fight": False, "dps_hide_after": 10,
     "dps_best": {},                # {"enemy name": best DPS}
+    "dps_mode": "wow",             # fight time: "wow" (all of it) or "act" (stops after the pause)
+    "dps_demon": "separate",       # the demon's damage: "separate" or "included" in yours
 }
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
@@ -99,6 +106,11 @@ OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled"
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
+# Settings picked from a list: {key: {value: what the window shows}}.
+CHOICES = {
+    "dps_mode": {"wow": "WoW: the whole fight", "act": "ACT: clock stops in pauses"},
+    "dps_demon": {"separate": "Separate", "included": "Included in mine"},
+}
 OFF_MODES = {"all": "Show greyed", "none": "Hide", "chosen": "Only reminders"}
 POLL_MS = 100            # how often the overlays follow the game
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
@@ -116,6 +128,8 @@ def _clean(key, value):
         return list(dict.fromkeys(v for v in value if v in P.BY_KEY))
     if key.startswith("off_"):
         return value if value in OFF_MODES else "all"
+    if key in CHOICES:
+        return value if value in CHOICES[key] else next(iter(CHOICES[key]))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_durations":
@@ -296,6 +310,8 @@ class App:
         apply_verbose(self.settings["verbose_log"])
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
+        self.dps_history = History()             # every character's finished fights
+        self.dps_shown = None                    # (character, history version) the DPS tab shows
         self.table = B.load_table_cache()       # for the buff picker before a client is read
         self.clients = {}            # pid -> Client
         self.busy = None             # the Client whose Repair All is running
@@ -321,7 +337,7 @@ class App:
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
-            self.root.iconbitmap(default=self.tray.icon_path)
+            self.root.iconbitmap(default=ICON)
             # Minimizing sends the window to the tray (the icon there brings it back).
             self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
                            and self.root.after(0, self.root.withdraw))
@@ -389,13 +405,14 @@ class App:
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
-        for key, text in (("buffs", "Buffs"), ("overlays", "Overlays"), ("repair", "Repair")):
+        for key, text in (("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"), ("repair", "Repair")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
+        self.ov_vars = {}                 # settings shown on the Overlays and DPS meter tabs
         self.pages = {"buffs": self._build_buffs_page(main), "overlays": self._build_overlays_page(main),
-                      "repair": self._build_repair_page(main)}
+                      "dps": self._build_dps_page(main), "repair": self._build_repair_page(main)}
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
         self._show_tab("buffs")
@@ -620,6 +637,7 @@ class App:
             self.h_pill.pack_forget()
         self.r_last.configure(text=(client.repair.last_result if client else "") or "Nothing repaired yet")
         self._refresh_watched(client)
+        self._refresh_dps()
 
     def _refresh_watched(self, client):
         for w in self.watch_box.winfo_children():
@@ -723,17 +741,154 @@ class App:
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
           ("off_party", "mode", "Buffs that are off")]),
-        ("DPS meter", "Your own damage and your demon's, from the game's damage log: turn on "
-                      "Show Damage Log in the chat.",
-         [("dps_enabled", "check", "Show the DPS meter"),
-          ("dps_pause_seconds", "number", "Fight clock stops after (s)"),
-          ("dps_new_fight_seconds", "number", "New fight after (s)"),
-          ("dps_end_on_zone", "check", "End the fight on a zone change"),
-          ("dps_end_on_kill", "check", "End the fight when the target dies"),
-          ("dps_history", "number", "Fights to keep"),
-          ("dps_hide_after_fight", "check", "Hide it after a fight"),
-          ("dps_hide_after", "number", "... after (seconds)")]),
     ]
+    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log: turn on "
+                             "Show Damage Log in the chat. Nobody else's damage is counted.",
+                [("dps_enabled", "check", "Show the DPS meter"),
+                 ("dps_mode", "choice", "How DPS is counted"),
+                 ("dps_demon", "choice", "Your demon's damage"),
+                 ("dps_pause_seconds", "number", "ACT: clock stops after (s)"),
+                 ("dps_new_fight_seconds", "number", "New fight after (s)"),
+                 ("dps_end_on_zone", "check", "End the fight on a zone change"),
+                 ("dps_end_on_kill", "check", "End the fight when the target dies"),
+                 ("dps_history", "number", "Fights in the overlay's list"),
+                 ("dps_hide_after_fight", "check", "Hide it after a fight"),
+                 ("dps_hide_after", "number", "... after (seconds)")])
+
+    def _option_card(self, parent, title, text, options):
+        """A card of settings: ticks, "what to do with buffs that are off", and numbers."""
+        body = self._section(parent, title, text)
+        for row, (key, kind, label) in enumerate(options, start=2):
+            if kind == "check":
+                var = tk.BooleanVar()
+                ttk.Checkbutton(body, text=label, style="Card.TCheckbutton", variable=var,
+                                command=lambda k=key: self._save_overlay(k)).grid(
+                    row=row, column=0, columnspan=2, sticky="w", pady=2)
+            elif kind in ("mode", "choice"):
+                var = tk.StringVar()
+                T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
+                values = OFF_MODES if kind == "mode" else CHOICES[key]
+                box = ttk.Combobox(body, textvariable=var, values=list(values.values()),
+                                   state="readonly", width=22 if kind == "choice" else 17)
+                box.grid(row=row, column=1, sticky="e", pady=2)
+                box.bind("<<ComboboxSelected>>", lambda e, k=key: self._save_overlay(k))
+            else:
+                var = tk.StringVar()
+                T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
+                e = self._entry(body, var, 6, row, 1)
+                e.bind("<FocusOut>", lambda _, k=key: self._save_overlay(k))
+                e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
+            self.ov_vars[key] = (kind, var)
+        body.columnconfigure(0, weight=1)
+        return body
+
+    # ------------------------------------------------------------ the DPS meter tab
+
+    def _build_dps_page(self, parent):
+        page, content = T.scrolled(parent)           # taller than the window: it scrolls
+        cols = tk.Frame(content, bg=T.BG)
+        cols.pack(fill="x")
+        cols.columnconfigure(0, weight=1, uniform="c")
+        cols.columnconfigure(1, weight=1, uniform="c")
+        left, right = tk.Frame(cols, bg=T.BG), tk.Frame(cols, bg=T.BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self._option_card(left, *self.DPS_CARD)
+
+        c = T.card(right, fill="both", expand=True, pady=(0, 10))
+        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
+        body.pack(fill="both", expand=True)
+        top = tk.Frame(body, bg=T.CARD)
+        top.pack(fill="x")
+        T.label(top, "Best DPS per enemy", font=T.FONT_HEAD).pack(side="left")
+        ttk.Button(top, text="Forget", style="Small.TButton", command=self._forget_bests).pack(side="right")
+        T.paragraph(body, "The best fight on each enemy (the one that took the most damage in it).").pack(
+            fill="x", pady=(0, 6))
+        self.best_tree = self._tree(body, (("enemy", "ENEMY", 170, "w"), ("best", "BEST DPS", 80, "e")), 8)
+
+        c = T.card(content, fill="both", expand=True)
+        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
+        body.pack(fill="both", expand=True)
+        top = tk.Frame(body, bg=T.CARD)
+        top.pack(fill="x")
+        T.label(top, "Fight history", font=T.FONT_HEAD).pack(side="left")
+        ttk.Button(top, text="Clear", style="Small.TButton", command=self._clear_fights).pack(side="right")
+        self.fight_info = T.paragraph(body, "Every finished fight of this character. Pick one for its parts "
+                                            "and targets.")
+        self.fight_info.pack(side="bottom", fill="x", pady=(8, 0))
+        self.fight_tree = self._tree(body, (
+            ("when", "WHEN", 110, "w"), ("length", "LENGTH", 60, "e"), ("dps", "DPS", 70, "e"),
+            ("total", "TOTAL", 70, "e"), ("hits", "HITS", 50, "e"), ("max", "BIGGEST", 70, "e"),
+            ("target", "MAIN TARGET", 150, "w")), 10)
+        self.fight_tree.bind("<<TreeviewSelect>>", lambda e: self._show_fight())
+        return page
+
+    def _tree(self, parent, columns, height):
+        frame = tk.Frame(parent, bg=T.CARD)
+        frame.pack(fill="both", expand=True, pady=(6, 0))
+        tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=height,
+                            selectmode="browse")
+        for key, title, width, anchor in columns:
+            tree.heading(key, text=title, anchor=anchor)
+            tree.column(key, width=width, anchor=anchor, stretch=key in ("target", "enemy"))
+        bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        return tree
+
+    def fight_ended(self, name, fight):
+        """A DPS meter finished a fight: into the history."""
+        self.dps_history.add(name, fight)
+
+    def _refresh_dps(self):
+        s = self.char_settings(self.current)
+        key = (self.current, self.dps_history.version, tuple(sorted(s["dps_best"].items())), s["dps_mode"], s["dps_demon"])
+        if key == self.dps_shown:
+            return
+        self.dps_shown = key
+        s = self.char_settings(self.current)
+        self.best_tree.delete(*self.best_tree.get_children())
+        for enemy, best in sorted(s["dps_best"].items(), key=lambda kv: -kv[1]):
+            self.best_tree.insert("", "end", values=(enemy, short(best)))
+        self.fight_tree.delete(*self.fight_tree.get_children())
+        mode, included = s["dps_mode"], s["dps_demon"] == "included"
+        for i, f in enumerate(self.dps_history.fights(self.current)):
+            secs = int(f.get("elapsed", f["seconds"]) if mode == "wow" else f["seconds"])
+            when = time.strftime("%d.%m. %H:%M", time.localtime(f["when"]))
+            self.fight_tree.insert("", "end", iid=str(i), values=(
+                when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, mode, included)),
+                short(f["total"] if included else f.get("you", f["total"])), f["hits"],
+                f"{short(f['max'])}", f["target"]))
+        self._show_fight()
+
+    def _show_fight(self):
+        sel = self.fight_tree.selection()
+        fights = self.dps_history.fights(self.current)
+        if not sel or int(sel[0]) >= len(fights):
+            self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts "
+                                           "and targets.")
+            return
+        f = fights[int(sel[0])]
+        total = f["total"] or 1
+        parts = "  ·  ".join(f"{p} {short(v)} ({v / total * 100:.0f}%)"
+                             for p, v in sorted(f["parts"].items(), key=lambda kv: -kv[1]))
+        targets = ", ".join(f"{t} {short(v)}" for t, v in f["targets"].items())
+        self.fight_info.configure(text=f"{parts}\nBiggest hit {short(f['max'])} ({f['max_part']})  ·  "
+                                       f"Targets: {targets}")
+
+    def _clear_fights(self):
+        if self.current and messagebox.askyesno(APP_NAME, f"Forget every fight of {self.current}?",
+                                                parent=self.root):
+            self.dps_history.clear(self.current)
+            self._refresh_dps()
+
+    def _forget_bests(self):
+        if self.current and messagebox.askyesno(APP_NAME, f"Forget {self.current}'s best DPS per enemy?",
+                                                parent=self.root):
+            self.char_settings(self.current)["dps_best"].clear()
+            self.save_settings()
+            self._refresh_dps()
 
     def _build_overlays_page(self, parent):
         page, content = T.scrolled(parent)           # taller than the window: it scrolls
@@ -744,31 +899,9 @@ class App:
         sides = [tk.Frame(cols, bg=T.BG), tk.Frame(cols, bg=T.BG)]
         sides[0].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         sides[1].grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        self.ov_vars = {}
         labels = {v: k for k, v in OFF_MODES.items()}
         for i, (title, text, options) in enumerate(self.OVERLAY_CARDS):
-            body = self._section(sides[i % 2], title, text)
-            for row, (key, kind, label) in enumerate(options, start=2):
-                if kind == "check":
-                    var = tk.BooleanVar()
-                    ttk.Checkbutton(body, text=label, style="Card.TCheckbutton", variable=var,
-                                    command=lambda k=key: self._save_overlay(k)).grid(
-                        row=row, column=0, columnspan=2, sticky="w", pady=2)
-                elif kind == "mode":
-                    var = tk.StringVar()
-                    T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
-                    box = ttk.Combobox(body, textvariable=var, values=list(OFF_MODES.values()),
-                                       state="readonly", width=17)
-                    box.grid(row=row, column=1, sticky="e", pady=2)
-                    box.bind("<<ComboboxSelected>>", lambda e, k=key: self._save_overlay(k))
-                else:
-                    var = tk.StringVar()
-                    T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
-                    e = self._entry(body, var, 6, row, 1)
-                    e.bind("<FocusOut>", lambda _, k=key: self._save_overlay(k))
-                    e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
-                self.ov_vars[key] = (kind, var)
-            body.columnconfigure(0, weight=1)
+            self._option_card(sides[i % 2], title, text, options)
         self._mode_keys = labels
         body = self._section(sides[1], "Buffs that are off", None)
         T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed, so you notice it is "
@@ -793,7 +926,12 @@ class App:
 
     def _load_overlay_form(self, s):
         for key, (kind, var) in self.ov_vars.items():
-            var.set(OFF_MODES[s[key]] if kind == "mode" else s[key] if kind == "check" else str(s[key]))
+            if kind == "mode":
+                var.set(OFF_MODES[s[key]])
+            elif kind == "choice":
+                var.set(CHOICES[key][s[key]])
+            else:
+                var.set(s[key] if kind == "check" else str(s[key]))
         client = self._client_of(self.current)
         self.v_unlocked.set(bool(client and client.buffs and client.buffs.unlocked))
 
@@ -806,6 +944,8 @@ class App:
             s[key] = bool(var.get())
         elif kind == "mode":
             s[key] = self._mode_keys.get(var.get(), "all")
+        elif kind == "choice":
+            s[key] = next((k for k, v in CHOICES[key].items() if v == var.get()), s[key])
         else:
             s[key] = number(var.get(), s[key], units=False)
             var.set(str(s[key]))
@@ -1230,7 +1370,13 @@ class UpdateDialog:
 
 
 def main():
-    instance = single_instance(r"Local\IMAGINE-Overlay")   # held until this process ends
+    move_old_data()                      # settings from when the app was called IMAGINE Overlay
+    # Its own taskbar button and icon, also when started from source (pythonw)
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LacrimaGames.CLEARBOverlay")
+    except Exception:
+        pass
+    instance = single_instance(r"Local\CLEAR-B-Overlay")   # held until this process ends
     if instance is None:                 # already running: show that copy instead of a second one
         show_running_copy()
         return 0
@@ -1238,7 +1384,7 @@ def main():
         App().run()
     except Exception as e:
         log.exception("crashed")
-        _fatal(f"IMAGINE Overlay stopped:\n\n{type(e).__name__}: {e}\n\nSee {LOG_PATH}")
+        _fatal(f"{APP_NAME} stopped:\n\n{type(e).__name__}: {e}\n\nSee {LOG_PATH}")
     return 0
 
 

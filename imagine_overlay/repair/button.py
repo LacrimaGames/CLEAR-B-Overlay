@@ -51,7 +51,7 @@ class RepairButton:
         self.visible = False
 
         self.top = tk.Toplevel(app.root)
-        self.top.title("IMAGINE Overlay: Repair All")
+        self.top.title("CLEAR-B Overlay: Repair All")
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.top.configure(bg=STATUS_BG)

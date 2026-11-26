@@ -80,7 +80,7 @@ class BuffOverlay:
         self.click_through = None   # the list window's mouse style, as last set
 
         self.top = tk.Toplevel(app.root)
-        self.top.title("IMAGINE Overlay: buffs")
+        self.top.title("CLEAR-B Overlay: buffs")
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.top.attributes("-alpha", ALPHA)
@@ -95,7 +95,7 @@ class BuffOverlay:
 
         # The gear is a small window of its own on top of the list's header.
         self.gear = tk.Toplevel(app.root)
-        self.gear.title("IMAGINE Overlay: buff settings")
+        self.gear.title("CLEAR-B Overlay: buff settings")
         self.gear.overrideredirect(True)
         self.gear.attributes("-topmost", True)
         self.gear_canvas = tk.Canvas(self.gear, bd=0, highlightthickness=0, bg=COLORS["bg"],
@@ -537,7 +537,7 @@ class QuickPanel:
     def __init__(self, overlay, kind, gear):
         self.overlay, self.app, self.kind, self.gear = overlay, overlay.app, kind, gear
         self.top = tk.Toplevel(self.app.root, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
-        self.top.title("IMAGINE Overlay: quick settings")
+        self.top.title("CLEAR-B Overlay: quick settings")
         self.top.withdraw()          # shown by the first place_by(), already in position
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
@@ -634,8 +634,10 @@ class QuickPanel:
         for i, f in enumerate(meter.history):
             line = tk.Frame(self.body, bg=T.CARD)
             line.pack(fill="x", pady=1)
-            secs = int(f.duration())
-            T.label(line, f"{short(f.dps())} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  {f.top_target()}",
+            mode, included = meter.how()
+            secs = int(f.duration(mode=mode))
+            T.label(line, f"{short(f.dps(mode=mode, include_demon=included))} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  "
+                          f"{f.top_target()}",
                     fg=T.TEXT if f is frame.viewing else T.MUTED, font=T.FONT_SMALL).pack(side="left")
             ttk.Button(line, text="Show", style="Small.TButton",
                        command=lambda fight=f: setattr(frame, "viewing", fight)).pack(side="right")

@@ -3,6 +3,31 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 0.17.0
+
+- The app is now called CLEAR-B Overlay, with its own logo as the icon of the program, the
+  window, the taskbar and the tray (assets/; tools/make_icon.py makes the icon from the logo).
+  Settings, durations and the DPS history move from %LOCALAPPDATA%\IMAGINE Overlay to
+  %LOCALAPPDATA%\CLEAR-B Overlay on the first start.
+
+## 0.16.0
+
+- How DPS is counted can be switched: WoW (the default, like Details!' effective time: the whole
+  fight from the first damage to the last) or ACT (the fight clock stops after a few seconds
+  without damage).
+- Your demon's damage can be kept separate (your DPS is yours alone; the demon has its own line
+  with its own DPS, and its own green line in the graph) or included in yours (a green part of
+  the bar, one line in the graph). A line in the graph only shows when it isn't 0.
+- The fight history and best DPS follow both choices. The DPS meter tab scrolls when it doesn't
+  fit.
+
+## 0.15.0
+
+- The DPS meter has its own tab (Buffs, Overlays, DPS meter, Repair) with its settings, the best
+  DPS per enemy (Forget clears it), and a fight history: every finished fight of the character,
+  kept across restarts (dps_history.json, up to 200 per character), with when, length, DPS,
+  total, hits, biggest hit and main target; pick one for its parts and targets. Clear empties it.
+
 ## 0.14.0
 
 - DPS meter (off until switched on, in the Overlays tab or its gear): your own damage and your

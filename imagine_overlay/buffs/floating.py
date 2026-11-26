@@ -54,7 +54,7 @@ def watched_states(effects, left, watch):
 
 
 class Floating:
-    title = "IMAGINE Overlay"
+    title = "CLEAR-B Overlay"
     position_key = ""          # the settings key of [dx, dy]
     anchor = (0.5, 0.5)        # (x, y) of the game window, and of this window, as fractions
     default = (0, 0)

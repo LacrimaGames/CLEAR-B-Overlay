@@ -28,7 +28,7 @@ def on_bar(row, settings):
 
 
 class RotationBar(Floating):
-    title = "IMAGINE Overlay: rotation bar"
+    title = "CLEAR-B Overlay: rotation bar"
     position_key = "bar_position"
     anchor = (0.5, 1.0)        # bottom centre
     default = (0, -260)

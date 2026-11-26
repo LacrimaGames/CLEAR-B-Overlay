@@ -1,4 +1,4 @@
-"""Create a shortcut that starts IMAGINE Overlay from source, without a console window.
+"""Create a shortcut that starts CLEAR-B Overlay from source, without a console window.
 (The built .exe doesn't need one.)
 
     py -3.14 tools/make_shortcut.py             (shortcut in the project folder)
@@ -21,8 +21,8 @@ $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK_PATH)
 $s.TargetPath = $env:LNK_TARGET
 $s.Arguments = '"' + $env:LNK_SCRIPT + '"'
 $s.WorkingDirectory = $env:LNK_DIR
-$s.IconLocation = "$env:SystemRoot\System32\imageres.dll,109"
-$s.Description = 'IMAGINE Overlay'
+$s.IconLocation = $env:LNK_ICON
+$s.Description = 'CLEAR-B Overlay'
 $s.Save()
 """
 
@@ -38,9 +38,10 @@ def main():
     if not os.path.isfile(pythonw):
         raise SystemExit(f"no pythonw.exe next to {sys.executable}")
     folder = os.path.join(os.environ["USERPROFILE"], "Desktop") if args.desktop else ROOT
-    link = os.path.join(folder, "IMAGINE Overlay.lnk")
+    link = os.path.join(folder, "CLEAR-B Overlay.lnk")
     env = dict(os.environ, LNK_PATH=link, LNK_TARGET=pythonw,
-               LNK_SCRIPT=os.path.join(ROOT, "run.pyw"), LNK_DIR=ROOT)
+               LNK_SCRIPT=os.path.join(ROOT, "run.pyw"), LNK_DIR=ROOT,
+               LNK_ICON=os.path.join(ROOT, "assets", "clear-b.ico"))
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SCRIPT], env=env, check=True)
     print(f"Created {link}")
 

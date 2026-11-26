@@ -1,4 +1,4 @@
-# IMAGINE Overlay
+# CLEAR-B Overlay
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
 
@@ -31,9 +31,9 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
 
 ## Install
 
-**The program**: download `IMAGINE-Overlay-<version>-windows.zip` from
-[Releases](https://github.com/LacrimaGames/IMAGINE-Overlay/releases), unzip it anywhere, and
-start `IMAGINE Overlay.exe`. It checks for new releases at start and asks before updating.
+**The program**: download `CLEAR-B-Overlay-<version>-windows.zip` from
+[Releases](https://github.com/LacrimaGames/CLEAR-B-Overlay/releases), unzip it anywhere, and
+start `CLEAR-B Overlay.exe`. It checks for new releases at start and asks before updating.
 
 **From source**:
 
@@ -42,7 +42,8 @@ py -3.14 run.pyw
 py -3.14 tools/make_shortcut.py --desktop     (a desktop shortcut without a console window)
 ```
 
-Settings, learned buff durations and the log are kept in `%LOCALAPPDATA%\IMAGINE Overlay`.
+Settings, learned buff durations, the DPS history and the log are kept in
+`%LOCALAPPDATA%\CLEAR-B Overlay` (moved there from `IMAGINE Overlay` by the first start after the rename).
 
 ## How it works, and what it does to your game
 
@@ -59,7 +60,7 @@ Using automation may be against your server's rules. Check them before using Rep
 
 ```
 py -3.14 -m unittest discover -s tests -v      run the tests
-py -3.14 tools/build_exe.py                    build dist/IMAGINE Overlay/ and the release zip
+py -3.14 tools/build_exe.py                    build dist/CLEAR-B Overlay/ and the release zip
 ```
 
 Code layout:
@@ -80,5 +81,5 @@ Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CH
 
 ## License
 
-[MIT](LICENSE). IMAGINE Overlay uses IMAGINATION's bot bundle at run time from IMAGINATION's own
+[MIT](LICENSE). CLEAR-B Overlay uses IMAGINATION's bot bundle at run time from IMAGINATION's own
 install (IMAGINATION is also MIT-licensed); it doesn't include or redistribute it.

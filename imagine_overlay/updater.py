@@ -1,7 +1,7 @@
 r"""Update check: is there a newer release on GitHub, and if the user agrees, install it.
 
 Releases are published at https://github.com/<REPO>/releases with a tag like v1.2.3 and a zip
-of the built program named "IMAGINE-Overlay-<version>-windows.zip". The check reads GitHub's
+of the built program named "CLEAR-B-Overlay-<version>-windows.zip". The check reads GitHub's
 public API (no account or key needed), and nothing is downloaded unless the user says so.
 
 Safety:
