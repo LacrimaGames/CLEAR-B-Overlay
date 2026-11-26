@@ -330,6 +330,12 @@ class App:
         self.root.geometry("920x700")
         self.root.minsize(860, 640)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        try:        # the logo on the window, its taskbar button and every other window
+            self.root.iconbitmap(default=ICON)
+            self._logo = tk.PhotoImage(file=asset("clear-b.png"))
+            self.root.iconphoto(True, self._logo)       # the big one, for the taskbar
+        except tk.TclError as e:
+            log.warning("no window icon: %s", e)
         T.setup(self.root)
         self.icons = Icons(self.root)   # loaded from the game folder once a client is found
         self._build()
@@ -337,7 +343,6 @@ class App:
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
-            self.root.iconbitmap(default=ICON)
             # Minimizing sends the window to the tray (the icon there brings it back).
             self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
                            and self.root.after(0, self.root.withdraw))

@@ -24,9 +24,11 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
 ## Requirements
 
 - Windows 10 or 11.
-- [IMAGINATION](https://github.com/tcadamson/IMAGINATION), installed and started once: IMAGINE
+- [IMAGINATION](https://github.com/tcadamson/IMAGINATION), installed and started once: CLEAR-B
   Overlay reads the game through IMAGINATION's bot bundle, and only loads the exact bundle
-  IMAGINATION itself installed (checked by its SHA-256).
+  IMAGINATION itself installed (checked by its SHA-256). It works with the game client version
+  that IMAGINATION supports.
+- For the DPS meter: the chat option *Show Damage Log* turned on in the game.
 - To run from source: Python 3.14 (the version IMAGINATION's bundle is built for).
 
 ## Install
@@ -47,14 +49,19 @@ Settings, learned buff durations, the DPS history and the log are kept in
 
 ## How it works, and what it does to your game
 
-The overlays are separate always-on-top windows, placed over the game by reading the game's
-memory (read only). Nothing in the game is changed. The buff overlays only read. The mouse goes
-through the overlays to the game; their gears and quick settings take the game's focus while
-the cursor is on them, so the game doesn't see those clicks. Repair All
-clicks the game's own buttons with the real mouse, exactly like you would, and stops if
-anything doesn't react as expected.
-
-Using automation may be against your server's rules. Check them before using Repair All.
+- **It only reads the game.** The overlays are separate always-on-top windows. Everything they
+  show (buffs, target, party, the damage log) is read from the game's memory with read-only
+  access. Nothing is written to the game, injected into it, or sent to its server.
+- **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
+  the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
+  give it back when the cursor leaves.
+- **Repair All** is the one thing that acts in the game: it clicks the game's own buttons with
+  the real mouse, like you would, and stops if anything doesn't react as expected. Using
+  automation may be against your server's rules; check them before using it.
+- **Nothing about you leaves your PC.** The only network access is the update check, which asks
+  GitHub for this repository's latest release (and, if you agree, downloads it, checking its
+  SHA-256). Settings, learned durations, the DPS history and the log stay in
+  `%LOCALAPPDATA%\CLEAR-B Overlay`.
 
 ## Development
 
@@ -68,14 +75,18 @@ Code layout:
 | Path | What |
 |---|---|
 | `run.pyw` | starts the app |
-| `imagine_overlay/app.py` | the window, the clients, settings |
+| `imagine_overlay/app.py` | the window and its tabs, the clients, settings |
 | `imagine_overlay/bundle.py` | loads and checks IMAGINATION's bundle |
-| `imagine_overlay/buffs/` | status table, buff overlay, picker, icons, sounds |
+| `imagine_overlay/world.py` | reads the target and the party from the game |
+| `imagine_overlay/buffs/` | status table, buff list and rotation bar, presets and classes, picker, icons, sounds |
+| `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames |
+| `imagine_overlay/dps/` | DPS meter: damage log reader, fights, overlay, history |
 | `imagine_overlay/repair/` | Repair All: the bot and its button |
 | `imagine_overlay/updater.py` | update check and install from GitHub releases |
 | `imagine_overlay/tray.py`, `theme.py`, `winutil.py`, `storage.py` | shared pieces |
+| `assets/` | the logo and the icon made from it |
 | `tests/` | unit tests |
-| `tools/` | shortcut and build scripts |
+| `tools/` | build, icon and shortcut scripts |
 
 Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CHANGELOG.md).
 

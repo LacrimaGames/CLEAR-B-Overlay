@@ -58,6 +58,21 @@ CLASS_NAME = "CLEARBOverlayTray"
 ICON_PATH = asset("clear-b.ico")
 
 
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [("style", W.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                ("cbWndExtra", ctypes.c_int), ("hInstance", W.HINSTANCE), ("hIcon", W.HICON),
+                ("hCursor", W.HANDLE), ("hbrBackground", W.HBRUSH), ("lpszMenuName", W.LPCWSTR),
+                ("lpszClassName", W.LPCWSTR)]
+
+
+class NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [("cbSize", W.DWORD), ("hWnd", W.HWND), ("uID", W.UINT), ("uFlags", W.UINT),
+                ("uCallbackMessage", W.UINT), ("hIcon", W.HICON), ("szTip", W.WCHAR * 128),
+                ("dwState", W.DWORD), ("dwStateMask", W.DWORD), ("szInfo", W.WCHAR * 256),
+                ("uVersion", W.UINT), ("szInfoTitle", W.WCHAR * 64), ("dwInfoFlags", W.DWORD),
+                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", W.HICON)]
+
+
 def show_running_copy():
     """Ask the copy of the app that is already running to show its window; True if one was found."""
     hwnd = user32.FindWindowW(CLASS_NAME, None)

@@ -8,8 +8,8 @@ until the next fight starts.
 import logging
 import time
 
-from ..buffs import world
-from ..buffs.floating import COLORS, Floating
+from .. import world
+from ..overlays.floating import COLORS, Floating
 from .log import DamageLog
 from .meter import DEMON, HITS, Meter, Parser, short
 

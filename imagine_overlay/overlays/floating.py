@@ -15,7 +15,7 @@ from tkinter import font as tkfont
 
 from .. import theme as T
 from ..winutil import client_origin_and_size, overlay_style
-from .presets import BUNDLES, pick
+from ..buffs.presets import BUNDLES, pick
 
 KEY = "#010203"           # the colour Windows makes see-through
 GEAR = 18

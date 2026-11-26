@@ -23,8 +23,8 @@ from tkinter import font as tkfont, ttk
 from . import status as B
 from . import sounds
 from .bar import RotationBar, on_bar
-from .floating import shows_off
-from .frames import PartyFrames, TargetFrame
+from ..overlays.floating import shows_off
+from ..overlays.frames import PartyFrames, TargetFrame
 from ..dps.frame import DpsFrame
 from ..dps.meter import short
 from .. import theme as T

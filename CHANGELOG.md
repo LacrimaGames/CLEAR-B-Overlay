@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.0.0
+
+The first public release.
+
+- The taskbar shows the CLEAR-B logo (the window icon no longer depended on the tray icon), and
+  the tray icon works again (0.17.0 lost part of its setup).
+- The update check also checks every redirect of a download against GitHub's own hosts, refuses
+  a download that would unpack to more than 1 GB, and copies the update correctly into folders
+  whose names have letters beyond English.
+- The DPS meter's session total no longer keeps every fight in memory.
+- Code: the shared overlay base and the target and party frames moved to overlays/, reading the
+  target and party to world.py. README: what the app does and doesn't do to the game and with
+  your data.
+
 ## 0.17.0
 
 - The app is now called CLEAR-B Overlay, with its own logo as the icon of the program, the

@@ -145,7 +145,7 @@ class Meter:
         self.settings = settings     # a callable giving the character's settings
         self.current = None
         self.history = []            # ended fights, newest first (for the overlay)
-        self.session = []            # every fight ended since the app started
+        self.session = _totals()     # the fights ended since the app started, added up
 
     def _limits(self):
         s = self.settings()
@@ -182,7 +182,8 @@ class Meter:
         _, _, keep = self._limits()
         self.history.insert(0, fight)
         del self.history[keep:]
-        self.session.append(fight)
+        for key, value in _totals(fight).items():
+            self.session[key] += value
         mode, demon = self.how()
         best = self.settings()["dps_best"]
         target = fight.top_target()
@@ -194,10 +195,22 @@ class Meter:
     def reset(self):
         self.current = None
         self.history = []
-        self.session = []
+        self.session = _totals()
 
     def session_dps(self, now):
         mode, demon = self.how()
-        fights = self.session + ([self.current] if self.current else [])
-        time_ = sum(f.duration(now, mode) for f in fights)
-        return sum(f.damage(demon) for f in fights) / time_ if time_ else 0.0
+        t = dict(self.session)
+        if self.current:
+            for key, value in _totals(self.current, now).items():
+                t[key] += value
+        time_ = t[mode]
+        return t["all" if demon else "you"] / time_ if time_ else 0.0
+
+
+def _totals(fight=None, now=None):
+    """What the session's DPS needs of a fight (or zeros): its damage, with and without the
+    demon, and its time both ways."""
+    if fight is None:
+        return {"all": 0, "you": 0, ACT: 0.0, WOW: 0.0}
+    return {"all": fight.damage(True), "you": fight.damage(False),
+            ACT: fight.duration(now, ACT), WOW: fight.duration(now, WOW)}

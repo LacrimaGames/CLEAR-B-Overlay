@@ -10,9 +10,9 @@ Party frames: each other party member with an HP and MP bar and the buffs this c
 watches on the party, each lit with its seconds left, or greyed while missing; their demons
 too, if wanted. A member too far away for the client to see shows only its HP and MP.
 """
-from . import world
+from .. import world
 from .floating import COLORS, Floating, shows_off, watched_states
-from .presets import BUNDLES
+from ..buffs.presets import BUNDLES
 
 PAD = 6
 

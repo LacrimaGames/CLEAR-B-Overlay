@@ -7,7 +7,7 @@ while its buff is off. A buff goes here on its own once its full duration is kno
 the buff picker can send any buff here, or keep it in the list. Its gear sets the icon and text
 sizes.
 """
-from .floating import COLORS, Floating, seconds_text  # noqa: F401  (seconds_text: used by tests)
+from ..overlays.floating import COLORS, Floating, seconds_text  # noqa: F401  (seconds_text: used by tests)
 from .presets import ROTATION
 
 GLOW_BELOW = 3.0          # seconds: the icon's frame turns red and blinks

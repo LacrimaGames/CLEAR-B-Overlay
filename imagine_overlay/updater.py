@@ -5,11 +5,11 @@ of the built program named "CLEAR-B-Overlay-<version>-windows.zip". The check re
 public API (no account or key needed), and nothing is downloaded unless the user says so.
 
 Safety:
-  - only HTTPS, and only to GitHub's own hosts;
+  - only HTTPS, and only to GitHub's own hosts (redirects too);
   - the zip is installed only if its SHA-256 matches the checksum GitHub publishes for it
     (the asset's "digest"), or a "<zip name>.sha256" file in the same release; a release
     without a checksum is never installed;
-  - nothing in the zip may unpack outside the update folder;
+  - nothing in the zip may unpack outside the update folder, or unpack to more than 1 GB;
   - the old program is replaced only after it has closed, by a small script that then starts
     the new one.
 
@@ -39,7 +39,8 @@ ASSET_SUFFIX = "-windows.zip"
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com",
                  "release-assets.githubusercontent.com")
 TIMEOUT = 15
-MOST_BYTES = 300_000_000
+MOST_BYTES = 300_000_000           # the download
+MOST_UNPACKED = 1_000_000_000      # what it unpacks to
 
 
 class UpdateError(Exception):
@@ -74,14 +75,29 @@ def frozen():
     return bool(getattr(sys, "frozen", False))
 
 
-def _open(url):
+def _check_url(url):
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
         raise UpdateError(f"refusing to download from {parts.scheme}://{parts.hostname}")
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """A download link redirects to GitHub's file servers: every step must pass the check too."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_CheckedRedirects)
+
+
+def _open(url):
+    _check_url(url)
     request = urllib.request.Request(url, headers={
         "User-Agent": f"{APP_NAME.replace(' ', '-')}/{__version__}",
         "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(request, timeout=TIMEOUT)
+    return _opener.open(request, timeout=TIMEOUT)
 
 
 def latest():
@@ -132,7 +148,7 @@ def download(release, progress=None):
         expected = m.group(1).lower() if m else None
     if not expected:
         raise UpdateError("this release publishes no checksum, so it can't be verified")
-    folder = tempfile.mkdtemp(prefix="imagine-overlay-update-")
+    folder = tempfile.mkdtemp(prefix="clear-b-overlay-update-")
     path = os.path.join(folder, "update.zip")
     sha, done = hashlib.sha256(), 0
     with _open(release.asset_url) as response, open(path, "wb") as f:
@@ -153,6 +169,8 @@ def _extract(zip_path, into):
     """Unpack `zip_path` into `into`, refusing any entry that would land outside it."""
     root = os.path.realpath(into)
     with zipfile.ZipFile(zip_path) as z:
+        if sum(i.file_size for i in z.infolist()) > MOST_UNPACKED:
+            raise UpdateError("the download would unpack to far more than expected")
         for name in z.namelist():
             target = os.path.realpath(os.path.join(root, name))
             if os.path.commonpath([root, target]) != root:
@@ -177,7 +195,7 @@ def install(zip_path):
     q = lambda p: '"' + p.replace("%", "%%") + '"'
     script = os.path.join(os.path.dirname(zip_path), "update.cmd")
     with open(script, "w", encoding="utf-8") as f:
-        f.write("@echo off\r\n"
+        f.write("@echo off\r\nchcp 65001 >nul\r\n"      # the paths are UTF-8, like this file
                 f":wait\r\ntasklist /FI \"PID eq {os.getpid()}\" | find \"{os.getpid()}\" >nul && "
                 "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
                 f"robocopy {q(staged)} {q(app_dir)} /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n"

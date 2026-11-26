@@ -15,7 +15,7 @@ import logging
 import struct
 from dataclasses import dataclass, field
 
-log = logging.getLogger("buffs.world")
+log = logging.getLogger("world")
 
 NAME_AT, MAX_HP_AT, HP_AT = 0x08, 0x88, 0x8C
 PARTY_SUBSYSTEM, PARTY_LIST_AT, MEMBER_SIZE, MOST_MEMBERS = 102, 0x9C, 0x50, 8

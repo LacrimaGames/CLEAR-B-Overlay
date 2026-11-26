@@ -301,7 +301,7 @@ class RotationBar(unittest.TestCase):
         self.assertFalse(BAR.on_bar(row(8, 30.0), s))
 
     def test_inactive_modes(self):
-        from imagine_overlay.buffs.floating import shows_off
+        from imagine_overlay.overlays.floating import shows_off
         s = {"off_you": "all", "off_bar": "none", "off_party": "chosen", "buff_show_off": [7]}
         self.assertEqual([shows_off(s, k, 7) for k in ("you", "bar", "party")], [True, False, True])
         self.assertFalse(shows_off(s, "party", 8))
@@ -312,17 +312,17 @@ class RotationBar(unittest.TestCase):
 
 class Others(unittest.TestCase):
     def test_watched_states(self):
-        from imagine_overlay.buffs.floating import watched_states
+        from imagine_overlay.overlays.floating import watched_states
         states = watched_states({7013: 1, 7113: 1}, {7013: 12.0}, [P.MOMENTUM, 7113, 7024])
         self.assertEqual(states, [(P.MOMENTUM, 12.0, True), (7113, None, True), (7024, None, False)])
 
     def test_party_entry(self):
-        from imagine_overlay.buffs import world
+        from imagine_overlay import world
 
         class Mem:          # one party entry at 0x1000, its list at the party subsystem + 0x9C
             def __init__(self):
                 rec = bytearray(world.MEMBER_SIZE)
-                struct.pack_into("<I", rec, 0, 957221)
+                struct.pack_into("<I", rec, 0, 1001)
                 rec[8:12] = b"Ally"
                 struct.pack_into("<II", rec, 0x18, 4, 15)
                 struct.pack_into("<4H", rec, 0x22, 300, 565, 100, 224)
@@ -421,6 +421,7 @@ class DpsModes(unittest.TestCase):
         entry = summary(m.history[0])
         self.assertEqual(fight_dps(entry, "act", True), 15000 / 7)
         self.assertEqual(fight_dps(entry, "wow", False), 600)
+        self.assertEqual(m.session_dps(500.0), 600)            # the session: that one fight
 
 
 class DpsHistory(unittest.TestCase):
@@ -464,6 +465,17 @@ class Rename(unittest.TestCase):
             storage.OLD_DATA_DIR, storage.DATA_DIR = old_dirs
 
 
+class TrayIcon(unittest.TestCase):
+    def test_tray_icon_appears_and_goes(self):
+        from imagine_overlay.tray import Tray
+        tray = Tray("CLEAR-B Overlay test")
+        try:
+            self.assertTrue(tray.hwnd)
+            self.assertTrue(tray.shown)          # Windows took the icon (the logo's .ico)
+        finally:
+            tray.remove()
+
+
 class Updater(unittest.TestCase):
     def test_versions(self):
         k = updater.version_key
@@ -491,6 +503,28 @@ class Updater(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(d, "outside.txt")))
         finally:
             shutil.rmtree(d)
+
+    def test_redirects_are_checked(self):
+        h = updater._CheckedRedirects()
+        req = updater.urllib.request.Request("https://github.com/x")
+        with self.assertRaises(updater.UpdateError):
+            h.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/update.zip")
+        with self.assertRaises(updater.UpdateError):
+            h.redirect_request(req, None, 302, "Found", {}, "http://objects.githubusercontent.com/x")
+        self.assertIsNotNone(h.redirect_request(req, None, 302, "Found", {},
+                                                "https://objects.githubusercontent.com/x"))
+
+    def test_unpack_size_limit(self):
+        folder = tempfile.mkdtemp()
+        path = os.path.join(folder, "big.zip")
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a.bin", b"\0" * 2_000_000)
+        old, updater.MOST_UNPACKED = updater.MOST_UNPACKED, 1_000_000
+        try:
+            with self.assertRaises(updater.UpdateError):
+                updater._extract(path, os.path.join(folder, "out"))
+        finally:
+            updater.MOST_UNPACKED = old
 
     def test_no_checksum_no_download(self):
         release = updater.Release("9.9.9", "", "", asset_url="https://github.com/x.zip")
