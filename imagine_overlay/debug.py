@@ -101,6 +101,20 @@ def _effect_lines(app, effects, left, watch, show_off=None):
     return out or ["    (no effects)"]
 
 
+def _program(pid):
+    """The client's program: size, date and SHA-256 (to tell game builds apart)."""
+    import hashlib
+    from .winutil import process_path
+    path = process_path(pid)
+    if not path:
+        return "unknown"
+    with open(path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()[:16]
+    st = os.stat(path)
+    when = datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes")
+    return f"{os.path.basename(path)}, {st.st_size:,} bytes, {when}, sha256 {digest}..."
+
+
 def _client(app, client):
     from .buffs.bar import on_bar
     from .overlays.floating import shows_off
@@ -109,6 +123,9 @@ def _client(app, client):
     s = app.char_settings(client.name) if client.name else {}
     o = client.buffs
     out = [f"  pid {client.pid}, character {client.name!r}, game window {bool(client.hwnd)}"]
+    out.append(f"  game program: {_program(client.pid)}")
+    out.append("  status table: " + (f"NOT readable ({client.table_error}); using the saved copy"
+                                     if getattr(client, "table_error", None) else "read from this client"))
     if o is not None:
         try:
             front = in_front(client.hwnd)

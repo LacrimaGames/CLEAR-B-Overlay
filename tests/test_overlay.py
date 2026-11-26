@@ -758,5 +758,33 @@ class DebugReport(unittest.TestCase):
             shutil.rmtree(folder)
 
 
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class UnreadableStatusTable(unittest.TestCase):
+    def test_saved_copy_stands_in(self):
+        from imagine_overlay import app as A
+        saved = {7006: B.Status(7006, "Accursed Ranger", "", 0, 0)}
+
+        class App:
+            table = saved
+
+            def remember_table(self, t):
+                raise AssertionError("nothing read, nothing to remember")
+
+        c = A.Client.__new__(A.Client)
+        c.app, c.mem, c.name, c.pid = App(), None, "Someone", 1
+        c._table, c._table_retry, c.table_error = None, 0.0, None
+        reads = []
+        real, B.read_status_table = B.read_status_table, lambda m: reads.append(1) or (_ for _ in ()).throw(
+            RuntimeError("the client's status table is not where expected"))
+        try:
+            self.assertIs(c.status_table(), saved)
+            self.assertIs(c.status_table(), saved)          # not tried again right away
+            self.assertEqual(len(reads), 1)
+            self.assertIn("not where expected", c.table_error)
+        finally:
+            B.read_status_table = real
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.3.1
+
+- Fixed: on some game clients the status table (the buffs' names) can't be read, and the buff
+  list and rotation bar then showed nothing at all for that character. The copy saved from
+  another client or an earlier run now stands in, and the client's own is tried again every
+  30 seconds instead of many times a second (which also filled the log).
+- The debug report says which game build each client runs and whether its status table could
+  be read.
+
 ## 1.3.0
 
 - Save debug report (in the sidebar): a zip on your Desktop with the logs, your settings, and

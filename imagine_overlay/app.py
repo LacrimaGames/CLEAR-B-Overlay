@@ -116,6 +116,7 @@ CHOICES = {
 OFF_MODES = {"all": "Show greyed out", "none": "Hide", "chosen": "Only reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 POLL_MS = 100            # how often the overlays follow the game
+TABLE_RETRY = 30         # seconds between tries to read a client's status table that failed
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
@@ -243,6 +244,8 @@ class Client:
             self.hwnd = game_window(pid)
             self.name = None
             self._table = None
+            self._table_retry = 0.0       # when to try reading this client's status table again
+            self.table_error = None       # why it couldn't be read (for the debug report)
             self._demons = None
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
@@ -281,10 +284,29 @@ class Client:
         return self._demons.get(str(demon_type), {}).get("name", f"Demon {demon_type}")
 
     def status_table(self):
-        if self._table is None:
-            self._table = B.read_status_table(self.mem)
-            self.app.remember_table(self._table)
-        return self._table
+        """The game's status names and descriptions. When this client's own table can't be read,
+        the copy saved from another client (or an earlier run) stands in, and this client's is
+        tried again every TABLE_RETRY seconds."""
+        if self._table is not None:
+            return self._table
+        now = time.monotonic()
+        if now >= self._table_retry:
+            try:
+                self._table = B.read_status_table(self.mem)
+                self.app.remember_table(self._table)
+                if self.table_error:
+                    log.info("%s: status table read now", self.label())
+                self.table_error = None
+                return self._table
+            except Exception as e:
+                self._table_retry = now + TABLE_RETRY
+                if self.table_error is None:
+                    log.warning("%s: can't read the status table (%s); using the saved copy (%s statuses)",
+                                self.label(), e, len(self.app.table))
+                self.table_error = str(e)
+        if self.app.table:
+            return self.app.table
+        raise RuntimeError(f"no status table: {self.table_error}")
 
     def alive(self):
         try:
