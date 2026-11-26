@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.4.0
+
+- DPS tab: click a fight in the history for its graph: the DPS over the fight (your demon's
+  as its own green line when separate), the fight's average as a dashed line, and the DPS at
+  any moment on hover. Fights now keep their damage per second for this; fights from before
+  1.4 have no graph.
+- The DPS meter shows how it counts (WoW or ACT) next to the fight time.
+
 ## 1.3.2
 
 - DPS meter: a fight now ends once no enemy you hit in it is left alive nearby (checked every

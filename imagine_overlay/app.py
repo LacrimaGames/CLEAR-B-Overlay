@@ -35,6 +35,7 @@ from .buffs.classes import ClassPicker
 from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
+from .dps.graph import FightGraph
 from .dps.history import History, fight_dps
 from .dps.meter import short
 from .repair import bot as RB, kits as KITS
@@ -883,8 +884,10 @@ class App:
         top.pack(fill="x")
         T.label(top, "Fight history", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Clear", style="Small.TButton", command=self._clear_fights).pack(side="right")
-        self.fight_info = T.paragraph(body, "Every finished fight of this character. Pick one for its parts "
-                                            "and targets.")
+        self.fight_graph = FightGraph(body)
+        self.fight_graph.pack(side="bottom", fill="x", pady=(8, 0))
+        self.fight_info = T.paragraph(body, "Every finished fight of this character. Pick one for its parts, "
+                                            "targets and graph.")
         self.fight_info.pack(side="bottom", fill="x", pady=(8, 0))
         self.fight_tree = self._tree(body, (
             ("when", "WHEN", 110, "w"), ("length", "LENGTH", 60, "e"), ("dps", "DPS", 70, "e"),
@@ -935,11 +938,14 @@ class App:
     def _show_fight(self):
         sel = self.fight_tree.selection()
         fights = self.dps_history.fights(self.current)
+        s = self.char_settings(self.current)
         if not sel or int(sel[0]) >= len(fights):
-            self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts "
-                                           "and targets.")
+            self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts, "
+                                           "targets and graph.")
+            self.fight_graph.show(None, s["dps_mode"], s["dps_demon"] == "included")
             return
         f = fights[int(sel[0])]
+        self.fight_graph.show(f, s["dps_mode"], s["dps_demon"] == "included")
         total = f["total"] or 1
         parts = "  ·  ".join(f"{p} {short(v)} ({v / total * 100:.0f}%)"
                              for p, v in sorted(f["parts"].items(), key=lambda kv: -kv[1]))

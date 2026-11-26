@@ -65,6 +65,21 @@ def short(n):
 
 
 ACT, WOW = "act", "wow"     # how fight time is counted (see Fight.duration)
+MODE_NAMES = {ACT: "ACT", WOW: "WoW"}
+CURVE_WINDOW = 5            # seconds averaged into each point of a DPS curve
+
+
+def curve_of(per_second, window=CURVE_WINDOW, until=None):
+    """Damage per second, one point per second (the average of the last `window` seconds),
+    from {second: damage} or a list of damage per second."""
+    if isinstance(per_second, (list, tuple)):
+        per_second = dict(enumerate(per_second))
+    end = until if until is not None else (max(per_second, default=-1) + 1)
+    out = []
+    for sec in range(end):
+        lo = max(0, sec - window + 1)
+        out.append(sum(per_second.get(i, 0) for i in range(lo, sec + 1)) / (sec - lo + 1))
+    return out
 
 
 @dataclass
@@ -122,7 +137,11 @@ class Fight:
     def top_target(self):
         return max(self.targets, key=self.targets.get) if self.targets else ""
 
-    def curve(self, source=None, window=5, until=None):
+    def length(self):
+        """Seconds from the first damage to the last one's second, inclusive."""
+        return max((max(d) for d in self.seconds.values() if d), default=-1) + 1
+
+    def curve(self, source=None, window=CURVE_WINDOW, until=None):
         """Damage per second over the fight, one point per second (the average of the last
         `window` seconds), for one source ("you", "demon") or both (None)."""
         sources = [source] if source else list(self.seconds)
@@ -130,12 +149,12 @@ class Fight:
         for src in sources:
             for sec, dmg in self.seconds.get(src, {}).items():
                 per[sec] = per.get(sec, 0) + dmg
-        end = until if until is not None else (max((max(d) for d in self.seconds.values() if d), default=-1) + 1)
-        out = []
-        for sec in range(end):
-            lo = max(0, sec - window + 1)
-            out.append(sum(per.get(i, 0) for i in range(lo, sec + 1)) / (sec - lo + 1))
-        return out
+        return curve_of(per, window, until if until is not None else self.length())
+
+    def per_second(self):
+        """{source: [damage in second 0, 1, ...]} for the history (and its graph)."""
+        n = self.length()
+        return {src: [d.get(i, 0) for i in range(n)] for src, d in self.seconds.items() if d}
 
 
 class Meter:

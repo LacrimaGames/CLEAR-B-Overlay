@@ -13,7 +13,7 @@ import time
 from .. import world
 from ..overlays.floating import COLORS, Floating
 from .log import DamageLog
-from .meter import DEMON, HITS, Meter, Parser, short
+from .meter import DEMON, HITS, MODE_NAMES, Meter, Parser, short
 
 log = logging.getLogger("dps.frame")
 PAD = 8
@@ -182,8 +182,12 @@ class DpsFrame(Floating):
                 if f:
                     secs = int(f.duration(at, mode))
                     state = "" if live else ("  shown" if f is self.viewing else "  last fight")
-                    c.create_text(w - PAD, y + lh / 2, text=f"{secs // 60}:{secs % 60:02d}{state}", anchor="e",
+                    c.create_text(w - PAD, y + lh / 2,
+                                  text=f"{secs // 60}:{secs % 60:02d} {MODE_NAMES.get(mode, mode)}{state}", anchor="e",
                                   fill=COLORS["ok"] if live else COLORS["head"], font=bold)
+                else:
+                    c.create_text(w - PAD, y + lh / 2, text=MODE_NAMES.get(mode, mode), anchor="e",
+                                  fill=COLORS["head"], font=bold)
                 y += lh + 2
             elif kind == "sub":
                 lh = small.metrics("linespace")
@@ -260,7 +264,7 @@ class DpsFrame(Floating):
         included), or one each (separate), each only when it isn't all 0."""
         c.create_rectangle(x, y, x + w, y + h, fill=COLORS["bar_bg"], outline="")
         _, included = self.meter.how()
-        length = max((max(d) for d in f.seconds.values() if d), default=-1) + 1
+        length = f.length()
         if included:
             lines = [(f.curve(until=length), PART_COLORS[HITS])]
         else:

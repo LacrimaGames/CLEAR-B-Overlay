@@ -1,8 +1,9 @@
 """The DPS meter's history: every finished fight of every character, kept in dps_history.json.
 
 A fight is kept as a summary (when, how long by ACT's clock and by WoW's, DPS, total and your
-own share of it, hits, biggest hit, the parts and the targets), newest first, at most KEEP per
-character. The window works DPS out again from these, the way the settings say.
+own share of it, hits, biggest hit, the parts and the targets) with its damage per second, yours
+and your demon's (for the DPS tab's graph; fights from before 1.4.0 have none), newest first, at
+most KEEP per character. The window works DPS out again from these, the way the settings say.
 """
 import json
 import logging
@@ -22,7 +23,17 @@ def summary(fight):
         "total": fight.total, "hits": fight.hits, "max": fight.biggest[0], "max_part": fight.biggest[1],
         "target": fight.top_target(), "parts": dict(fight.parts),
         "targets": dict(sorted(fight.targets.items(), key=lambda kv: -kv[1])[:5]),
+        "curve": fight.per_second(),
     }
+
+
+def curve_lists(entry):
+    """{source: [damage per second]} of a kept fight, or {} (older entries, or damaged ones)."""
+    curve = entry.get("curve")
+    if not isinstance(curve, dict):
+        return {}
+    return {src: [v if type(v) in (int, float) else 0 for v in values]
+            for src, values in curve.items() if isinstance(values, list) and values}
 
 
 def fight_dps(entry, mode, include_demon):

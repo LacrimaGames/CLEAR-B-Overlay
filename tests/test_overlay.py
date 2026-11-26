@@ -786,5 +786,27 @@ class UnreadableStatusTable(unittest.TestCase):
             B.read_status_table = real
 
 
+
+class FightCurves(unittest.TestCase):
+    def test_history_keeps_damage_per_second(self):
+        from imagine_overlay.dps import history as H, meter as MT
+
+        class Hit:
+            def __init__(self, source, amount, part="Hits", target="Boss"):
+                self.source, self.amount, self.part, self.target = source, amount, part, target
+
+        f = MT.Fight(100.0, 5.0, wall=1.0)
+        f.add(Hit("you", 300), 100.2)
+        f.add(Hit("demon", 50), 101.5)
+        f.add(Hit("you", 600), 103.1)
+        e = H.summary(f)
+        self.assertEqual(e["curve"], {"you": [300, 0, 0, 600], "demon": [0, 50, 0, 0]})
+        self.assertEqual(H.curve_lists(e), e["curve"])
+        self.assertEqual(H.curve_lists({"curve": "junk"}), {})
+        self.assertEqual(H.curve_lists({}), {})          # a fight from before 1.4
+        self.assertEqual(MT.curve_of([300, 0, 0, 600], window=2), [300, 150, 0, 300])
+        self.assertEqual(f.curve("you", window=2), [300, 150, 0, 300])
+
+
 if __name__ == "__main__":
     unittest.main()

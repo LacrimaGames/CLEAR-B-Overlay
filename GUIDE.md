@@ -154,9 +154,13 @@ Nobody else's damage is ever counted.
 - **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in
   that fight). **Forget** clears it.
 - **Fight history**: every finished fight, kept across restarts. Click one to see its parts
-  (Hits, Technical Attack, Pursuit, Demon) and its targets. **Clear** empties it.
+  (Hits, Technical Attack, Pursuit, Demon), its targets and its graph: the DPS over the fight
+  (your demon's in green when it is separate), the fight's average as a dashed line, and the
+  DPS at any moment when you hover over it. Fights from before version 1.4 have no graph.
+  **Clear** empties it.
 
-On the meter: the big number is your DPS, then fight time (blue while the fight runs), total,
+On the meter: the big number is your DPS, then fight time (blue while the fight runs) with how
+it is counted (*WoW* or *ACT*), total,
 hits and biggest hit; one bar for your damage split by colour (blue Hits, red Technical
 Attack, orange Pursuit); a DPS curve; the enemies you hit; your best on the main target and
 this session's DPS.
