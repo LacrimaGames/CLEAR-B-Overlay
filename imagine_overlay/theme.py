@@ -28,6 +28,9 @@ FONT_LABEL = ("Segoe UI Semibold", 8)
 
 def setup(root):
     root.configure(bg=BG)
+    # The wheel over a drop-down or number box scrolls the page instead of changing the value.
+    for cls in ("TCombobox", "TSpinbox"):
+        root.unbind_class(cls, "<MouseWheel>")
     s = ttk.Style(root)
     s.theme_use("clam")
     s.configure(".", background=BG, foreground=TEXT, font=FONT, bordercolor=BORDER,
@@ -123,6 +126,10 @@ def paragraph(parent, text="", bg=CARD, fg=MUTED, font=FONT, **kw):
     return lbl
 
 
+# Widgets that scroll themselves with the wheel; a scrolled page under them doesn't move too.
+SCROLLS_ITSELF = {"Treeview", "Listbox", "Text"}
+
+
 def scrolled(parent, bg=BG, max_height=None):
     """(outer, inner): a frame that scrolls up and down when `inner` is taller than `outer`, with
     the mouse wheel too. The scrollbar only shows when there is something to scroll.
@@ -138,6 +145,8 @@ def scrolled(parent, bg=BG, max_height=None):
     window = canvas.create_window((0, 0), window=inner, anchor="nw")
 
     def fit(_=None):
+        if not bar.winfo_exists():          # its window is closing
+            return
         canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
         if max_height is not None:
             canvas.configure(width=inner.winfo_reqwidth(), height=min(inner.winfo_reqheight(), max_height))
@@ -158,7 +167,15 @@ def scrolled(parent, bg=BG, max_height=None):
     inner.bind("<Configure>", fit)
     if max_height is None:
         canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
-    wheel = lambda e: bar.winfo_ismapped() and canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+    def wheel(e):
+        # A list or text box under the cursor scrolls itself; the page stays where it is.
+        w = e.widget
+        while isinstance(w, tk.Misc) and w is not canvas:
+            if w.winfo_class() in SCROLLS_ITSELF:
+                return
+            w = w.master
+        if bar.winfo_exists() and bar.winfo_ismapped():
+            canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
     outer.bind("<Enter>", lambda e: outer.bind_all("<MouseWheel>", wheel))
     outer.bind("<Leave>", lambda e: outer.unbind_all("<MouseWheel>"))
     return outer, inner

@@ -98,12 +98,23 @@ class RepairButton:
             self.last_result = text
             self.result_until = time.monotonic() + RESULT_SECONDS
 
+    def window_open(self):
+        """The repair window's control if it is open, else None."""
+        reads, gui = self.client.reads, self.client.gui
+        try:
+            control = reads.control(RB.REPAIR_WINDOW)
+            if control and reads.shown(control) is True and "(hidden)" not in str(gui.describe(control)):
+                return control
+        except Exception:
+            pass
+        return None
+
     def where(self):
         """Screen rectangles (button, status) over the repair window, or None to hide."""
         client = self.client
         reads, gui = client.reads, client.gui
-        control = reads.control(RB.REPAIR_WINDOW)
-        if not (control and reads.shown(control) is True) or "(hidden)" in str(gui.describe(control)):
+        control = self.window_open()
+        if not control:
             self.state = "repairing" if self.busy else "ready"
             return None
         self.state = "repairing" if self.busy else "repair window open"

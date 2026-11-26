@@ -481,6 +481,29 @@ class TrayIcon(unittest.TestCase):
             tray.remove()
 
 
+class RepairKits(unittest.TestCase):
+    def test_which_kit_comes_next(self):
+        from imagine_overlay.repair import kits as K
+
+        class Reads:
+            def __init__(self, held):
+                self.held = held
+
+            def inventory(self):
+                return self.held
+
+        class G:
+            def __init__(self, held):
+                self.reads = Reads(held)
+
+        both = G({3: (5595, 4), 7: (339, 14), 9: (338, 1)})
+        self.assertEqual(K.next_kit(both, K.kit_order(False)), (7, 339))       # Repair Kits first
+        hyper_only = G({3: (5595, 4), 9: (338, 1)})
+        self.assertIsNone(K.next_kit(hyper_only, K.kit_order(False)))          # Hyper not allowed
+        self.assertEqual(K.next_kit(hyper_only, K.kit_order(True)), (9, 338))
+        self.assertEqual(K.kit_counts(both), {5595: 4, 339: 14, 338: 1})
+
+
 class Updater(unittest.TestCase):
     def test_versions(self):
         k = updater.version_key
@@ -535,6 +558,171 @@ class Updater(unittest.TestCase):
         release = updater.Release("9.9.9", "", "", asset_url="https://github.com/x.zip")
         with self.assertRaises(updater.UpdateError):
             updater.download(release)
+
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class NeverDropOrSell(unittest.TestCase):
+    """The program must never drag an item out of the inventory (drop it) or sell an item."""
+
+    def setUp(self):
+        from imagine_overlay import safety
+        self.S = safety
+
+    def test_game_actions_refused(self):
+        S = self.S
+
+        class Game:
+            def __getattr__(self, name):
+                return lambda *a, **k: name
+
+        read_only, safe = S.ReadOnlyGame(Game()), S.SafeGame(Game())
+        never = ("force_discard", "force_ask_discard", "_wait_item_dropped", "use_item", "_double_click",
+                 "_click", "_click_slot", "_click_entity", "close_window", "talk", "choose",
+                 "take_chest_slot", "collect", "summon_from_item", "force_item", "force_use")
+        for name in never:
+            for g in (read_only, safe):
+                with self.assertRaises(S.Forbidden, msg=name):
+                    getattr(g, name)
+        for name in ("open_inventory", "_double_click_item", "begin_command", "_input"):
+            with self.assertRaises(S.Forbidden, msg=name):
+                getattr(read_only, name)
+        self.assertEqual(read_only.character_effects(), "character_effects")
+        self.assertEqual(safe.open_inventory(), "open_inventory")
+
+    def test_only_repair_kits_are_used(self):
+        S = self.S
+        used = []
+
+        class Reads:
+            def inventory(self):
+                return {1: (339, 3), 2: (1234, 1), 3: (5595, 1)}
+
+        class Game:
+            reads = Reads()
+
+            def _double_click_item(self, slot):
+                used.append(slot)
+
+        g = S.SafeGame(Game())
+        g._double_click_item(1)
+        g._double_click_item(3)
+        for slot in (2, 9):                       # another item; an empty slot
+            with self.assertRaises(S.Forbidden):
+                g._double_click_item(slot)
+        self.assertEqual(used, [1, 3])
+
+    def test_clicks_only_inside_repair_windows(self):
+        S = self.S
+        windows = {S.REPAIR_WINDOW: 100, S.INVENTORY_WINDOW: 200}
+        kids = {100: [101], 101: [102], 200: [201]}
+
+        class Reads:
+            def children(self, o):
+                return kids.get(o, [])
+
+        class Game:
+            reads = Reads()
+
+        clicked = []
+
+        class Inp:
+            def click_control(self, c, what):
+                clicked.append(c)
+
+            def click_burst(self, c, n, what):
+                clicked.append((c, n))
+
+            def __getattr__(self, name):
+                return lambda *a, **k: name
+
+        shown, S.shown = S.shown, lambda g, n: windows.get(n)
+        try:
+            inp = S.SafeInput(Game(), Inp())
+            inp.click_control(102, what="a repair cell", inside=S.REPAIR_WINDOW)
+            inp.click_burst(102, 2, what="a double click", inside=S.REPAIR_WINDOW)
+            with self.assertRaises(S.Forbidden):        # an inventory cell
+                inp.click_control(201, what="x", inside=S.REPAIR_WINDOW)
+            with self.assertRaises(S.Forbidden):        # the inventory window itself
+                inp.click_control(201, what="x", inside=S.INVENTORY_WINDOW)
+            with self.assertRaises(S.Forbidden):        # a window that isn't shown
+                inp.click_control(102, what="x", inside=S.KIT_WINDOW)
+            with self.assertRaises(S.Forbidden):
+                inp.click_burst(102, 3, what="x", inside=S.REPAIR_WINDOW)
+            for name in ("click_at", "click_ground", "click_ground_alt", "click_world", "click_paced",
+                         "click_repeatedly", "hold_key", "press_key", "hover_control", "aim",
+                         "_down_up", "_press_at", "_release", "_mouse"):
+                with self.assertRaises(S.Forbidden, msg=name):
+                    getattr(inp, name)
+            self.assertEqual(inp.bring_to_front(), "bring_to_front")
+        finally:
+            S.shown = shown
+        self.assertEqual(clicked, [102, (102, 2)])
+
+    def test_the_code_names_no_drop_or_sell(self):
+        """Only safety.py may even name these; every Game and Input is handed out wrapped."""
+        import re
+        never = re.compile(r"discard|item_dropped|\bsell|\bshop\b|click_at\b|click_ground|click_world|"
+                           r"hold_key|press_key|_down_up|_press_at|click_repeatedly|click_paced")
+        package = os.path.join(ROOT, "imagine_overlay")
+        for folder, _, files in os.walk(package):
+            for name in files:
+                if not name.endswith(".py") or name == "safety.py":
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8") as f:
+                    code = f.read()
+                self.assertIsNone(never.search(code), path)
+                self.assertEqual(len(re.findall(r"G\.Game\(", code)),
+                                 len(re.findall(r"S\.(?:SafeGame|ReadOnlyGame)\(G\.Game\(", code)), path)
+                self.assertEqual(len(re.findall(r"I\.Input\(", code)),
+                                 len(re.findall(r"SafeInput\(g, g\._input or I\.Input\(", code)), path)
+
+
+class SameNameBuffs(unittest.TestCase):
+    def tearDown(self):
+        B.merge_same_names({})               # leave no merged bundles to other tests
+
+    def test_one_entry_per_name(self):
+        table = B.add_bundles({
+            5: B.Status(5, "Panic", "Confused.", 0, 403), 844: B.Status(844, "Panic", "Confused.", 0, 403),
+            4: B.Status(4, "Charm", "Charmed.", 0, 402), 41: B.Status(41, "Charm", "Charmed, longer.", 0, 402),
+            411: B.Status(411, "Ironclad", "", 0, 0), 423: B.Status(423, "Ironclad", "", 0, 0),
+            3: B.Status(3, "Sleep", "", 0, 401)})
+        panic, charm = P.MERGE_BASE + 5, P.MERGE_BASE + 4
+        self.assertEqual(P.BUNDLES[panic].members, {5, 844})
+        self.assertEqual((table[panic].name, table[panic].description), ("Panic", "Confused."))
+        self.assertIn("2 versions", table[charm].description)
+        self.assertEqual(table[panic].group, B.AILMENTS)
+        self.assertNotIn(P.MERGE_BASE + 411, table)      # Ironclad (any version) covers it already
+        self.assertNotIn(3, P.MERGED)
+        self.assertEqual((P.canonical(844), P.canonical(3)), (panic, 3))
+        s = {"buff_watch_target": [5, 844, 3], "buff_show_off": [41], "buff_place": {"844": "bar", "3": "list"}}
+        self.assertTrue(P.merge_settings(s))
+        self.assertEqual(s, {"buff_watch_target": [panic, 3], "buff_show_off": [charm],
+                             "buff_place": {str(panic): "bar", "3": "list"}})
+        self.assertFalse(P.merge_settings(s))
+
+    def test_rotation_and_enemy_only_carry_over(self):
+        table = B.add_bundles({7044: B.Status(7044, "High Noon", "", 0, 260),
+                               7240: B.Status(7240, "High Noon", "", 0, 260),
+                               7100: B.Status(7100, "Close-Range Guard Crushed", "", 0, 434),
+                               9100: B.Status(9100, "Close-Range Guard Crushed", "", 0, 434)})
+        self.assertTrue(P.in_rotation(P.MERGE_BASE + 7044))
+        self.assertEqual(table[P.MERGE_BASE + 7100].group, B.ENEMY_ONLY)
+
+
+class Debuffs(unittest.TestCase):
+    def test_what_counts_as_a_debuff(self):
+        d = lambda name, sort=0, desc="": B.is_debuff(B.Status(1, name, desc, 0, sort))
+        self.assertTrue(d("Stone", 400))
+        self.assertTrue(d("Arcane Burn", desc="Enemy only."))
+        self.assertTrue(d("Attack Down"))
+        self.assertTrue(d("Damage Taken Up"))
+        self.assertFalse(d("Damage Taken Down"))
+        self.assertFalse(d("Attack Up"))
+        self.assertFalse(d("Cooldown Reset"))
+        self.assertFalse(B.is_debuff(None))
 
 
 if __name__ == "__main__":

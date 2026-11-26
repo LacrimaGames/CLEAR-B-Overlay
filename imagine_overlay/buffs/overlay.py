@@ -37,6 +37,7 @@ HEAD_H, PAD = 20, 4
 GEAR = 18
 FONT_HEAD = ("Segoe UI", 8, "bold")
 ALPHA = 0.9
+DEBUFF = "#c0392b"       # the frame round a debuff's icon
 DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
@@ -73,6 +74,7 @@ class BuffOverlay:
         self.read_at = 0.0
         self.visible = False
         self.drag = None
+        self.talking = False        # talking to an NPC (dialogue, store window): the overlays hide
         self.panel = None
         self.floating = ()
         self.unlocked = False       # dragging allowed, for this client's overlays only
@@ -226,6 +228,10 @@ class BuffOverlay:
             self.fitted[key] = fitted if fitted == text else fitted.rstrip() + "…"
         return self.fitted[key]
 
+    @staticmethod
+    def _debuff_frame(c, x, mid, size):
+        c.create_rectangle(x - 1, mid - size // 2 - 1, x + size, mid + size - size // 2, outline=DEBUFF, width=1)
+
     def _draw_row(self, c, row, y, blink_off):
         width, icon_size, row_h, font, bold, time_w = self._dims()
         x0, x1 = PAD, width - PAD
@@ -233,9 +239,12 @@ class BuffOverlay:
         text_x = x0 + icon_size + 6
         name = self._fit(row.name, x1 - 6 - time_w - text_x, font)
         mid = y + row_h // 2
+        debuff = self.app.is_debuff(row.sid)
         if row.state == "missing":
             c.create_rectangle(x0, y + 1, x1, y + row_h - 1, fill=COLORS["missing_bg"], outline="")
             c.create_image(x0 + 3, mid, image=icon, anchor="w")
+            if debuff:
+                self._debuff_frame(c, x0 + 3, mid, icon_size)
             c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
             if not blink_off:
                 c.create_text(x1 - 6, mid, text="missing", anchor="e", fill=COLORS["missing"], font=bold)
@@ -248,6 +257,8 @@ class BuffOverlay:
         elif frac is None:          # full duration not learned yet: a thin grey line
             c.create_rectangle(x0, y + row_h - 2, x1, y + row_h - 1, fill=COLORS["unknown"], outline="")
         c.create_image(x0 + 3, mid, image=icon, anchor="w")
+        if debuff:
+            self._debuff_frame(c, x0 + 3, mid, icon_size)
         c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]
@@ -449,9 +460,13 @@ class BuffOverlay:
                     frame.read()
                 except Exception as e:
                     log.debug("%s: %s read failed: %s", client.label(), frame.kind, e)
+            try:      # talking to an NPC (dialogue, store window): the game hides its HUD, and so do we
+                self.talking = bool(client.game.in_conversation())
+            except Exception as e:
+                log.debug("%s: conversation read failed: %s", client.label(), e)
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
-        if not (in_front(client.hwnd) or unlocked or self.focused):
+        if not (in_front(client.hwnd) or unlocked or self.focused) or (self.talking and not unlocked):
             self._hide()
             return
         if s["list_enabled"] and (s["buffs_you"] or s["buffs_partner"] or unlocked):
@@ -516,7 +531,8 @@ SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs")],
     "bar": [("bar_enabled", "Show the rotation bar")],
     "target": [("target_enabled", "Show the target frame")],
-    "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons")],
+    "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons"),
+              ("party_debuffs", "Also every debuff on them")],
     "dps": [("dps_enabled", "Show the DPS meter")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",

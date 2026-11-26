@@ -136,11 +136,17 @@ class PartyFrames(Floating):
             self.font(max(6, s["party_text"] - 1), True)
 
     def _shown(self, unit):
-        """[(status ID, seconds left, on)] of the party buffs to show on `unit`."""
+        """[(status ID, seconds left, on)] of the party buffs to show on `unit`, then (if the
+        settings want them) every debuff on it."""
         s = self.settings()
-        return [(sid, left, on) for sid, left, on in watched_states(unit.effects or {}, unit.left,
-                                                                    s["buff_watch_party"])
-                if on or shows_off(s, "party", sid)]
+        watch = s["buff_watch_party"]
+        shown = [(sid, left, on) for sid, left, on in watched_states(unit.effects or {}, unit.left, watch)
+                 if on or shows_off(s, "party", sid)]
+        if s["party_debuffs"] and unit.effects:
+            watched = {m for sid in watch for m in (BUNDLES[sid].members if sid in BUNDLES else (sid,))}
+            shown += [(sid, unit.left.get(sid), True) for sid in unit.effects
+                      if sid not in watched and self.app.is_debuff(sid)]
+        return shown
 
     def _unit_h(self, unit, demon):
         width, icon, name, small = self._dims()
@@ -186,6 +192,7 @@ class PartyFrames(Floating):
                     if x + icon > w - PAD:
                         x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
                     self.icon(c, sid, x, y, icon, left, on, small, glow_below=10)
+                    self.hits.append((x - 2, y - 2, x + icon + 2, y + icon + 2, sid, left if on else None))
                     x += icon + 6
                 y += icon + 4 + small.metrics("linespace")
             y += 6

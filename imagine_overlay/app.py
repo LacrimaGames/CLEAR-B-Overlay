@@ -26,7 +26,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, theme as T, updater
+from . import APP_NAME, REPO, __version__, safety as S, theme as T, updater
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -36,7 +36,7 @@ from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .dps.history import History, fight_dps
 from .dps.meter import short
-from .repair import bot as RB
+from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
@@ -62,7 +62,9 @@ GLOBAL_DEFAULTS = {
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
-    "max_macca": 500_000, "close_after": False,
+    "max_macca": 500_000, "close_after": True,
+    # after Repair All: win back lost maximum durability with repair kits
+    "kits_after_repair": True, "kits_use_hyper": False, "kits_most": 20,
     "buffs_you": True, "buffs_partner": True, "buff_sound": True,
     "buff_warn_minutes": 5, "buff_critical_seconds": 60,
     "buff_watch_you": [], "buff_watch_partner": [],
@@ -87,6 +89,7 @@ CHARACTER_DEFAULTS = {
     "bar_icon": 34, "bar_text": 10,
     "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
     "party_enabled": False, "party_demons": True, "party_position": [],
+    "party_debuffs": False,    # every debuff on party members too (on for the support classes)
     "party_width": 200, "party_icon": 20, "party_text": 9,
     # the DPS meter (off until switched on); timers in seconds, like ACT's
     "dps_enabled": False, "dps_position": [], "dps_width": 280, "dps_text": 9,
@@ -102,8 +105,11 @@ CHARACTER_DEFAULTS = {
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
 # template in settings.json predates them).
-OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons", "dps_enabled",
+OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons", "party_debuffs",
+                "dps_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
+# What every new character starts with, whatever the older "new_character" template says.
+NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
 # Settings picked from a list: {key: {value: what the window shows}}.
@@ -117,6 +123,7 @@ POLL_MS = 100            # how often the overlays follow the game
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
+ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
 UPDATE_CHECK_DELAY_MS = 5000   # the update check waits until the app is up
 log = logging.getLogger("overlay.app")
 
@@ -186,6 +193,10 @@ def load_settings():
         settings["new_character"] = _checked(saved.get("new_character"), CHARACTER_DEFAULTS)
         characters = saved["characters"] if isinstance(saved["characters"], dict) else {}
         settings["characters"] = {str(n): _checked(c, CHARACTER_DEFAULTS) for n, c in characters.items()}
+        for n, c in characters.items():               # new in 1.2: on for the support classes
+            if isinstance(c, dict) and "party_debuffs" not in c:
+                s = settings["characters"][str(n)]
+                s["party_debuffs"] = P.supports(s["classes"])
     for s in settings["characters"].values():        # newer class presets: given once
         if s["classes_asked"] and s["presets_version"] < P.PRESETS_VERSION:
             P.apply_classes(s, s["classes"], s["classes_demon"])
@@ -231,7 +242,7 @@ class Client:
         try:
             self.reads = RD.Reads(self.mem)
             self.gui = I.Gui(self.mem)
-            self.game = G.Game(pid)           # used here for reading only
+            self.game = S.ReadOnlyGame(G.Game(pid))   # reading only: it can't act
             self.game.__enter__()
             self.hwnd = game_window(pid)
             self.name = None
@@ -357,7 +368,7 @@ class App:
         characters = self.settings["characters"]
         if name not in characters:
             characters[name] = copy.deepcopy(self.settings["new_character"])
-            characters[name].update({k: copy.deepcopy(CHARACTER_DEFAULTS[k]) for k in OVERLAY_KEYS})
+            characters[name].update({k: copy.deepcopy(CHARACTER_DEFAULTS[k]) for k in NEW_CHARACTER_KEYS})
             self.save_settings()
         return characters[name]
 
@@ -535,6 +546,28 @@ class App:
                         variable=self.v_close, command=self._save_form).grid(row=3, column=0, columnspan=2,
                                                                              sticky="w", pady=3)
         body.columnconfigure(0, weight=1)
+        body = self._section(page, "Repair kits",
+                             "A repair can fail on single durability points, and each failed point "
+                             "lowers the item's maximum durability. Repair kits win it back. Using one "
+                             "lists only the items that lost some, so when the list is empty, nothing "
+                             "was lost and no kit is spent.")
+        self.v_kits, self.v_hyper, self.v_kits_most = tk.BooleanVar(), tk.BooleanVar(), tk.StringVar()
+        ttk.Checkbutton(body, text="Ask to use repair kits after Repair All", style="Card.TCheckbutton",
+                        variable=self.v_kits, command=self._save_form).grid(row=2, column=0, columnspan=2,
+                                                                            sticky="w", pady=3)
+        ttk.Checkbutton(body, text="Also use Hyper repair tools, once the Repair Kits run out",
+                        style="Card.TCheckbutton", variable=self.v_hyper, command=self._save_form).grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=3)
+        T.label(body, "Most kits per run").grid(row=4, column=0, sticky="w", pady=3)
+        self._entry(body, self.v_kits_most, 6, 4, 1)
+        T.paragraph(body, "After Repair All, once the repair window is closed, if you hold kits, a small "
+                          "window asks whether to use them now: OK opens the inventory (kits only work from there) and starts. Repair "
+                          "Kits come first (they restore a random amount). Repair Tool (Hyper) and "
+                          "(Hyper, Non-Trade) always restore 5. Kits are used on the first item the "
+                          "list shows, until the list is empty, the kits run out, or the most per run "
+                          "is reached.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        body.columnconfigure(0, weight=1)
         body = self._section(page, "Last Repair All")
         self.r_last = T.label(body, "", fg=T.MUTED)
         self.r_last.grid(row=1, column=0, sticky="w")
@@ -568,6 +601,9 @@ class App:
         self._load_overlay_form(s)
         self.v_max.set(f"{s['max_macca']:,}")
         self.v_close.set(s["close_after"])
+        self.v_kits.set(s["kits_after_repair"])
+        self.v_hyper.set(s["kits_use_hyper"])
+        self.v_kits_most.set(str(s["kits_most"]))
         self._show_sounds()
         self._refresh_view()
         self._layout()
@@ -704,6 +740,10 @@ class App:
         s["buff_critical_seconds"] = number(self.v_critical.get(), s["buff_critical_seconds"], units=False)
         s["max_macca"] = number(self.v_max.get(), s["max_macca"])
         s["close_after"] = bool(self.v_close.get())
+        s["kits_after_repair"] = bool(self.v_kits.get())
+        s["kits_use_hyper"] = bool(self.v_hyper.get())
+        s["kits_most"] = number(self.v_kits_most.get(), s["kits_most"], units=False)
+        self.v_kits_most.set(str(s["kits_most"]))
         self.v_warn.set(str(s["buff_warn_minutes"]))
         self.v_critical.set(str(s["buff_critical_seconds"]))
         self.v_max.set(f"{s['max_macca']:,}")
@@ -744,6 +784,7 @@ class App:
          [("target_enabled", "check", "Show the target frame"), ("off_target", "mode", "Effects that are off")]),
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
+          ("party_debuffs", "check", "Also every debuff on them (red)"),
           ("off_party", "mode", "Buffs that are off")]),
     ]
     DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log. Nobody "
@@ -1054,10 +1095,14 @@ class App:
         that is taken off again, once the client's status table can be read.)"""
         if self.closing:
             return
+        if P.merge_settings(self.settings["new_character"]):
+            self.save_settings()
         for client in self.clients.values():
             if not client.name:
                 continue
             s = self.char_settings(client.name)
+            if P.merge_settings(s):            # same-name buffs are one entry now
+                self.save_settings()
             if not s["defaults_given"]:
                 for sid in P.STARTING_BUFFS:
                     for key in ("buff_watch_you", "buff_show_off"):
@@ -1107,14 +1152,18 @@ class App:
                 log.debug("%s: can't read the status table: %s", client.label(), e)
         return self.table
 
+    def is_debuff(self, sid):
+        """Whether status `sid` is a debuff (drawn with a red frame)."""
+        return B.is_debuff(self.status_table().get(sid))
+
     def active_effects(self):
         """Status IDs active on any open client's character or partner."""
         active = set()
         for client in self.clients.values():
             try:
-                active |= set(client.game.character_effects().get("effects", {}))
+                active |= {P.canonical(sid) for sid in client.game.character_effects().get("effects", {})}
                 if client.game.partner:
-                    active |= set(client.game.partner_data().get("effects", {}))
+                    active |= {P.canonical(sid) for sid in client.game.partner_data().get("effects", {})}
             except Exception:
                 pass
         return active
@@ -1200,7 +1249,7 @@ class App:
         """Runs in its own thread, with its own Game, so the overlays' reads stay independent."""
         send = lambda *event: self.events.put((client, *event))
         try:
-            with G.Game(client.pid) as g:
+            with S.SafeGame(G.Game(client.pid)) as g:
                 g.begin_command()
                 gui = I.Gui(g.m)
                 inp = RB.make_input(g, notify=lambda text: send("say", text))
@@ -1209,7 +1258,8 @@ class App:
                     progress=lambda done, total: send("say", f"Repairing {done + 1}/{total}..."))
                 if settings["close_after"]:
                     RB.close_repair_window(g, inp, gui)
-            send("done", spent, repaired)
+                held = KITS.kits_held(g, settings["kits_use_hyper"]) if settings["kits_after_repair"] else 0
+            send("done", spent, repaired, held)
         except RB.Stop as e:
             log.error("%s: Repair All stopped: %s", client.label(), e)
             send("fail", str(e))
@@ -1217,16 +1267,97 @@ class App:
             log.exception("%s: Repair All crashed", client.label())
             send("fail", f"{type(e).__name__}: {e}")
 
+    def work_kits(self, client, settings):
+        """Use repair kits (in its own thread, like work)."""
+        send = lambda *event: self.events.put((client, *event))
+        try:
+            with S.SafeGame(G.Game(client.pid)) as g:
+                g.begin_command()
+                gui = I.Gui(g.m)
+                inp = RB.make_input(g, notify=lambda text: send("say", text))
+                used, why = KITS.use_kits(
+                    g, inp, gui, settings["kits_most"], settings["kits_use_hyper"],
+                    progress=lambda n: send("say", f"Using repair kits ({n} used)..."))
+            log.info("%s: repair kits: %s used, %s", client.label(), used, why)
+            send("kits_done", used, why)
+        except RB.Stop as e:
+            log.error("%s: repair kits stopped: %s", client.label(), e)
+            send("fail", str(e))
+        except Exception as e:
+            log.exception("%s: repair kits crashed", client.label())
+            send("fail", f"{type(e).__name__}: {e}")
+
+    def _ask_kits_when_closed(self, client, held, since):
+        """Ask about the kits once the repair window is closed (by the run or by the user)."""
+        if self.closing or self.clients.get(client.pid) is not client:
+            return
+        if client.repair.window_open():
+            if time.monotonic() - since < ASK_KITS_WITHIN:
+                self.root.after(300, lambda: self._ask_kits_when_closed(client, held, since))
+            return
+        self.ask_kits(client, held, dict(self.char_settings(client.name)))
+
+    def ask_kits(self, client, held, settings):
+        """The small "use repair kits now?" window: OK starts them, Cancel doesn't."""
+        win = tk.Toplevel(self.root)
+        win.title("Repair kits")
+        win.configure(bg=T.CARD)
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+        T.dark_title_bar(win)
+        T.label(win, "Use repair kits now?", font=T.FONT_HEAD).pack(anchor="w", padx=16, pady=(14, 4))
+        T.label(win, fg=T.MUTED, text=f"{client.label()} holds {held} kit{'s' if held != 1 else ''}. OK opens the "
+                         f"inventory and uses kits until nothing is left to restore (at most "
+                         f"{settings['kits_most']}).", wraplength=300, justify="left").pack(
+            anchor="w", padx=16)
+        buttons = tk.Frame(win, bg=T.CARD)
+        buttons.pack(fill="x", padx=16, pady=(12, 14))
+
+        def answer(ok):
+            win.destroy()
+            if not ok:
+                client.repair.say("Repair kits not used", result=True)
+                return
+            if self.busy is not None:
+                client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
+                return
+            self.busy = client
+            client.repair.say("Using repair kits...")
+            for c in self.clients.values():
+                c.repair.draw()
+            threading.Thread(target=self.work_kits, args=(client, settings), daemon=True).start()
+
+        ttk.Button(buttons, text="Cancel", style="Ghost.TButton", command=lambda: answer(False)).pack(
+            side="right")
+        ttk.Button(buttons, text="OK", style="Accent.TButton", command=lambda: answer(True)).pack(
+            side="right", padx=(0, 6))
+        win.protocol("WM_DELETE_WINDOW", lambda: answer(False))
+        win.bind("<Return>", lambda e: answer(True))
+        win.bind("<Escape>", lambda e: answer(False))
+        win.update_idletasks()
+        x, y = win.winfo_screenwidth() // 2, win.winfo_screenheight() // 2
+        rect = ctypes.wintypes.RECT()
+        if client.hwnd and ctypes.windll.user32.GetWindowRect(client.hwnd, ctypes.byref(rect)):
+            x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+        win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{y - win.winfo_reqheight() // 2}")
+        bring_to_front(win)
+
     def handle(self, client, kind, *data):
         if kind == "say":
             client.repair.say(data[0])
             return
         self.busy = None
         if kind == "done":
-            spent, repaired = data
+            spent, repaired, held = data
             client.repair.say(f"Repaired for {RB.short_macca(spent)}" if repaired else "Nothing to repair",
                               result=True)
             log.info("%s: Repair All: %s items for %s macca", client.label(), repaired, spent)
+            if held > 0:
+                self._ask_kits_when_closed(client, held, time.monotonic())
+        elif kind == "kits_done":
+            used, why = data
+            client.repair.say(f"{used} kit{'s' if used != 1 else ''} used: {why}" if used
+                              else why[:1].upper() + why[1:], result=True)
         else:
             client.repair.say("Stopped, see overlay.log", result=True)
         for c in self.clients.values():

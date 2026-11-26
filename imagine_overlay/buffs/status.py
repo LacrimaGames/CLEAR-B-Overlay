@@ -15,12 +15,13 @@ import json
 import logging
 import math
 import os
+import re
 import struct
 import time
 from dataclasses import dataclass
 
 from ..storage import DATA_DIR, atomic_write
-from .presets import BUNDLES, BUNDLE_BASE, ENEMY, pick
+from .presets import BUNDLES, BUNDLE_BASE, ENEMY, MERGE_BASE, MERGED, Bundle, pick
 
 log = logging.getLogger("buffs")
 
@@ -71,9 +72,34 @@ def read_status_table(m):
     return add_bundles(table)
 
 
+def merge_same_names(table):
+    """Make every name the table has more than once one "any version" bundle (presets.MERGED),
+    unless a bundle of presets.py already covers those statuses."""
+    for bid in [bid for bid in BUNDLES if bid >= MERGE_BASE]:    # the table read before
+        del BUNDLES[bid]
+    MERGED.clear()
+    written = [b.members for bid, b in BUNDLES.items() if bid < MERGE_BASE]
+    by_name = {}
+    for s in table.values():
+        if s.id < BUNDLE_BASE and s.name and not s.name.startswith("Status "):
+            by_name.setdefault(s.name, []).append(s)
+    for name, group in by_name.items():
+        ids = {s.id for s in group}
+        if len(ids) < 2 or any(ids <= members for members in written):
+            continue
+        group.sort(key=lambda s: (s.sort, s.id))
+        about = list(dict.fromkeys(s.description for s in group if s.description))
+        description = about[0] if len(about) == 1 else \
+            f"Any of the game's {len(ids)} versions of {name}." + (f" {about[0]}" if about else "")
+        bid = MERGE_BASE + min(ids)
+        BUNDLES[bid] = Bundle(name, (tuple(s.id for s in group),), description)
+        MERGED.update({sid: bid for sid in ids})
+
+
 def add_bundles(table):
-    """`table` with the bundles (presets.BUNDLES) as statuses, shown with their first member's
-    icon and grouped with it."""
+    """`table` with the bundles (presets.BUNDLES, and one per name it has more than once) as
+    statuses, shown with their first member's icon and grouped with it."""
+    merge_same_names(table)
     for bid, bundle in BUNDLES.items():
         first = next((table[sid] for slot in bundle.slots for sid in slot if sid in table), None)
         table[bid] = Status(bid, bundle.name, bundle.description,
@@ -136,12 +162,33 @@ ENEMY_IDS = {sid for e in ENEMY for sid in ((e, *BUNDLES[e].members) if e in BUN
 def ailments(table):
     """The status IDs of the "Ailments and debuffs" and "Enemy only" groups, in the game's own
     order (once a new character's target list; now only to take them off it again)."""
-    found = [s for s in table.values() if s.id < BUNDLE_BASE and s.group in (AILMENTS, ENEMY_ONLY)]
+    found = [s for s in table.values() if (s.id < BUNDLE_BASE or s.id >= MERGE_BASE)
+             and s.group in (AILMENTS, ENEMY_ONLY)]
     return [s.id for s in sorted(found, key=lambda s: (s.sort, s.id))]
 
 
+# In a name, "down" is bad and "up" good, except for what is better lower (damage taken, costs).
+BETTER_LOWER = ("taken", "cost", "cast", "cool", "delay")
+
+
+def is_debuff(status):
+    """Whether `status` harms who has it: an ailment, an enemy-only debuff, or a "... Down"."""
+    if status is None:
+        return False
+    if status.group in (AILMENTS, ENEMY_ONLY):
+        return True
+    name = status.name.lower()
+    flipped = any(word in name for word in BETTER_LOWER)
+    if re.search(r"\bdown\b", name):
+        return not flipped
+    if re.search(r"\bup\b", name):
+        return flipped
+    return False
+
+
 def group_of(status):
-    if status.id in ENEMY_IDS or "enemy only" in status.description.lower():
+    if status.id in ENEMY_IDS or "enemy only" in status.description.lower() or \
+            (status.id >= MERGE_BASE and status.id in BUNDLES and BUNDLES[status.id].members & ENEMY_IDS):
         return ENEMY_ONLY
     name = status.name.lower()
     for keyword, group in KEYWORD_GROUPS:

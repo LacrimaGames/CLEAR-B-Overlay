@@ -8,7 +8,7 @@ the buff picker can send any buff here, or keep it in the list. Its gear sets th
 sizes.
 """
 from ..overlays.floating import COLORS, Floating, seconds_text  # noqa: F401  (seconds_text: used by tests)
-from .presets import ROTATION
+from .presets import in_rotation
 
 GLOW_BELOW = 3.0          # seconds: the icon's frame turns red and blinks
 PAD, GAP = 6, 8
@@ -22,7 +22,7 @@ def on_bar(row, settings):
     place = settings["buff_place"].get(str(row.sid))
     if place:
         return place == "bar"
-    if row.sid in ROTATION:
+    if in_rotation(row.sid):
         return True
     return row.full is not None and row.full <= settings["bar_max_seconds"]
 

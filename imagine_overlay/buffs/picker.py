@@ -10,7 +10,7 @@ column sends a buff to the rotation bar or the list by hand ("auto": short buffs
 import tkinter as tk
 from tkinter import ttk
 
-from . import status as B
+from . import presets as P, status as B
 from .. import theme as T
 
 ON, OFF, NONE = "☑", "☐", "–"
@@ -100,6 +100,8 @@ class BuffPicker:
         q = self.query.get().strip().lower()
         groups = {}
         for status in self.table.values():
+            if status.id in P.MERGED:          # one of several same-name versions: its bundle shows
+                continue
             if q and q not in status.name.lower():
                 continue
             groups.setdefault(status.group, []).append(status)

@@ -3,6 +3,32 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.2.0
+
+- Repair kits after Repair All (Repair tab): a failed repair point lowers an item's maximum
+  durability, and repair kits win it back. After Repair All, once the repair window is closed,
+  if you hold kits, a small window asks whether to use them now; OK opens the inventory (kits only work from there) and uses
+  kits on the items the kit window lists, until the list is empty (nothing more to restore; no
+  kit is spent when it is empty from the start), the kits run out, or the most kits per run is
+  reached. Repair Kits come first; Repair Tool (Hyper) and (Hyper, Non-Trade) only when allowed
+  in the settings. Every step waits for the game to react, and the run stops if it doesn't.
+- Two things the program never does, enforced in code (safety.py) and checked by the tests:
+  drag an item out of the inventory (dropping it), and sell an item. The overlays get a
+  read-only view of the game; Repair All may only click inside the repair window, the kit
+  window and their confirm popups, and may only use (double-click) repair kits.
+- Statuses the game has several times under one name (Panic, Poison, Charm, High Noon, ...)
+  are one entry in Choose buffs now, counting any version. Watched ones move over by themselves.
+- New characters start with "Close the repair window afterwards" and "Ask to use repair kits
+  after Repair All" on.
+- The overlays hide while you talk to an NPC or have a store open, like the game's own HUD
+  (the Repair All button stays).
+- Debuffs have a red frame on every overlay.
+- Party frames: "Also every debuff on them" shows each debuff on party members and their
+  demons (on for Enhancement and Support Bullet). Their icons have tooltips too.
+- Every overlay has a header with its name, and its ⚙ inside it on the right, like the buff list.
+- The mouse wheel over a list (fight history, ...) scrolls only that list, not the page as
+  well, and no longer changes drop-downs and number boxes.
+
 ## 1.1.0
 
 - A guide (GUIDE.md, and the Guide button in the app) explains every setting: what You,

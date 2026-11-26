@@ -2,8 +2,9 @@
 
 Each is a window of its own over the game, placed relative to a point of the game window (its
 "anchor": bottom centre for the bar, top centre for the target, left for the party) and
-dragged to where the user wants it while the overlays are unlocked. Each has a small gear next
-to it that opens its quick settings (sizes, on/off).
+dragged to where the user wants it while the overlays are unlocked. Each has a header with its
+name and, inside it on the right, a small gear that opens its quick settings (sizes, on/off),
+like the buff list.
 
 Like the list, they let the mouse through to the game while locked, and take clicks (for
 dragging) while unlocked; the gear always takes clicks, taking the focus while the cursor is on
@@ -19,10 +20,12 @@ from ..buffs.presets import BUNDLES, pick
 
 KEY = "#010203"           # the colour Windows makes see-through
 GEAR = 18
+HEAD_H = 20               # the header strip: the overlay's name, and its gear
 BLINK_EVERY = 0.25
 COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f6f8", "faint": "#5d7080",
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
-          "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff"}
+          "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
+          "debuff": "#c0392b"}
 
 
 def seconds_text(left):
@@ -142,7 +145,8 @@ class Floating:
     def icon(self, c, sid, x, y, size, left, on, font, glow_below=None):
         """A status icon with its seconds left under it (greyed when off)."""
         glow = on and glow_below is not None and left is not None and left <= glow_below
-        frame = COLORS["off"] if not on else COLORS["glow"] if glow else COLORS["ok"]
+        frame = COLORS["off"] if not on else COLORS["glow"] if glow else \
+            COLORS["debuff"] if self.app.is_debuff(sid) else COLORS["ok"]
         if not (glow and self.blink_off()):
             c.create_rectangle(x - 1, y - 1, x + size, y + size, outline=frame, width=2 if size >= 24 else 1)
         c.create_image(x, y, image=self.app.icon_for(sid, size, grey=not on), anchor="nw")
@@ -169,11 +173,11 @@ class Floating:
         return int(ox + ax * cw + dx - ax * w), int(oy + ay * ch + dy - ay * h)
 
     def _place_gear(self, x=None, y=None, w=None):
-        """Next to the window's top right corner. Given the place and width just set: the
-        window's own may not have caught up yet (a new window reports width 1)."""
+        """Inside the header, on the right. Given the place and width just set: the window's
+        own may not have caught up yet (a new window reports width 1)."""
         if x is None:
             x, y, w = self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width()
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w + 2}+{y}")
+        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w - GEAR - 3}+{y + (HEAD_H - GEAR) // 2 + 1}")
         self.gear.lift()
 
     def _drag_start(self, e):
@@ -211,16 +215,24 @@ class Floating:
         if not self.enabled() or not (unlocked or self.has_content()):
             self.hide()
             return
-        w, h = self.size()
+        w, body_h = self.size()
+        h = body_h + HEAD_H
         c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
         self.hits = []
         if unlocked:
-            c.create_rectangle(1, 1, w - 2, h - 2, outline=COLORS["unlocked"], dash=(4, 3), fill=COLORS["bg"])
-        self.paint(c, w, h)
+            c.create_rectangle(1, 1, w - 2, body_h - 2, outline=COLORS["unlocked"], dash=(4, 3), fill=COLORS["bg"])
+        self.paint(c, w, body_h)
         if unlocked and not self.has_content():
-            self.text(c, w // 2, h // 2, self.title.split(": ")[-1], COLORS["text"], self.font(9, True))
+            self.text(c, w // 2, body_h // 2, self.title.split(": ")[-1], COLORS["text"], self.font(9, True))
+        c.move("all", 0, HEAD_H)               # the body goes under the header
+        self.hits = [(x0, y0 + HEAD_H, x1, y1 + HEAD_H, *rest) for x0, y0, x1, y1, *rest in self.hits]
+        c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
+                           outline=COLORS["unlocked"] if unlocked else COLORS["border"])
+        name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
+        c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
+                      fill=COLORS["head"], font=self.font(8, True))
         placed = None
         if not self.drag:
             x, y = self._xy(w, h)

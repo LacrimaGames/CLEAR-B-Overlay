@@ -23,7 +23,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 3. The first time a character shows up, it asks for its **classes**. Tick the ones you play and
    click **Apply**: the buffs those classes care about are watched for you. You can change this
    any time with **Classes** in the Buffs tab.
-4. Play. The overlays show over the game window while it's in front.
+4. Play. The overlays show over the game window while it's in front, and hide while you talk
+   to an NPC or have a store open, like the game's own HUD.
 
 ## The words
 
@@ -38,7 +39,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 | **Remind** | Keep showing this buff, greyed out, while it's off, so you notice it's missing. Matters where an overlay is set to *Only reminders*. |
 | **Show greyed out / Hide / Only reminders** | What an overlay does with watched buffs that are off: **Show greyed out** shows all of them, greyed; **Hide** shows only buffs that are on; **Only reminders** shows just the ones ticked under *Remind*. |
 | **Rotation buffs** | Short buffs that are part of a rotation (Momentum, Steel Focus, High Noon, ...). They always go on the rotation bar unless you set *Where* to *list*. |
-| **"any version"** | One entry for a buff the game has several of: *Momentum (any element)* counts any element's Momentum, *Ironclad (any version)* any of the game's Ironclads. *Kajas (all 4)* counts only when all four -kajas are on. |
+| **"any version"** | One entry for a buff the game has several of: *Momentum (any element)* counts any element's Momentum, *Ironclad (any version)* any of the game's Ironclads. *Kajas (all 4)* counts only when all four -kajas are on. Effects the game has several times under the same name (Panic, Poison, Charm, ...) are one entry too, counting any of them. |
+| **Debuff** | An effect that harms who has it: ailments, enemy-only debuffs, "... Down" effects. Debuffs have a red frame on the overlays. |
 | **no bar yet** | The game only says how long a buff has *left*, not how long it lasts. The app learns a buff's full length the first time it sees it put on or refreshed; until then the buff has no draining bar. Learned lengths are shared by all your characters. |
 
 ## The app window
@@ -110,7 +112,8 @@ also hides it while unlocked for dragging.
   buffs, buffs lasting this long or less go on the bar (default 60).
 - **Target frame**: *Effects that are off*: what to do with watched target effects that aren't on.
 - **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
-  **With their demons**, *Buffs that are off*.
+  **With their demons**, **Also every debuff on them** (every debuff on a member, red, so you
+  see what to cleanse; on for Enhancement and Support Bullet), *Buffs that are off*.
 - **Buffs that are off**: the short version of [The words](#the-words).
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
@@ -153,10 +156,30 @@ this session's DPS.
 window offers, one by one, and checks each payment.
 
 - **Stop once it has spent (macca)**: no new repair starts once this much is spent.
-- **Close the repair window afterwards**.
+- **Close the repair window afterwards** (on for new characters).
+
+**Repair kits.** A repair can fail on single durability points, and every failed point lowers
+the item's *maximum* durability. Repair kits win it back (never past the item's original
+maximum). Using a kit lists only the items that lost some, so an empty list means nothing was
+lost and no kit is spent.
+
+- **Ask to use repair kits after Repair All** (on for new characters): once the repairs are
+  done and the repair window is closed (by Repair All, or by you), if you hold kits, a small
+  window asks *Use repair kits now?*. **OK** opens the inventory (kits only work from there)
+  and uses kits on the first item the list shows, one after the other, until the list is empty,
+  the kits run out, or the most per run is reached. **Cancel** uses none.
+- **Also use Hyper repair tools, once the Repair Kits run out**: Repair Kits (a random amount)
+  always come first; *Repair Tool (Hyper)* and *(Hyper, Non-Trade)* (always 5 points) are only
+  used when this is ticked.
+- **Most kits per run**: the most kits one run may use (default 20).
 
 Repair All clicks the game's buttons like you would; automation may be against your server's
 rules, so check them first.
+
+**Never dropped, never sold.** CLEAR-B Overlay never drags an item out of your inventory (that
+drops it) and never sells anything. This is built in, not a setting: it can only click inside
+the repair window, the kit window and their confirm popups, and the only items it ever uses are
+repair kits. Anything else is refused before it reaches the game.
 
 ## In the game
 
@@ -166,10 +189,11 @@ rules, so check them first.
   the last 3 seconds; greyed while off.
 - **Target frame** (top middle): name, HP, and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
-- **Party frames** (left): each member's HP, MP and the buffs you keep up on them.
+- **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
+  want, every debuff on them. Hover an icon for what it is.
 - **DPS meter** (right): see [DPS meter tab](#dps-meter-tab).
 
-Every overlay has a **⚙** next to it: its quick settings. *Unlock to drag*, switch it on or off,
+Every overlay has a **⚙** in its header, on the right: its quick settings. *Unlock to drag*, switch it on or off,
 its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
 for now (*ticked off*) and their **Remind** boxes; the DPS meter's has *End fight*, *Reset* and
 its last fights. A click anywhere else closes the quick settings.

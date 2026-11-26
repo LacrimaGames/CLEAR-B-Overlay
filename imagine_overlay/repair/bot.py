@@ -159,8 +159,10 @@ def wait_for(what, read, timeout):
 def make_input(g, notify):
     """The bundle's checked mouse/keyboard for this client, with the game brought to the front
     (its clicks pause, "Paused: focus to resume", while the game is not the foreground window).
-    `notify(text)` gets the messages it would print."""
-    inp = g._input or I.Input(g.m, notify=notify)
+    `notify(text)` gets the messages it would print. It comes wrapped in safety.SafeInput:
+    clicks on the repair and kit windows only, never a drag."""
+    from ..safety import SafeInput
+    inp = SafeInput(g, g._input or I.Input(g.m, notify=notify))
     inp.bring_to_front()
     return inp
 
@@ -208,7 +210,7 @@ def repair_slot(g, inp, gui, window, slot):
     if not repairable(g, gui, cell):
         log.info("slot %s: greyed out (can't be repaired), skipped", slot)
         return 0
-    inp.click_control(cell, what=f"inventory slot {slot}")
+    inp.click_control(cell, what=f"inventory slot {slot}", inside=REPAIR_WINDOW)
     reacted = wait_for(f"a reaction to slot {slot}",
                        lambda: shown(g, CONFIRM_POPUP) or (enabled(gui, repair_button) and "button"),
                        REACT_TIMEOUT)
@@ -223,11 +225,11 @@ def confirm_repair(g, inp, gui, repair_button, what):
     before = macca(g)
     popup = shown(g, CONFIRM_POPUP)
     if not popup:
-        inp.click_control(repair_button, what="the Repair button")
+        inp.click_control(repair_button, what="the Repair button", inside=REPAIR_WINDOW)
         popup = wait_for("the confirm popup", lambda: shown(g, CONFIRM_POPUP), GUI_TIMEOUT)
         if not popup:
             raise Stop(f"{what}: Repair opened no confirm popup")
-    inp.click_control(popup_confirm_button(g, gui, popup), what="the confirm button")
+    inp.click_control(popup_confirm_button(g, gui, popup), what="the confirm button", inside=CONFIRM_POPUP)
     paid = wait_for("macca to drop", lambda: macca(g) < before, PAID_TIMEOUT)
     closed = wait_for("the popup to close", lambda: not shown(g, CONFIRM_POPUP), GUI_TIMEOUT)
     if not paid:
@@ -244,6 +246,6 @@ def close_repair_window(g, inp, gui):
     if not window:
         return
     _, _, close_button = repair_window_parts(g, gui, window)
-    inp.click_control(close_button, what="the Close button")
+    inp.click_control(close_button, what="the Close button", inside=REPAIR_WINDOW)
     if not wait_for("the repair window to close", lambda: not shown(g, REPAIR_WINDOW), GUI_TIMEOUT):
         raise Stop("Close did not close the repair window")

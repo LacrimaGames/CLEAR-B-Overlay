@@ -5,12 +5,19 @@ them must be on), or a buff the game has in several versions (Momentum per eleme
 Ironclads), where any one counts. Bundles get IDs above every real status ID and are added to
 the status table, so the picker, icons and overlay treat them like any other buff.
 
+Besides the bundles written here, every name the game's status table has more than once (Panic,
+Poison, Charm, ...: the same effect from different sources) becomes one bundle when the table is
+read (status.merge_same_names): one row in the picker that counts any version. MERGED maps each
+of those statuses to its bundle, and canonical() and merge_settings() move IDs onto it.
+
 A class preset lists the buffs a class wants to watch: on the character, on its partner, on
 party members, or on the target. ROTATION lists the buffs that belong on the rotation bar.
 """
 from dataclasses import dataclass
 
 BUNDLE_BASE = 1_000_000      # bundle IDs start here; real status IDs stay far below
+MERGE_BASE = 2_000_000       # same-name bundles: MERGE_BASE + their lowest member's ID
+MERGED = {}                  # {status ID: its same-name bundle}, filled when the table is read
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,42 @@ BUNDLES = {
 KAJAS, MOMENTUM, FULL_MOMENTUM, ARCANE_OVERDRIVE, ETHEREAL, ARCANE_BURN, IRONCLAD, ASSAULT, \
     SUPER_ARMOR, SUMMON_SYNCHRO, OFFENSE_UP, CRITICAL_UP, FOUR_WOUNDS, SPEED_EX = \
     (BUNDLE_BASE + i for i in range(1, 15))
+
+
+def canonical(sid):
+    """The ID to watch for `sid`: its same-name bundle if it has one."""
+    return MERGED.get(sid, sid)
+
+
+def in_rotation(sid):
+    """Whether `sid` is a rotation buff (a same-name bundle is one when a version is)."""
+    return sid in ROTATION or (sid >= MERGE_BASE and sid in BUNDLES and bool(BUNDLES[sid].members & ROTATION))
+
+
+SID_LISTS = ("buff_watch_you", "buff_watch_partner", "buff_watch_party", "buff_watch_target",
+             "buff_hidden_you", "buff_hidden_partner", "buff_show_off")
+
+
+def merge_settings(settings):
+    """Move a character's watched IDs onto their same-name bundles; True if anything changed."""
+    if not MERGED:
+        return False
+    changed = False
+    for key in SID_LISTS:
+        old = settings.get(key)
+        if not isinstance(old, list):
+            continue
+        new = list(dict.fromkeys(canonical(sid) for sid in old))
+        if new != old:
+            settings[key], changed = new, True
+    place = settings.get("buff_place")
+    if isinstance(place, dict):
+        new = {}
+        for key, value in place.items():
+            new.setdefault(str(canonical(int(key))) if key.isdigit() else key, value)
+        if new != place:
+            settings["buff_place"], changed = new, True
+    return changed
 
 
 def pick(bundle, current):
@@ -174,7 +217,12 @@ def preset_watch(classes, demon_classes):
         lists["target"] += _resolve(c.target, chosen)
     if chosen:
         lists["target"] += ENEMY
-    return {who: list(dict.fromkeys(ids)) for who, ids in lists.items()}
+    return {who: list(dict.fromkeys(canonical(sid) for sid in ids)) for who, ids in lists.items()}
+
+
+def supports(classes):
+    """Whether any of these classes buffs others (Enhancement, Support Bullet)."""
+    return any(BY_KEY[k].supports for k in classes if k in BY_KEY)
 
 
 def apply_classes(settings, classes, demon_classes):
@@ -192,7 +240,7 @@ def apply_classes(settings, classes, demon_classes):
                                               if sid in settings[f"buff_watch_{who}"]]
     if new["partner"]:
         settings["buffs_partner"] = True
-    settings["party_enabled"] = any(BY_KEY[k].supports for k in classes if k in BY_KEY)
+    settings["party_enabled"] = settings["party_debuffs"] = supports(classes)
     settings["classes"] = [c.key for c in CLASSES if c.key in set(classes)]
     settings["classes_demon"] = [k for k in settings["classes"] if k in set(demon_classes)
                                  and BY_KEY[k].demon_option]
