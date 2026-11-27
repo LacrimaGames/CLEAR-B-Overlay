@@ -64,6 +64,7 @@ GLOBAL_DEFAULTS = {
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
+    "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -1441,7 +1442,7 @@ class App:
             client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
             return
         self.busy = client
-        client.repair.say("Repairing...")
+        client.repair.say("Repairing, hands off...")
         for c in self.clients.values():
             c.repair.draw()
         settings = dict(self.char_settings(client.name))
@@ -1457,7 +1458,7 @@ class App:
                 inp = RB.make_input(g, notify=lambda text: send("say", text))
                 spent, repaired = RB.repair_all_open(
                     g, inp, gui, settings["max_macca"],
-                    progress=lambda done, total: send("say", f"Repairing {done + 1}/{total}..."))
+                    progress=lambda done, total: send("say", f"Repairing {done + 1}/{total}, hands off"))
                 if settings["close_after"]:
                     RB.close_repair_window(g, inp, gui)
                 held = KITS.kits_held(g, settings["kits_use_hyper"]) if settings["kits_after_repair"] else 0
@@ -1466,8 +1467,13 @@ class App:
             log.error("%s: Repair All stopped: %s", client.label(), e)
             send("fail", str(e))
         except Exception as e:
-            log.exception("%s: Repair All crashed", client.label())
-            send("fail", f"{type(e).__name__}: {e}")
+            why = RB.why_stopped(e)
+            if why:                              # a click given up on: the mouse moved, ...
+                log.error("%s: Repair All stopped: %s (%s: %s)", client.label(), why[1], type(e).__name__, e)
+                send("fail", why[1], why[0])
+            else:
+                log.exception("%s: Repair All crashed", client.label())
+                send("fail", f"{type(e).__name__}: {e}")
 
     def work_kits(self, client, settings):
         """Use repair kits (in its own thread, like work)."""
@@ -1479,15 +1485,20 @@ class App:
                 inp = RB.make_input(g, notify=lambda text: send("say", text))
                 used, why = KITS.use_kits(
                     g, inp, gui, settings["kits_most"], settings["kits_use_hyper"],
-                    progress=lambda n: send("say", f"Using repair kits ({n} used)..."))
+                    progress=lambda n: send("say", f"Kits: {n} used, hands off"))
             log.info("%s: repair kits: %s used, %s", client.label(), used, why)
             send("kits_done", used, why)
         except RB.Stop as e:
             log.error("%s: repair kits stopped: %s", client.label(), e)
             send("fail", str(e))
         except Exception as e:
-            log.exception("%s: repair kits crashed", client.label())
-            send("fail", f"{type(e).__name__}: {e}")
+            why = RB.why_stopped(e)
+            if why:
+                log.error("%s: repair kits stopped: %s (%s: %s)", client.label(), why[1], type(e).__name__, e)
+                send("fail", why[1], why[0])
+            else:
+                log.exception("%s: repair kits crashed", client.label())
+                send("fail", f"{type(e).__name__}: {e}")
 
     def _ask_kits_when_closed(self, client, held, since):
         """Ask about the kits once the repair window is closed (by the run or by the user)."""
@@ -1510,7 +1521,7 @@ class App:
         T.label(win, "Use repair kits now?", font=T.FONT_HEAD).pack(anchor="w", padx=16, pady=(14, 4))
         T.label(win, fg=T.MUTED, text=f"{client.label()} holds {held} kit{'s' if held != 1 else ''}. OK opens the "
                          f"inventory and uses kits until nothing is left to restore (at most "
-                         f"{settings['kits_most']}).", wraplength=300, justify="left").pack(
+                         f"{settings['kits_most']}). Keep the mouse still while it works.", wraplength=300, justify="left").pack(
             anchor="w", padx=16)
         buttons = tk.Frame(win, bg=T.CARD)
         buttons.pack(fill="x", padx=16, pady=(12, 14))
@@ -1524,7 +1535,7 @@ class App:
                 client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
                 return
             self.busy = client
-            client.repair.say("Using repair kits...")
+            client.repair.say("Using kits, hands off...")
             for c in self.clients.values():
                 c.repair.draw()
             threading.Thread(target=self.work_kits, args=(client, settings), daemon=True).start()
@@ -1568,8 +1579,8 @@ class App:
             used, why = data
             client.repair.say(f"{used} kit{'s' if used != 1 else ''} used: {why}" if used
                               else why[:1].upper() + why[1:], result=True)
-        else:
-            client.repair.say("Stopped, see overlay.log", result=True)
+        else:                                    # "fail": (full reason[, short one for the button])
+            client.repair.say(data[1] if len(data) > 1 else "Stopped, see overlay.log", result=True)
         for c in self.clients.values():
             c.repair.draw()
 

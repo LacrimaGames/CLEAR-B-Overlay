@@ -24,8 +24,11 @@ Each character at a glance, on the first tab:
 - **The character**: its picture, name, level and classes. **Refresh picture** tells you what
   to open, and **Change classes** picks the character's classes again, for instance after
   switching builds.
-- **Top 3 parses**: your three best fights on every dungeon and boss, with their DPS, rank and
-  date. They stay until a better parse beats one; **Forget top 3** clears them.
+- **Top 3 parses**: your three best fights on every dungeon and boss, with their DPS, rank,
+  biggest hit, biggest hit total (one attack with its Technical Attack and Pursuit added up),
+  clear time and date: first a podium of your three best across all of them (gold, silver,
+  bronze), then each dungeon and boss on one row with its #1; click a row to open its #1 to #3. They stay until a better parse beats one; **Forget
+  top 3** clears them.
 - **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
   bar on the right.
 
@@ -193,7 +196,8 @@ Settings, learned buff durations, the DPS history and the log are kept in
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
 - **Repair All** is the one thing that acts in the game: it clicks the game's own buttons with
-  the real mouse, like you would, and stops if anything doesn't react as expected. Using
+  the real mouse, like you would, and stops if anything doesn't react as expected (moving
+  the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
 - **Never dropped, never sold.** It can't drag an item out of your inventory (which drops it)
   or sell anything: every action goes through `imagine_overlay/safety.py`, which only lets

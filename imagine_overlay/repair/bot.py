@@ -41,6 +41,28 @@ class Stop(Exception):
     """The run can't go on; the message says why."""
 
 
+# The bundle's mouse moves the pointer onto a button and only presses once the game itself
+# reports that button under the pointer, so a pointer moved away (by the player) is never a
+# click somewhere else: after a few corrections the click gives up with one of these.
+def why_stopped(error):
+    """(short, full) plain reason for a click the bundle gave up on, or None if `error` isn't
+    one. The short one fits under the Repair All button."""
+    if isinstance(error, I.ClientGone):
+        return "Stopped: game closed", "the game closed"
+    if isinstance(error, I.Loading):
+        return "Stopped: loading screen", "the game was loading"
+    if isinstance(error, I.Gone):
+        return "Stopped: window closed", "the window it was clicking in closed"
+    if isinstance(error, I.NotHovered):          # InFront too
+        return ("Stopped: the mouse moved", "the mouse moved, or another window covered the button, "
+                "while it was clicking. Nothing was clicked by mistake; keep the mouse still and start "
+                "it again")
+    if isinstance(error, (I.CantClick, I.NotClickable)):
+        return ("Stopped: click not taken", "the game didn't take a click. Nothing was clicked by "
+                "mistake; start it again")
+    return None
+
+
 # ---------------------------------------------------------------- reading the GUI
 
 def describe(gui, obj):

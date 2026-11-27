@@ -3,6 +3,30 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.1
+
+- Repair All and repair kits: moving the mouse while they work stops them with "Stopped: the
+  mouse moved" under the button (nothing is ever clicked by mistake: a click only happens once
+  the game shows the right button under the pointer). Before, it said only "Stopped, see
+  overlay.log", and the log called it a crash. The status says "hands off" while they work,
+  and the kits window asks to keep the mouse still.
+- Dashboard: the top parses as a podium (your three best, each from a different dungeon or
+  boss), then every dungeon and boss with its own #1 to #3, marked with the game's own gold,
+  silver and bronze boxes (read from the game folder). As before, a parse that beats one of a
+  dungeon's three takes its place, and one that doesn't is ignored. Each parse shows its DPS,
+  biggest hit, biggest hit total, clear time (a dungeon from the first hit to the boss boxes,
+  walks included) and date, in columns. Every dungeon and boss gets one row with its #1 (and
+  #2 and #3 in short); a click opens it to all three. All of them are listed, sorted by best
+  DPS, name or latest parse.
+- The DPS meter keeps each fight's biggest hit total: the biggest attack with its "Also dealt"
+  extras (Technical Attack, Pursuit) added up. It is in shared parse files too.
+- A dungeon is one entry even when a run got a room's name instead of the dungeon's (when the
+  game's "You have entered" message wasn't seen): "Masakado" counts as Mound of Masakado.
+  Such names are built in where known and learned during runs (zone_aliases.json); runs
+  already kept under the room's name join their dungeon's top 3.
+- Without IMAGINATION, the start-up message explains what to do: install IMAGINATION, start it
+  once, start CLEAR-B Overlay again.
+
 ## 1.6.0
 
 - Dashboard (a new first tab) for each character: its picture, name, level and classes,

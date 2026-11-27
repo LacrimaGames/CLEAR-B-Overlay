@@ -153,6 +153,55 @@ def place(zone, name):
     return name or ""
 
 
+# A dungeon's rooms can be named apart from the dungeon (Mound of Masakado's last room is
+# "Masakado"), and a run is named after a room when the game's "You have entered" message
+# wasn't seen. Such a room name stands for its dungeon: built in where known, and learned
+# when a run with the game's name passes the room (zone_aliases.json).
+ALIASES_PATH = os.path.join(DATA_DIR, "zone_aliases.json")
+BUILT_IN_ALIASES = {"Masakado": "Mound of Masakado"}
+_aliases = None
+
+
+def aliases():
+    global _aliases
+    if _aliases is None:
+        _aliases = dict(BUILT_IN_ALIASES)
+        try:
+            with open(ALIASES_PATH, encoding="utf-8") as f:
+                saved = json.load(f)
+            _aliases.update({k: v for k, v in saved.items() if isinstance(k, str) and isinstance(v, str)})
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            log.warning("zone_aliases.json unreadable (%s); using the built-in ones", e)
+    return _aliases
+
+
+def canonical(name):
+    """The dungeon a run's name stands for ("Masakado" -> "Mound of Masakado")."""
+    return aliases().get(name, name) if name else name
+
+
+def learn_alias(room, dungeon):
+    """A run the game named `dungeon` passed a room the zone table names `room`: when that room
+    name is part of the dungeon's name (not a floor or boss of its own), it stands for it."""
+    if not room or not dungeon or room == dungeon or not room.strip("? "):
+        return False
+    words = set(dungeon.lower().replace("(", " ").replace(")", " ").split())
+    if not set(room.lower().replace("(", " ").replace(")", " ").split()) <= words:
+        return False
+    if aliases().get(room) == dungeon:
+        return False
+    _aliases[room] = dungeon
+    try:
+        atomic_write(ALIASES_PATH, json.dumps({k: v for k, v in _aliases.items() if BUILT_IN_ALIASES.get(k) != v},
+                                              ensure_ascii=False, indent=0))
+    except Exception as e:
+        log.debug("zone_aliases.json not saved: %s", e)
+    log.info("zone name %r stands for %r", room, dungeon)
+    return True
+
+
 def short(name):
     """The dungeon's name for the meter: with a tag, its first word and the tag ("Shibuya (!)"
     for "Shibuya Quartz (!)"); without one, the whole name ("Mound of Masakado")."""

@@ -10,6 +10,7 @@ import json
 import logging
 import os
 
+from .. import zones
 from ..storage import DATA_DIR, atomic_write
 from .history import fight_dps
 
@@ -20,9 +21,10 @@ COUNTINGS = (True, False)            # with the demon's damage, and without
 
 
 def encounter(entry):
-    """What a parse is ranked within: the dungeon of a run, else its main target."""
+    """What a parse is ranked within: the dungeon of a run (by the name it stands for: a run
+    named after a room counts for its dungeon), else its main target."""
     if entry.get("run") is True and isinstance(entry.get("place"), str) and entry["place"].strip("? "):
-        return entry["place"]
+        return zones.canonical(entry["place"])
     return entry.get("target") or ""
 
 
@@ -59,7 +61,10 @@ class Records:
         enc = encounter(entry)
         if not name or not enc or not entry.get("total"):
             return False
-        parses = self.data.setdefault(name, {}).setdefault(enc, [])
+        kept = self.data.setdefault(name, {})
+        for key in [k for k in kept if k != enc and zones.canonical(k) == enc]:
+            kept.setdefault(enc, []).extend(kept.pop(key))       # kept under another name of it
+        parses = kept.setdefault(enc, [])
         if any(_same(p, entry) for p in parses):
             return False
         parses.append(entry)
@@ -76,11 +81,11 @@ class Records:
 
     def top(self, name, enc, demon):
         """The best parses (at most 3) on `enc`, best first, counted the given way."""
-        parses = self.data.get(name, {}).get(enc, [])
+        parses = [p for key, ps in self.data.get(name, {}).items() if zones.canonical(key) == enc for p in ps]
         return sorted(parses, key=lambda p: -fight_dps(p, demon))[:TOP]
 
     def encounters(self, name):
-        return list(self.data.get(name, {}))
+        return list(dict.fromkeys(zones.canonical(k) for k in self.data.get(name, {})))
 
     def place_of(self, name, entry, demon):
         """1, 2 or 3 if `entry` is in its encounter's top 3 (counted the given way), else None."""

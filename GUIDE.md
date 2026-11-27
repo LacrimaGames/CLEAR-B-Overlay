@@ -17,7 +17,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 ## Getting started
 
 1. Install [IMAGINATION](https://github.com/tcadamson/IMAGINATION) and start it once. CLEAR-B
-   Overlay reads the game through it.
+   Overlay reads the game through it (through the bot bundle IMAGINATION downloads when it
+   starts). Without it, CLEAR-B Overlay doesn't start, and says so.
 2. Start `CLEAR-B Overlay.exe` and log in to the game. Your characters appear on the left of the
    app window, each with its own settings.
 3. Every character needs its **classes**: the first time it shows up (or the first time after
@@ -68,6 +69,19 @@ buffs**, split into those on the rotation bar and the long ones in the buff list
   backdrop taken out, and keeps it. It does this every time you open that window on the VA
   Costume tab; turn the character with the mouse first if you like. The app never clicks or
   types anything for this; it only copies what the game window shows.
+- **Top 3 parses**: first a podium: your three best parses, each from a different dungeon or
+  boss, with the game's gold, silver and bronze boxes. Then every dungeon and boss, one row
+  each: its #1, with #2 and #3 in short under its name. Click a row to open it to all three
+  (click again to close it). **Sort** switches the list between best DPS, name and the
+  latest parse. A new parse that beats one of a dungeon's three takes its place (the slowest
+  drops out); one that doesn't is ignored. **Forget top 3** clears them all. Each parse shows:
+  - **DPS**: by the fight clock (how hard you hit while fighting), with its rank; the top 3
+    are ordered by it.
+  - **Biggest hit**: the biggest single hit in it.
+  - **Biggest hit total**: the biggest attack with its extras added up: the hit and its
+    Technical Attack and Pursuit (*–* for fights from before version 1.6.1).
+  - **Clear time**: how long it took by the clock: a dungeon from your first hit to the boss
+    boxes, walks included; a boss fight from your first hit to your last.
 - **Change classes** (next to the class names): pick this character's classes again, for
   instance after switching builds. Buffs the old classes added go, the new classes' buffs
   come, buffs you picked by hand stay.
@@ -229,6 +243,13 @@ lost and no kit is spent.
 Repair All clicks the game's buttons like you would; automation may be against your server's
 rules, so check them first.
 
+**Keep the mouse still while it works** (the status next to the button says *hands off*). It
+moves the pointer onto each button and only clicks once the game itself shows that button
+under the pointer, so if you move the mouse, nothing is clicked by mistake: it puts the
+pointer back a couple of times, and if it still can't, it stops (*Stopped: the mouse moved*).
+Just start it again; items already repaired stay repaired, and a confirm popup it left open
+you can answer yourself. The same goes for repair kits.
+
 **Never dropped, never sold.** CLEAR-B Overlay never drags an item out of your inventory (that
 drops it) and never sells anything. This is built in, not a setting: it can only click inside
 the repair window, the kit window and their confirm popups, and the only items it ever uses are
@@ -277,8 +298,11 @@ its last fights. A click anywhere else closes the quick settings.
 ## Questions
 
 **Nothing shows over the game.** The overlays show while the game window is in front. Check
-that IMAGINATION is installed and was started once, and that your character is logged in (it
-has a green dot in the app).
+that your character is logged in (it has a green dot in the app).
+
+**"CLEAR-B Overlay can't start: ... run IMAGINATION once".** Install IMAGINATION, start it once
+(it downloads what CLEAR-B Overlay reads the game with; you can close it again), then start
+CLEAR-B Overlay again.
 
 **A buff has no bar.** Its length isn't learned yet: put it on (or refresh it) once while the app runs.
 

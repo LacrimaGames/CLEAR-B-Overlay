@@ -809,7 +809,7 @@ class FightCurves(unittest.TestCase):
 
         class Hit:
             def __init__(self, source, amount, part="Hits", target="Boss"):
-                self.source, self.amount, self.part, self.target = source, amount, part, target
+                self.source, self.amount, self.part, self.target, self.main = source, amount, part, target, True
 
         f = MT.Fight(100.0, 5.0, wall=1.0)
         f.add(Hit("you", 300), 100.2)
@@ -896,6 +896,54 @@ class TopParsesAndRanks(unittest.TestCase):
         finally:
             shutil.rmtree(d)
 
+    def test_clear_time_and_the_biggest_attack(self):
+        from imagine_overlay.dps.history import biggest_total, clear_seconds, fight_dps, summary
+        from imagine_overlay.dps.meter import Fight, Parser
+        run = dict(self.parse(1000, 1, place="Mound of Masakado"), run_seconds=118.0)   # 10 s of fight clock
+        self.assertEqual((fight_dps(run, True), clear_seconds(run)), (1000, 118.0))
+        self.assertIsNone(biggest_total(run))                               # older fights: not kept
+        # one attack is its hit and its "Also dealt" extras; the demon's are its own attacks
+        p, f = Parser("Hero"), Fight(0.0, 5.0)
+        for i, line in enumerate(("Hero dealt 40000 damage to Nue",
+                                  "Also dealt 30000 damage with Technical Attack and 20000 damage with Pursuit",
+                                  "Hero dealt 52000 damage to Nue",
+                                  "Samael dealt 99000 damage to Nue", "Also dealt 99000 damage with Pursuit",
+                                  "Hero dealt 10000 damage to Nue", "Also dealt 5000 damage with Pursuit")):
+            for h in p.hits(line):
+                f.add(h, float(i))
+        e = summary(f)
+        self.assertEqual((e["max"], biggest_total(e)), (99000, 198000))     # the demon's: 99000 + 99000
+        self.assertGreaterEqual(biggest_total(e), e["max"])
+        fight = dict(self.parse(1000, 2), curve={"you": [5] * 25, "demon": [1] * 20})    # first to last hit: 25 s
+        self.assertEqual(clear_seconds(fight), 25.0)
+        self.assertEqual(clear_seconds(self.parse(1000, 3)), 10.0)      # no curve (older fights): the fight clock
+
+    def test_one_dungeon_under_two_names_is_one_top_3(self):
+        from imagine_overlay import zones as Z
+        from imagine_overlay.dps.records import Records, encounter
+        d = tempfile.mkdtemp()
+        saved_path, saved = Z.ALIASES_PATH, Z._aliases
+        Z.ALIASES_PATH, Z._aliases = os.path.join(d, "zone_aliases.json"), None
+        try:
+            # built in: Mound of Masakado's last room is "Masakado"
+            self.assertEqual(Z.canonical("Masakado"), "Mound of Masakado")
+            r = Records(os.path.join(d, "dps_records.json"))
+            for dps, place, when in ((131, "Masakado", 1), (130, "Mound of Masakado", 2), (123, "Mound of Masakado", 3),
+                                     (100, "Mound of Masakado", 4)):
+                r.add("Hero", self.parse(dps, when, place=place))
+            self.assertEqual(r.encounters("Hero"), ["Mound of Masakado"])          # one dungeon, not two
+            self.assertEqual([p["dps"] for p in r.top("Hero", "Mound of Masakado", True)], [131, 130, 123])
+            self.assertEqual(encounter(self.parse(1, 9, place="Masakado")), "Mound of Masakado")
+            # learned: a room whose name is part of the dungeon's; never a floor or boss of its own
+            self.assertTrue(Z.learn_alias("Tunnels", "Suginami Tunnels"))
+            self.assertFalse(Z.learn_alias("Dark Babel (Floor of Reason)", "Dark Babel"))
+            self.assertFalse(Z.learn_alias("???", "Mound of Masakado"))
+            Z._aliases = None                                                       # read back from the file
+            self.assertEqual((Z.canonical("Tunnels"), Z.canonical("Floor of Reason")), ("Suginami Tunnels", "Floor of Reason"))
+        finally:
+            Z.ALIASES_PATH, Z._aliases = saved_path, saved
+            shutil.rmtree(d)
+
     def test_ranks_follow_the_table(self):
         from imagine_overlay.dps import ranking
         refs = [100, 200, 300, 400]
@@ -967,6 +1015,41 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(alpha(5, 5), 0)                  # backdrop: see-through
         self.assertEqual(alpha(70, 50), 255)              # the figure
         self.assertEqual(alpha(90, 110), 255)             # its black shirt stays
+
+    def test_many_dungeons_are_all_listed_and_sorted(self):
+        import types
+        from imagine_overlay import dashboard as D
+        from imagine_overlay.dps.records import Records
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            r = Records(path=os.path.join(tempfile.mkdtemp(), "r.json"))
+            for i in range(20):                       # 20 dungeons, three parses each
+                for k in range(3):
+                    r.add("Hero", {"when": 1000 + i * 10 + k, "seconds": 10.0, "total": (100 + i) * 10 - k,
+                                   "you": (100 + i) * 10 - k, "parts": {}, "target": "x", "hits": 1, "max": 1,
+                                   "run": True, "place": f"Dungeon {i:02d}"}, save=False)
+            s = {"dps_demon": "included", "buffs_partner": False, "buff_watch_you": [], "buff_hidden_you": [],
+                 "classes": [], "level": 0}
+            app = types.SimpleNamespace(settings={"dashboard_sort": "dps"}, char_settings=lambda n: s,
+                                        dps_records=r, durations=types.SimpleNamespace(full=lambda sid: None),
+                                        status_table=lambda: {}, portrait_asked=None)
+            d = D.Dashboard(app, root)
+            tops = d._data("Hero")["tops"]
+            self.assertEqual(len(tops), 20)                                   # none cut off
+            self.assertEqual(tops[0][0], "Dungeon 19")                        # best DPS first
+            app.settings["dashboard_sort"] = "name"
+            self.assertEqual(d._data("Hero")["tops"][0][0], "Dungeon 00")
+            app.settings["dashboard_sort"] = "latest"
+            self.assertEqual(d._data("Hero")["tops"][0][0], "Dungeon 19")
+            d.app.current = "Hero"
+            d.refresh = lambda force=False: None
+            d._toggle("Dungeon 03")
+            self.assertEqual(d._data("Hero")["open"], ["Dungeon 03"])         # opened
+            d._toggle("Dungeon 03")
+            self.assertEqual(d._data("Hero")["open"], [])                     # closed again
+        finally:
+            root.destroy()
 
     def test_the_level_and_the_settings(self):
         import types
@@ -1062,6 +1145,37 @@ class NothingHangsOrStaysOn(unittest.TestCase):
             self.assertEqual(len(shown), 2)
         finally:
             root.destroy()
+
+
+class WithoutImagination(unittest.TestCase):
+    def test_no_imagination_means_a_clear_message_not_a_start(self):
+        d = tempfile.mkdtemp()
+        try:
+            env = dict(os.environ, IMAGINATION_USER_DIRECTORY=d)       # an IMAGINATION never started
+            code = "import imagine_overlay.bundle"
+            r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True,
+                               timeout=60)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("run IMAGINATION once", r.stderr)
+            with open(os.path.join(ROOT, "run.pyw"), encoding="utf-8") as f:
+                start = f.read()
+            self.assertIn("github.com/tcadamson/IMAGINATION", start)     # the message says where to get it
+        finally:
+            shutil.rmtree(d)
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class MouseMovedWhileRepairing(unittest.TestCase):
+    def test_a_click_given_up_on_reads_plainly(self):
+        from imagine_overlay.bundle import input_ as I
+        from imagine_overlay.repair import bot as RB
+        for error, short in ((I.NotHovered("x"), "Stopped: the mouse moved"), (I.InFront("x", 1), "Stopped: the mouse moved"),
+                             (I.Gone("x"), "Stopped: window closed"), (I.Loading("x"), "Stopped: loading screen"),
+                             (I.CantClick("x"), "Stopped: click not taken")):
+            self.assertEqual(RB.why_stopped(error)[0], short, type(error).__name__)
+            self.assertLessEqual(len(short), 25)        # fits under the Repair All button
+        self.assertIn("Nothing was clicked by mistake", RB.why_stopped(I.NotHovered("x"))[1])
+        self.assertIsNone(RB.why_stopped(ValueError("x")))
 
 
 class ScrollBars(unittest.TestCase):

@@ -34,6 +34,7 @@ class Hit:
     part: str          # "Hits", "Technical Attack", "Pursuit", ... ("Demon" for every demon hit)
     amount: int
     target: str
+    main: bool = True  # a "dealt ... damage to" line; False for an "Also dealt" extra of it
 
 
 class Parser:
@@ -53,7 +54,7 @@ class Parser:
         m = ALSO.match(line)
         if m and self.last:
             source, target = self.last
-            return [Hit(source, name.strip() if source == "you" else DEMON, int(amount), target)
+            return [Hit(source, name.strip() if source == "you" else DEMON, int(amount), target, main=False)
                     for amount, name in EXTRA.findall(m["rest"])]
         return []
 
@@ -97,6 +98,8 @@ class Fight:
     targets: dict = field(default_factory=dict)     # target -> damage
     hits: int = 0
     biggest: tuple = (0, "")                        # (amount, part)
+    attacks: dict = field(default_factory=dict)     # source -> its attack going on: hit and extras so far
+    biggest_total: int = 0                          # the biggest attack, hit and extras added up
     seconds: dict = field(default_factory=dict)     # source -> {second since the start: damage}
     ended: bool = False
     wall: float = 0.0                               # when it started, as a date (time.time())
@@ -132,6 +135,11 @@ class Fight:
             self.hits += 1
         if hit.amount > self.biggest[0]:
             self.biggest = (hit.amount, hit.part)
+        # one attack: its hit, then its "Also dealt" extras (yours and your demon's apart, like
+        # the biggest hit, which can be either's)
+        attack = hit.amount if hit.main else self.attacks.get(hit.source, 0) + hit.amount
+        self.attacks[hit.source] = attack
+        self.biggest_total = max(self.biggest_total, attack)
         per = self.seconds.setdefault(hit.source, {})
         second = int(now - self.start)
         per[second] = per.get(second, 0) + hit.amount

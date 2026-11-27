@@ -76,6 +76,76 @@ def read_tga(path):
     return w, h, b"".join(rows)
 
 
+def read_dds(path):
+    """(width, height, RGBA bytes top row first) of a DXT1 or DXT5 DDS texture (the largest
+    image in it)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"DDS ":
+        raise ValueError("not a DDS file")
+    h, w = struct.unpack_from("<II", data, 12)
+    four = data[84:88]
+    if four not in (b"DXT1", b"DXT5") or not (0 < w <= 1024 and 0 < h <= 1024):
+        raise ValueError(f"unsupported DDS ({four!r}, {w}x{h})")
+    block = 8 if four == b"DXT1" else 16
+    out = bytearray(w * h * 4)
+    pos = 128
+
+    def rgb565(c):
+        return ((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31
+
+    for by in range(0, h, 4):
+        for bx in range(0, w, 4):
+            alphas = None
+            if four == b"DXT5":
+                a0, a1 = data[pos], data[pos + 1]
+                bits = int.from_bytes(data[pos + 2:pos + 8], "little")
+                if a0 > a1:
+                    table = [a0, a1] + [((7 - i) * a0 + i * a1) // 7 for i in range(1, 7)]
+                else:
+                    table = [a0, a1] + [((5 - i) * a0 + i * a1) // 5 for i in range(1, 5)] + [0, 255]
+                alphas = [table[(bits >> (3 * i)) & 7] for i in range(16)]
+                pos += 8
+            c0, c1, idx = struct.unpack_from("<HHI", data, pos)
+            pos += 8
+            p0, p1 = rgb565(c0), rgb565(c1)
+            if c0 > c1 or four == b"DXT5":
+                colors = [p0, p1, tuple((2 * a + b) // 3 for a, b in zip(p0, p1)),
+                          tuple((a + 2 * b) // 3 for a, b in zip(p0, p1))]
+                clear = None
+            else:
+                colors = [p0, p1, tuple((a + b) // 2 for a, b in zip(p0, p1)), (0, 0, 0)]
+                clear = 3
+            for i in range(16):
+                x, y = bx + i % 4, by + i // 4
+                if x < w and y < h:
+                    k = (idx >> (2 * i)) & 3
+                    r, g, b = colors[k]
+                    a = alphas[i] if alphas else (0 if k == clear else 255)
+                    o = (y * w + x) * 4
+                    out[o:o + 4] = bytes((r, g, b, a))
+    return w, h, bytes(out)
+
+
+def shrink(w, h, rgba, nw, nh):
+    """`rgba` (w x h) scaled down to nw x nh by averaging, so it stays smooth."""
+    out = bytearray(nw * nh * 4)
+    for y in range(nh):
+        y0, y1 = y * h // nh, max(y * h // nh + 1, (y + 1) * h // nh)
+        for x in range(nw):
+            x0, x1 = x * w // nw, max(x * w // nw + 1, (x + 1) * w // nw)
+            r = g = b = a = n = 0
+            for yy in range(y0, y1):
+                row = yy * w
+                for xx in range(x0, x1):
+                    i = (row + xx) * 4
+                    pa = rgba[i + 3]
+                    r += rgba[i] * pa; g += rgba[i + 1] * pa; b += rgba[i + 2] * pa; a += pa; n += 1
+            o = (y * nw + x) * 4
+            out[o:o + 4] = bytes((r // a, g // a, b // a, a // n)) if a else bytes(4)
+    return bytes(out)
+
+
 def png(w, h, rgba):
     def chunk(tag, body):
         return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
@@ -135,6 +205,28 @@ class Icons:
                     log.debug("can't read icon %s (%s): %s", number, path, e)
             self.images[number] = image
         return self.images[number] or self.blank
+
+    MEDAL_FILES = {1: "shop_A49_0368a.dds", 2: "shop_A49_0370a.dds", 3: "shop_A49_0369a.dds"}   # gold, silver, bronze
+
+    def medal(self, place, size):
+        """The game's own gold, silver or bronze box for places 1 to 3, `size` pixels wide, or
+        None until the game folder is known (or if the file can't be read)."""
+        key = f"medal:{place}:{size}"
+        if key not in self.images:
+            image = None
+            if self.game_dir and place in self.MEDAL_FILES:
+                path = os.path.join(self.game_dir, "Interface", "tga", self.MEDAL_FILES[place])
+                try:
+                    w, h, rgba = read_dds(path)
+                    nh = max(1, round(size * h / w))
+                    image = tk.PhotoImage(master=self.root, data=png(size, nh, shrink(w, h, rgba, size, nh)),
+                                          format="png")
+                except (OSError, ValueError, IndexError, struct.error, tk.TclError) as e:
+                    log.debug("can't read the medal %s (%s): %s", place, path, e)
+            if image is None and not self.game_dir:
+                return None                       # not known yet: try again later
+            self.images[key] = image
+        return self.images[key]
 
     def dot(self, color):
         """A round dot the size of an icon, e.g. for the picker's "Active now" group."""

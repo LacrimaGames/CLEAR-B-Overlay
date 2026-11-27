@@ -135,9 +135,11 @@ class DpsFrame(Floating):
                 f = None
         self.zone = zone
         if f is not None and f.run is not None:
+            said = self.entered[1] if self.entered and self.entered[0] == f.run else ""
             if not f.place.strip("? "):           # not known yet, or hidden ("???")
-                said = self.entered[1] if self.entered and self.entered[0] == f.run else ""
-                f.place = said or zones.place(zone, name)
+                f.place = said or zones.canonical(zones.place(zone, name))
+            if said:                              # a room named apart from its dungeon: remember it
+                zones.learn_alias(zones.place(zone, name), said)
             self._look_for_clear(now, f)
             return                           # a run doesn't end with its enemies
         if f is not None and f is not self.kill_fight:

@@ -19,7 +19,7 @@ from .records import encounter
 FORMAT = "clear-b-parse"
 VERSION = 1
 SUFFIX = ".clearb-parse"
-FIELDS = ("when", "seconds", "you", "total", "hits", "max", "max_part", "parts", "curve",
+FIELDS = ("when", "seconds", "you", "total", "hits", "max", "max_part", "max_total", "parts", "curve",
           "run", "run_seconds")
 
 

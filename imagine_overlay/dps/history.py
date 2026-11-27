@@ -21,6 +21,7 @@ def summary(fight):
         "when": round(fight.wall), "seconds": round(fight.duration(), 1), "dps": round(fight.dps()),
         "you": fight.by_source.get("you", 0),
         "total": fight.total, "hits": fight.hits, "max": fight.biggest[0], "max_part": fight.biggest[1],
+        "max_total": fight.biggest_total,    # the biggest attack, its extras added (none before 1.6.1)
         "target": fight.top_target(), "parts": dict(fight.parts),
         "targets": dict(sorted(fight.targets.items(), key=lambda kv: -kv[1])[:5]),
         "curve": fight.per_second(),
@@ -42,17 +43,39 @@ def curve_lists(entry):
 def run_target(entry):
     """What the history shows as a kept fight's main target: a dungeon run's dungeon."""
     if entry.get("run") is True:
-        place = entry.get("place") if isinstance(entry.get("place"), str) else ""
+        from .. import zones
+        place = zones.canonical(entry.get("place")) if isinstance(entry.get("place"), str) else ""
         return place or f"Dungeon run: {entry['target']}"
     return entry["target"]
+
+
+def damage_of(entry, include_demon):
+    return entry["total"] if include_demon else entry.get("you", entry["total"] - entry["parts"].get("Demon", 0))
 
 
 def fight_dps(entry, include_demon):
     """A kept fight's DPS over its fight clock, with the demon's damage or without (older
     entries lack "you"; those from before 1.6 also kept a WoW time, "elapsed", now unused)."""
-    seconds = entry["seconds"]
-    damage = entry["total"] if include_demon else entry.get("you", entry["total"] - entry["parts"].get("Demon", 0))
-    return damage / max(seconds, 1.0)
+    return damage_of(entry, include_demon) / max(entry["seconds"], 1.0)
+
+
+def biggest_total(entry):
+    """A kept fight's biggest attack with its extras (Technical Attack, Pursuit) added up, or
+    None for fights from before 1.6.1."""
+    value = entry.get("max_total")
+    return value if type(value) in (int, float) and value > 0 else None
+
+
+def clear_seconds(entry):
+    """How long a kept fight took, by the clock: a dungeon run's run time (first hit to the
+    boss boxes, walks included), else the time from its first hit to its last (its damage
+    per second has one entry a second), else its fight clock."""
+    if entry.get("run") is True and type(entry.get("run_seconds")) in (int, float):
+        return max(entry["run_seconds"], 1.0)
+    lengths = [len(v) for v in curve_lists(entry).values()]
+    return float(max(lengths)) if lengths else max(entry["seconds"], 1.0)
+
+
 
 
 def _valid(entry):
