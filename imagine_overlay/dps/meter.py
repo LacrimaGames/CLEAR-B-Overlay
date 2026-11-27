@@ -250,12 +250,6 @@ class Meter:
         del self.history[keep:]
         for key, value in _totals(fight).items():
             self.session[key] += value
-        mode, demon = self.how()
-        best = self.settings()["dps_best"]
-        target = fight.top_target()
-        dps = fight.dps(mode=mode, include_demon=demon)
-        if target and fight.run is None and dps > best.get(target, 0):    # a run's DPS isn't one enemy's
-            best[target] = round(dps)
         return fight
 
     def reset(self):

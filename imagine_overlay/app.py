@@ -27,16 +27,22 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, zones as ZN
+from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, world, zones as ZN
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
 from .buffs.classes import ClassPicker
+from . import dashboard as DB
+from .dashboard import Dashboard
+from .debug_wizard import DebugWizard
+from . import portrait as PT
 from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .dps.graph import FightGraph
+from .dps import ranking, share
 from .dps.history import History, fight_dps, run_target
+from .dps.records import Records
 from .dps.meter import short
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
@@ -48,6 +54,7 @@ from .winutil import bring_to_front, game_window, process_path, single_instance
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+PORTRAIT_WAIT = 60          # seconds Refresh picture waits for the Information window
 LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
 
 # Shared by all characters: facts about the game, and the app itself.
@@ -56,6 +63,7 @@ GLOBAL_DEFAULTS = {
     "start_in_tray": False,    # start with the window hidden, only the tray icon showing
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
+    "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -69,7 +77,8 @@ CHARACTER_DEFAULTS = {
     "buff_position": [],       # [x, y] of the buff overlay in the game window; [] = default
     "sound_low": "", "sound_ended": "",   # a .wav file chosen by the user; "" = the built-in chime
     "classes": [], "classes_demon": [],   # chosen classes (presets.CLASSES keys); those also for the demon
-    "classes_asked": False,    # the class picker has been shown once
+    "classes_asked": False,    # the class picker has been shown once (from before classes were required)
+    "level": 0,                # the character's level, as last seen in game (0: not seen yet)
     "bar_enabled": True,       # short buffs go to the rotation bar
     "bar_max_seconds": 60,     # "short": a full duration up to this
     "bar_position": [],        # [dx, dy] of the bar from the client's bottom centre; [] = default
@@ -98,7 +107,6 @@ CHARACTER_DEFAULTS = {
     "dps_dungeon_runs": True,      # in a dungeon: one fight from the first hit to the boss boxes
     "dps_history": 10,             # fights kept to look back at
     "dps_hide_after_fight": False, "dps_hide_after": 10,
-    "dps_best": {},                # {"enemy name": best DPS}
     "dps_mode": "wow",             # fight time: "wow" (all of it) or "act" (stops after the pause)
     "dps_demon": "separate",       # the demon's damage: "separate" or "included" in yours
 }
@@ -149,8 +157,6 @@ def _clean(key, value):
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
-    if key == "dps_best":
-        return {str(k): int(v) for k, v in value.items() if type(v) in (int, float) and 0 < v < 10 ** 12}
     if key == "buff_place":
         return {str(k): v for k, v in value.items() if str(k).isdigit() and v in ("bar", "list")}
     if key in SIZE_LIMITS:
@@ -168,7 +174,9 @@ def _checked(saved, defaults):
         return out
     for key, default in defaults.items():
         value = saved.get(key, default)
-        if type(value) is type(default) and (type(value) is not int or value > 0):
+        if value == default and type(value) is type(default):     # e.g. a level not seen yet (0)
+            out[key] = copy.deepcopy(default)
+        elif type(value) is type(default) and (type(value) is not int or value > 0):
             out[key] = _clean(key, value)
         else:
             log.warning("settings.json: ignoring %s = %r", key, value)
@@ -347,13 +355,20 @@ class App:
         setup_logging(False)                     # first, so settings warnings are logged
         self.settings = load_settings()
         self.save_settings()                     # with anything load_settings() brought up to date
-        apply_verbose(self.settings["verbose_log"])
+        self.settings["verbose_log"] = False      # on only while a debug log is made (debug_wizard.py)
+        apply_verbose(False)
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
         self.zone_names = ZN.Names()             # dungeons' names, for the DPS meter's runs
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.dps_history = History()             # every character's finished fights
+        self.dps_records = Records(history=self.dps_history)   # their top 3 per dungeon/boss, for good
+        self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
+        self.portrait_at = 0.0
+        self.portrait_asked = None               # the character whose Refresh picture is waiting
+        self.portrait_asked_at = 0.0
+        self.portrait_missed = None              # ... whose wait ran out without a picture
         self.dps_shown = None                    # (character, history version) the DPS tab shows
         self.table = B.load_table_cache()       # for the buff picker before a client is read
         self.clients = {}            # pid -> Client
@@ -370,8 +385,10 @@ class App:
 
         self.root = tk.Tk()
         self.root.title(APP_NAME)
-        self.root.geometry("920x700")
-        self.root.minsize(860, 640)
+        width = min(1180, self.root.winfo_screenwidth() - 80)
+        height = min(840, self.root.winfo_screenheight() - 100)
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(900, 640)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         try:        # the logo on the window, its taskbar button and every other window (the .ico
             self.root.iconbitmap(default=ICON)      # has its own small sizes; a big photo looks broken)
@@ -431,28 +448,13 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        self.v_tray = tk.BooleanVar(value=self.settings["start_in_tray"])
-        ttk.Checkbutton(bottom, text="Start minimized to tray", style="Side.TCheckbutton", variable=self.v_tray,
-                        command=self._save_app_options).pack(anchor="w")
-        self.v_updates = tk.BooleanVar(value=self.settings["check_updates"])
-        ttk.Checkbutton(bottom, text="Check for updates at start", style="Side.TCheckbutton",
-                        variable=self.v_updates, command=self._save_app_options).pack(anchor="w", pady=(2, 6))
         ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
                    command=self._open_guide).pack(fill="x", pady=(0, 8))
-        debug_row = tk.Frame(bottom, bg=T.SIDEBAR)
-        debug_row.pack(fill="x", pady=(0, 8))
-        self.v_debug = tk.BooleanVar(value=self.settings["verbose_log"])
-        ttk.Checkbutton(debug_row, text="Debug logging", style="Side.TCheckbutton", variable=self.v_debug,
-                        command=self._save_app_options).pack(side="left")
-        ttk.Button(debug_row, text="Save debug report", style="Small.TButton",
-                   command=self._save_debug_report).pack(side="right")
         version = tk.Frame(bottom, bg=T.SIDEBAR)
         version.pack(fill="x", pady=(0, 8))
         T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
         ttk.Button(version, text="Check now", style="Small.TButton",
                    command=lambda: self.check_updates(manual=True)).pack(side="right")
-        T.label(bottom, f"Minimizing sends it to the tray.\nClosing this window quits\n{APP_NAME}.",
-                bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_SMALL, justify="left").pack(anchor="w")
 
         main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
         main.grid(row=0, column=1, sticky="nsew")
@@ -460,17 +462,20 @@ class App:
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
-        for key, text in (("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"), ("repair", "Repair")):
+        for key, text in (("home", "Dashboard"), ("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"),
+                          ("repair", "Repair"), ("settings", "Settings")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
         self.ov_vars = {}                 # settings shown on the Overlays and DPS meter tabs
-        self.pages = {"buffs": self._build_buffs_page(main), "overlays": self._build_overlays_page(main),
-                      "dps": self._build_dps_page(main), "repair": self._build_repair_page(main)}
+        self.dashboard = Dashboard(self, main)
+        self.pages = {"home": self.dashboard.frame, "buffs": self._build_buffs_page(main),
+                      "overlays": self._build_overlays_page(main), "dps": self._build_dps_page(main),
+                      "repair": self._build_repair_page(main), "settings": self._build_settings_page(main)}
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
-        self._show_tab("buffs")
+        self._show_tab("home")
 
     def _build_header(self, parent):
         head = T.card(parent, fill="x")
@@ -614,6 +619,47 @@ class App:
         self.r_last.grid(row=1, column=0, sticky="w")
         return page
 
+    def _build_settings_page(self, parent):
+        """The app's own settings (not a character's): start, updates, the dashboard's look, and
+        help with problems."""
+        page, content = T.scrolled(parent)
+        body = self._section(content, "Starting", "Minimizing the window sends it to the tray; closing it "
+                                                  f"quits {APP_NAME}.")
+        self.v_tray = tk.BooleanVar(value=self.settings["start_in_tray"])
+        ttk.Checkbutton(body, text="Start minimized to tray", style="Card.TCheckbutton", variable=self.v_tray,
+                        command=self._save_app_options).grid(row=2, column=0, sticky="w", pady=2)
+        self.v_updates = tk.BooleanVar(value=self.settings["check_updates"])
+        ttk.Checkbutton(body, text="Check for updates at start", style="Card.TCheckbutton",
+                        variable=self.v_updates, command=self._save_app_options).grid(row=3, column=0, sticky="w",
+                                                                                      pady=2)
+        body.columnconfigure(0, weight=1)
+        body = self._section(content, "Dashboard", "How the Dashboard tab looks.")
+        row = tk.Frame(body, bg=T.CARD)
+        row.grid(row=2, column=0, sticky="w", pady=3)
+        T.label(row, "Theme").pack(side="left")
+        self.v_theme = tk.StringVar(value=DB.THEMES.get(self.settings["dashboard_theme"],
+                                                        DB.THEMES[DB.DEFAULT_THEME]).name)
+        theme_box = ttk.Combobox(row, textvariable=self.v_theme, state="readonly", values=DB.theme_names(),
+                                 width=22)
+        theme_box.pack(side="left", padx=(12, 0))
+        theme_box.bind("<<ComboboxSelected>>", lambda e: self._pick_theme())
+        body.columnconfigure(0, weight=1)
+        body = self._section(content, "Something wrong?",
+                             "Create a debug log: the app records in detail what it sees and does while you "
+                             "make the problem happen, then saves it all in a zip on your Desktop, with your "
+                             "description, to send to Lacrima on Discord (.lacrima). Nothing is sent by the "
+                             "app.")
+        ttk.Button(body, text="Create debug log", style="Accent.TButton", command=self._debug_wizard).grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+        return page
+
+    def _debug_wizard(self):
+        if getattr(self, "debug_window", None) is not None and self.debug_window.top.winfo_exists():
+            bring_to_front(self.debug_window.top)
+            return
+        self.debug_window = DebugWizard(self)
+
     # ------------------------------------------------------------ showing a character
 
     def _show_tab(self, key):
@@ -626,8 +672,10 @@ class App:
         for page in self.pages.values():
             page.pack_forget()
         self.empty.pack_forget()
-        if self.current:
+        if self.current or self.tab == "settings":           # the app's settings need no character
             self.pages[self.tab].pack(fill="both", expand=True)
+            if self.tab == "home":
+                self.root.after_idle(self.dashboard.refresh)
         else:
             self.empty.pack(anchor="w", pady=20)
 
@@ -718,6 +766,7 @@ class App:
         self.r_last.configure(text=(client.repair.last_result if client else "") or "Nothing repaired yet")
         self._refresh_watched(client)
         self._refresh_dps()
+        self.dashboard.refresh()
 
     def _refresh_watched(self, client):
         """The watched buffs, as a list: what is watched and how it shows, not its live state
@@ -882,19 +931,10 @@ class App:
         left, right = tk.Frame(cols, bg=T.BG), tk.Frame(cols, bg=T.BG)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        self._option_card(left, *self.DPS_CARD)
-
-        c = T.card(right, fill="both", expand=True, pady=(0, 10))
-        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
-        body.pack(fill="both", expand=True)
-        top = tk.Frame(body, bg=T.CARD)
-        top.pack(fill="x")
-        T.label(top, "Best DPS per enemy", font=T.FONT_HEAD).pack(side="left")
-        ttk.Button(top, text="Forget", style="Small.TButton", command=self._forget_bests).pack(side="right")
-        T.paragraph(body, "The best fight on each enemy (the one that took the most damage in it).").pack(
-            fill="x", pady=(0, 6))
-        self.best_tree = self._tree(body, (("enemy", "ENEMY", 170, "w"), ("best", "BEST DPS", 80, "e")), 8)
-
+        title, text, options = self.DPS_CARD
+        half = 5                         # the meter and how it counts; then when fights end
+        self._option_card(left, title, text, options[:half])
+        self._option_card(right, "Fights", "When a fight ends, and what the meter keeps.", options[half:])
         c = T.card(content, fill="both", expand=True)
         body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
         body.pack(fill="both", expand=True)
@@ -902,6 +942,9 @@ class App:
         top.pack(fill="x")
         T.label(top, "Fight history", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Clear", style="Small.TButton", command=self._clear_fights).pack(side="right")
+        self.share_button = ttk.Button(top, text="Share parse", style="Small.TButton", command=self._share_parse,
+                                       state="disabled")
+        self.share_button.pack(side="right", padx=(0, 6))
         self.fight_graph = FightGraph(body)
         self.fight_graph.pack(side="bottom", fill="x", pady=(8, 0))
         self.fight_info = T.paragraph(body, "Every finished fight of this character. Pick one for its parts, "
@@ -909,10 +952,17 @@ class App:
         self.fight_info.pack(side="bottom", fill="x", pady=(8, 0))
         self.fight_tree = self._tree(body, (
             ("when", "WHEN", 110, "w"), ("length", "LENGTH", 60, "e"), ("dps", "DPS", 70, "e"),
-            ("total", "TOTAL", 70, "e"), ("hits", "HITS", 50, "e"), ("max", "BIGGEST", 70, "e"),
-            ("target", "MAIN TARGET", 150, "w")), 10)
+            ("rank", "RANK", 70, "e"), ("total", "TOTAL", 70, "e"), ("hits", "HITS", 50, "e"),
+            ("max", "BIGGEST", 70, "e"), ("target", "MAIN TARGET", 150, "w")), 10)
+        self._rank_tags(self.fight_tree)
         self.fight_tree.bind("<<TreeviewSelect>>", lambda e: self._show_fight())
         return page
+
+    @staticmethod
+    def _rank_tags(tree):
+        """A tag per rank colour (FFLogs'), for rows with a rank."""
+        for _, color in ranking.COLORS:
+            tree.tag_configure(color, foreground=color)
 
     def _tree(self, parent, columns, height):
         frame = tk.Frame(parent, bg=T.CARD)
@@ -929,28 +979,29 @@ class App:
         return tree
 
     def fight_ended(self, name, fight):
-        """A DPS meter finished a fight: into the history."""
-        self.dps_history.add(name, fight)
+        """A DPS meter finished a fight: into the history, and the records if it is a top 3."""
+        entry = self.dps_history.add(name, fight)
+        if entry is not None:
+            self.dps_records.add(name, entry)
 
     def _refresh_dps(self):
         s = self.char_settings(self.current)
-        key = (self.current, self.dps_history.version, tuple(sorted(s["dps_best"].items())), s["dps_mode"], s["dps_demon"])
+        key = (self.current, self.dps_history.version, self.dps_records.version, s["dps_mode"], s["dps_demon"])
         if key == self.dps_shown:
             return
         self.dps_shown = key
-        s = self.char_settings(self.current)
-        self.best_tree.delete(*self.best_tree.get_children())
-        for enemy, best in sorted(s["dps_best"].items(), key=lambda kv: -kv[1]):
-            self.best_tree.insert("", "end", values=(enemy, short(best)))
-        self.fight_tree.delete(*self.fight_tree.get_children())
         mode, included = s["dps_mode"], s["dps_demon"] == "included"
+        self.fight_tree.delete(*self.fight_tree.get_children())
         for i, f in enumerate(self.dps_history.fights(self.current)):
             secs = int(f.get("elapsed", f["seconds"]) if mode == "wow" else f["seconds"])
             if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
                 secs = int(f["run_seconds"])          # a dungeon run: how long it took
             when = time.strftime("%d.%m. %H:%M", time.localtime(f["when"]))
-            self.fight_tree.insert("", "end", iid=str(i), values=(
+            r = ranking.rank(f, mode, included)
+            top = self.dps_records.place_of(self.current, f, mode, included)
+            self.fight_tree.insert("", "end", iid=str(i), tags=(r[1],) if r else (), values=(
                 when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, mode, included)),
+                ranking.label(r) + (f"  #{top}" if top else ""),
                 short(f["total"] if included else f.get("you", f["total"])), f["hits"],
                 f"{short(f['max'])}", run_target(f)))
         self._show_fight()
@@ -959,6 +1010,7 @@ class App:
         sel = self.fight_tree.selection()
         fights = self.dps_history.fights(self.current)
         s = self.char_settings(self.current)
+        self.share_button.configure(state="normal" if sel and int(sel[0]) < len(fights) else "disabled")
         if not sel or int(sel[0]) >= len(fights):
             self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts, "
                                            "targets and graph.")
@@ -986,11 +1038,29 @@ class App:
             self._refresh_dps()
 
     def _forget_bests(self):
-        if self.current and messagebox.askyesno(APP_NAME, f"Forget {self.current}'s best DPS per enemy?",
-                                                parent=self.root):
-            self.char_settings(self.current)["dps_best"].clear()
-            self.save_settings()
+        if self.current and messagebox.askyesno(APP_NAME, f"Forget {self.current}'s top 3 parses on every "
+                                                          "dungeon and boss?", parent=self.root):
+            self.dps_records.forget(self.current)
             self._refresh_dps()
+            self.dashboard.refresh(force=True)
+
+    def _share_parse(self):
+        """Save the picked fight as a parse file on the Desktop, to send for the rank table."""
+        sel = self.fight_tree.selection()
+        fights = self.dps_history.fights(self.current)
+        if not sel or int(sel[0]) >= len(fights):
+            return
+        try:
+            path = share.save(fights[int(sel[0])], debug.desktop(), self.char_settings(self.current)["classes"])
+        except Exception as e:
+            log.exception("parse file failed")
+            messagebox.showerror("Share parse", f"Couldn't save the parse: {e}", parent=self.root)
+            return
+        messagebox.showinfo("Share parse", f"Saved to your Desktop:\n{os.path.basename(path)}\n\nIt holds the "
+                            "fight's numbers (damage, times, hits, damage per second), the dungeon or boss, "
+                            "your classes and the date; not your character's name. Send it to whoever "
+                            "builds the rank table.", parent=self.root)
+        debug.show_in_folder(path)
 
     def _build_overlays_page(self, parent):
         page, content = T.scrolled(parent)           # taller than the window: it scrolls
@@ -1005,16 +1075,16 @@ class App:
         for i, (title, text, options) in enumerate(self.OVERLAY_CARDS):
             self._option_card(sides[i % 2], title, text, options)
         self._mode_keys = labels
-        body = self._section(sides[1], "Buffs that are off", None)
-        T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed out, so you notice it is "
-                          "missing. Per overlay above:").grid(row=1, column=0, sticky="ew")
-        T.paragraph(body, "Show greyed out: all of them.  Hide: none.\nOnly reminders: just the ones ticked "
-                          "under Remind in Choose buffs, e.g. the Kajas you must keep up.",
-                    fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
-        body.columnconfigure(0, weight=1)
-        body = self._section(sides[1], "Mouse", "The overlays let your clicks through to the game. Their ⚙ "
-                                               "and quick settings take clicks, and none of those reach "
-                                               "the game. The overlays never take the game's focus.")
+        row = tk.Frame(content, bg=T.BG)
+        row.pack(fill="x")
+        row.columnconfigure(0, weight=1, uniform="c")
+        row.columnconfigure(1, weight=1, uniform="c")
+        mouse, off = tk.Frame(row, bg=T.BG), tk.Frame(row, bg=T.BG)
+        mouse.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        off.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        body = self._section(mouse, "Mouse", "The overlays let your clicks through to the game. Their ⚙ "
+                                             "and quick settings take clicks, and none of those reach "
+                                             "the game. The overlays never take the game's focus.")
         self.v_unlocked = tk.BooleanVar(value=False)
         ttk.Checkbutton(body, text="Unlock this character's overlays to drag them", style="Card.TCheckbutton",
                         variable=self.v_unlocked, command=self._toggle_unlock).grid(
@@ -1023,6 +1093,13 @@ class App:
                           "locks them again. The ⚙ next to each overlay has the same switches, and its "
                           "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(off, "Buffs that are off", None)
+        T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed out, so you notice it is "
+                          "missing. Per overlay above:").grid(row=1, column=0, sticky="ew")
+        T.paragraph(body, "Show greyed out: all of them.  Hide: none.\nOnly reminders: just the ones ticked "
+                          "under Remind in Choose buffs, e.g. the Kajas you must keep up.",
+                    fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         return page
 
@@ -1183,7 +1260,7 @@ class App:
         if self.class_picker is not None:
             return
         for client in self.clients.values():
-            if client.name and not self.char_settings(client.name)["classes_asked"]:
+            if client.name and not self.char_settings(client.name)["classes"]:   # a class is required
                 self.open_classes(client.name)
                 return
 
@@ -1277,9 +1354,79 @@ class App:
                         update()
                     except Exception:
                         log.exception("%s: overlay update failed", client.label())
+            if time.monotonic() - self.portrait_at >= 1.0:
+                self.portrait_at = time.monotonic()
+                self._look_at_characters()
         finally:
             if not self.closing:
                 self.root.after(next_poll(time.perf_counter() - started), self.poll)
+
+    def _look_at_characters(self):
+        """Once a second: each character's level, and its picture when the game's Information
+        window shows it (reading only)."""
+        for client in list(self.clients.values()):
+            if not client.name:
+                continue
+            try:
+                lv = world.level(client)
+                s = self.char_settings(client.name)
+                if lv and s.get("level") != lv:
+                    s["level"] = lv
+                    self.save_settings()
+                    if client.name == self.current:
+                        self.dashboard.refresh()
+                self.portraits.look(client)
+            except Exception:
+                log.exception("%s: looking at the character failed", client.label())
+        if self.class_picker is not None and not self.class_picker.top.winfo_exists():
+            self.class_picker = None             # gone without Apply (it can't be closed): ask again
+        if self.class_picker is None:
+            for client in self.clients.values():
+                if client.name and not self.char_settings(client.name)["classes"]:
+                    self.open_classes(client.name)
+                    break
+
+    def _pick_theme(self):
+        self.settings["dashboard_theme"] = DB.theme_key(self.v_theme.get())
+        self.save_settings()
+        self.dashboard.refresh(force=True)
+
+    def _portrait_saved(self, name):
+        if self.portrait_asked == name:
+            self.portrait_asked = None
+        if self.portrait_missed == name:
+            self.portrait_missed = None
+        if name == self.current:
+            self.dashboard.refresh(force=True)
+
+    def ask_portrait(self):
+        """The dashboard's Refresh picture: tells the player what to open; the picture is
+        taken once it shows (portrait.py). Nothing is clicked in the game."""
+        name = self.current
+        client = self._client_of(name) if name else None
+        if client is None:
+            messagebox.showinfo("Refresh picture", f"{name} isn't in game. Log in with {name} first.",
+                                parent=self.root)
+            return
+        self.portraits.wanted(client)
+        self.portrait_asked = name
+        self.portrait_missed = None
+        self.dashboard.refresh(force=True)
+        asked_at = time.monotonic()
+        self.portrait_asked_at = asked_at
+
+        def give_up():
+            if self.portrait_asked == name and self.portrait_asked_at == asked_at:   # still none taken
+                self.portrait_asked = None
+                self.portrait_missed = name
+                self.dashboard.refresh(force=True)
+        self.root.after(int(PORTRAIT_WAIT * 1000), give_up)
+        messagebox.showinfo("Refresh picture", f"In the game, on {name}:\n\n"
+                            "1. Open Status (the Information window).\n"
+                            "2. Click the VA Costume tab.\n\n"
+                            "The picture is taken a moment later, by itself, and shows here. Turn the "
+                            "character with the mouse first if you like; nothing else needs doing.",
+                            parent=self.root)
 
     def view(self):
         if self.closing:
@@ -1400,6 +1547,14 @@ class App:
             x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
         win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{y - win.winfo_reqheight() // 2}")
         bring_to_front(win)
+        win.update_idletasks()
+        # The mouse goes to the popup, just above its buttons (not on one), so answering it
+        # doesn't mean hunting for it. This moves the cursor only; nothing is clicked.
+        try:
+            ctypes.windll.user32.SetCursorPos(buttons.winfo_rootx() + buttons.winfo_width() // 2,
+                                              buttons.winfo_rooty() - 14)
+        except Exception:
+            pass
 
     def handle(self, client, kind, *data):
         if kind == "say":
@@ -1453,31 +1608,14 @@ class App:
     def _save_app_options(self):
         self.settings["start_in_tray"] = bool(self.v_tray.get())
         self.settings["check_updates"] = bool(self.v_updates.get())
-        debug_on = bool(self.v_debug.get())
-        if debug_on != self.settings["verbose_log"]:
-            log.info("debug logging %s", "on" if debug_on else "off")
-        self.settings["verbose_log"] = debug_on
-        apply_verbose(debug_on)
         self.save_settings()
 
-    def _save_debug_report(self):
-        """Write the debug zip to the Desktop and show it, after saying what goes in it."""
-        if not messagebox.askokcancel(
-                "Save debug report", "This saves a zip to your Desktop to send to the developer:\n\n"
-                "- the app's logs and settings (your character names are in them)\n"
-                "- what the app sees in each open game client right now: the effects on you, your "
-                "partner, your party and your target, and why each shows or not\n\n"
-                "Nothing is sent anywhere; you decide whom to send the zip to. For a problem you can "
-                "make happen again, switch on Debug logging first, make it happen, then save the "
-                "report.", parent=self.root):
-            return
-        try:
-            path = debug.save_report(self)
-        except Exception as e:
-            log.exception("debug report failed")
-            messagebox.showerror("Save debug report", f"Couldn't save the report: {e}", parent=self.root)
-            return
-        debug.show_in_folder(path)
+    def debug_logging(self, on, about=None):
+        """Detailed logging on or off (only while a debug log is being made; never saved on)."""
+        if on != self.settings["verbose_log"]:
+            log.info("debug logging %s%s", "on" if on else "off", f" (for {about})" if about else "")
+        self.settings["verbose_log"] = on
+        apply_verbose(on)
 
     # ------------------------------------------------------------ updates
 

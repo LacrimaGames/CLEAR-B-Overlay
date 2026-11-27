@@ -17,7 +17,10 @@ import time
 
 from .. import world, zones
 from ..overlays.floating import COLORS, Floating
+from . import ranking
+from .history import fight_dps
 from .log import DamageLog
+from .records import encounter
 from .meter import DEMON, HITS, MODE_NAMES, Meter, Parser, short
 
 log = logging.getLogger("dps.frame")
@@ -25,6 +28,14 @@ PAD = 8
 KILL_CHECK_EVERY = 1.0     # seconds between looks for enemies of the fight still alive
 KILL_QUIET = 2.0           # and no hit for this long before "all dead" ends the fight
 BOSS_BOXES = 2             # the loot type of the boxes a dungeon's boss leaves
+
+
+def parse_of(f, at=None):
+    """What ranking and the records need of a fight that may still be going on (like a
+    history entry, without the parts and the curve)."""
+    return {"seconds": f.duration(at, "act"), "elapsed": f.duration(at, "wow"), "total": f.total,
+            "you": f.by_source.get("you", 0), "parts": {}, "run": f.run is not None, "place": f.place,
+            "target": f.top_target(), "when": round(f.wall)}
 
 
 def dungeon_of(zone, name=None, entered=None):
@@ -332,10 +343,18 @@ class DpsFrame(Floating):
                 y += lh + 2
             elif kind == "foot":
                 lh = small.metrics("linespace")
-                best = self.settings()["dps_best"].get(f.top_target())
-                text = (f"Best on {f.top_target()}: {short(best)}  ·  " if best else "") + \
+                entry = parse_of(f, at)
+                x = PAD
+                r = ranking.rank(entry, mode, included)
+                if r:                                # its rank against the shared parses, in its colour
+                    text = f"Rank {ranking.label(r)}"
+                    c.create_text(x, y + 4 + lh / 2, text=text, anchor="w", fill=r[1], font=bold)
+                    x += bold.measure(text) + 8
+                top = self.app.dps_records.top(self.overlay.client.name, encounter(entry), mode, included)
+                best = fight_dps(top[0], mode, included) if top else None
+                text = (f"Your best {short(best)}  ·  " if best else "") + \
                     f"Session {short(self.meter.session_dps(now))} DPS"
-                c.create_text(PAD, y + 4 + lh / 2, text=self.fit(text, small, w - 2 * PAD), anchor="w",
+                c.create_text(x, y + 4 + lh / 2, text=self.fit(text, small, w - PAD - x), anchor="w",
                               fill=COLORS["faint"], font=small)
                 y += lh + 6
 

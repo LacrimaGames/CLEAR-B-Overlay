@@ -251,6 +251,10 @@ def scrolled(parent, bg=BG, max_height=None):
             canvas.yview_moveto(0)
 
     inner.bind("<Configure>", fit)
+    outer.fit = fit                          # for content that changes its own height
+    # Shown again (another tab or character before): its content may have changed meanwhile,
+    # when the sizes it is checked against weren't real yet.
+    outer.bind("<Map>", lambda e: outer.after_idle(fit))
     if max_height is None:
         canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
     def wheel(e):

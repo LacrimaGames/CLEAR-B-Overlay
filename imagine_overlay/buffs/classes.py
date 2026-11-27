@@ -1,11 +1,12 @@
 """The class picker: a character's classes choose which buffs its overlay watches.
 
-Shown once for each new character, and again from "Classes" in the app. Every class lists the
-buffs it adds; applying a new choice swaps the old classes' buffs for the new ones and keeps
-buffs picked by hand.
+Shown to every character that has no class yet, and again from "Classes" in the app. A
+character must have at least one class (the dashboard and shared parses show it), so while it
+has none the picker can't be skipped or closed. Every class lists the buffs it adds; applying a
+new choice swaps the old classes' buffs for the new ones and keeps buffs picked by hand.
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from . import presets as P
 from .. import theme as T
@@ -23,7 +24,10 @@ class ClassPicker:
         height = min(900, self.top.winfo_screenheight() - 120)      # fits the screen; scrolls inside
         self.top.geometry(f"860x{height}")
         self.top.minsize(700, 420)
+        self.required = not self.settings["classes"]       # none yet: one must be picked
         self.top.protocol("WM_DELETE_WINDOW", self.skip)
+        if self.required:
+            self.top.transient(app.root)       # stays above the app window, which waits for it
         T.dark_title_bar(self.top)
         self.top.lift()
         self.top.focus_force()
@@ -31,15 +35,17 @@ class ClassPicker:
         frame.pack(fill="both", expand=True)
 
         T.label(frame, f"Which classes does {name} play?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.paragraph(frame, "Tick every class you use. Their buffs are added to the overlay's watched "
-                           "buffs; you can change them any time with Classes or Choose buffs. New here? "
-                           "The Guide button (bottom left in the app) explains every setting.",
+        T.paragraph(frame, "Tick every class you use (at least one). Their buffs are added to the "
+                           "overlay's watched buffs; you can change them any time with Classes or Choose "
+                           "buffs. The dashboard shows them, and so do parses you share. New here? The "
+                           "Guide button (bottom left in the app) explains every setting.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
 
         buttons = tk.Frame(frame, bg=T.BG)
         buttons.pack(side="bottom", fill="x", pady=(10, 0))
         ttk.Button(buttons, text="Apply", style="Accent.TButton", command=self.apply).pack(side="right")
-        ttk.Button(buttons, text="Skip", style="Ghost.TButton", command=self.skip).pack(side="right", padx=8)
+        if not self.required:
+            ttk.Button(buttons, text="Cancel", style="Ghost.TButton", command=self.skip).pack(side="right", padx=8)
 
         area, grid = T.scrolled(frame)
         area.pack(fill="both", expand=True)
@@ -87,12 +93,18 @@ class ClassPicker:
 
     def apply(self):
         classes = [k for k, v in self.picked.items() if v.get()]
+        if not classes:
+            messagebox.showinfo(f"Classes of {self.name}", "Tick at least one class.", parent=self.top)
+            return
         demon = [k for k, v in self.demon.items() if v.get() and k in classes]
         P.apply_classes(self.settings, classes, demon)
         self._close()
 
     def skip(self):
-        self.settings["classes_asked"] = True
+        if self.required:                  # no class yet: it must be picked
+            messagebox.showinfo(f"Classes of {self.name}", f"Pick at least one class for {self.name}, then "
+                                "Apply.", parent=self.top)
+            return
         self._close()
 
     def _close(self):

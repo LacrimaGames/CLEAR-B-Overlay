@@ -20,9 +20,10 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
    Overlay reads the game through it.
 2. Start `CLEAR-B Overlay.exe` and log in to the game. Your characters appear on the left of the
    app window, each with its own settings.
-3. The first time a character shows up, it asks for its **classes**. Tick the ones you play and
-   click **Apply**: the buffs those classes care about are watched for you. You can change this
-   any time with **Classes** in the Buffs tab.
+3. Every character needs its **classes**: the first time it shows up (or the first time after
+   an update, if it has none yet), the app asks for them, and won't go on until at least one
+   is ticked. Tick the ones you play and click **Apply**: the buffs those classes care about
+   are watched for you. You can change this any time with **Classes** in the Buffs tab.
 4. Play. The overlays show over the game window while it's in front, and hide while you talk
    to an NPC, have a store open or trade, like the game's own HUD.
 
@@ -45,23 +46,33 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 
 ## The app window
 
-On the left: your characters (a green dot means logged in), then:
-
-- **Start minimized to tray**: the app starts with only its tray icon showing.
-- **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
-- **Guide**: opens this page.
-- **Check now**: looks for an update right away.
-- **Debug logging**: the log also records what the overlays show and why, whenever that
-  changes. Off normally; switch it on to look into a problem.
-- **Save debug report**: saves a zip to your Desktop to send to the developer when something
-  is wrong or missing: the logs, your settings, and what the app sees right now in each open
-  game client (every effect on you, your partner, your party and your target, and why each
-  shows or not). Nothing is sent anywhere; you decide whom to send it to. Your character names
-  are in it; your Windows user name is not. If the app ever stops with an error, it offers to
-  save one too.
+On the left: your characters (a green dot means logged in), then the **Guide** (this page),
+the version and **Check now**, which looks for an update right away. The app's own settings
+are in the [Settings tab](#settings-tab).
 
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
 icon, which Windows treats as closing) quits the app.
+
+### Dashboard tab
+
+The character at a glance: a banner with its picture, name, level and classes; its **top 3
+parses** on each dungeon and boss (with their ranks, see the DPS meter tab); and its **watched
+buffs**, split into those on the rotation bar and the long ones in the buff list.
+
+- **Dashboard theme** (in the Settings tab): how the dashboard looks:
+  *Digitalize* (the game's DIGITALIZE SYSTEM window), *Compendium* (the Demonic Compendium's
+  metal and green), *Golden Ark Casino* (obsidian and gold), *Ruined Tokyo* (night city) or
+  *Clean CLEAR-B* (the app's own look).
+- **The picture** comes from the game: open **Status** (the Information window) and click its
+  **VA Costume** tab, and a moment later the app copies the character from it, with its dark
+  backdrop taken out, and keeps it. It does this every time you open that window on the VA
+  Costume tab; turn the character with the mouse first if you like. The app never clicks or
+  types anything for this; it only copies what the game window shows.
+- **Refresh picture** tells you what to open, and marks the next picture as wanted. It waits a
+  minute; if the window wasn't opened by then, the banner says so (a picture is still taken
+  whenever you open it later).
+- **The level** is read from the game while the character is logged in, and kept for when it
+  isn't.
 
 ### Buffs tab
 
@@ -162,12 +173,23 @@ Nobody else's damage is ever counted.
   dungeon, e.g. *2:48 Shibuya (!) cleared*; the line under it shows the time in combat. In a
   boss rush (Unknown dungeons) the next room's first hit goes on with the run, without the
   wait. The history lists it under the dungeon's name (*Shibuya Quartz (!)*) with the run's
-  time; it doesn't count as a best DPS on an enemy. The program reads the dungeon names from
+  time, and its top 3 are per dungeon. The program reads the dungeon names from
   the game once and keeps them in `zone_names.json`.
 - **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
 - **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
-- **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in
-  that fight). **Forget** clears it.
+- **Top 3**: your three best parses on each dungeon (a whole run) and each boss (the enemy that
+  took the most damage in a fight), counted the way the settings say, are on the Dashboard; in
+  the history, *#1* to *#3* next to a rank marks them. They stay, even when you clear the fight
+  history, until a better parse beats one. **Forget top 3** (on the Dashboard) clears them.
+- **Ranks**: once the program comes with a table of shared parses, each parse gets a rank like
+  on FFLogs: the share of the shared parses on the same dungeon or boss it beats, in FFLogs'
+  colours (grey under 25, green, blue from 50, purple from 75, orange from 95, pink 99, gold
+  100). *Rough* means the table has fewer than 10 parses there. Ranks are worked out whenever
+  they're shown, so when an update brings a newer table, all your parses are ranked anew. The
+  meter shows the current fight's rank at its foot, next to your best on it.
+- **Share parse**: pick a fight in the history and click it to save it as a `.clearb-parse` file
+  on your Desktop, to send for the rank table. It holds the fight's numbers, the dungeon or
+  boss, your classes and the date; not your character's name.
 - **Fight history**: every finished fight, kept across restarts. Click one to see its parts
   (Hits, Technical Attack, Pursuit, Demon), its targets and its graph: the DPS over the fight
   (your demon's in green when it is separate), the fight's average as a dashed line, and the
@@ -195,7 +217,8 @@ lost and no kit is spent.
 
 - **Ask to use repair kits after Repair All** (on for new characters): once the repairs are
   done and the repair window is closed (by Repair All, or by you), if you hold kits, a small
-  window asks *Use repair kits now?*. **OK** opens the inventory (kits only work from there)
+  window asks *Use repair kits now?*, and the mouse pointer moves to it (just above its
+  buttons, without clicking). **OK** opens the inventory (kits only work from there)
   and uses kits on the first item the list shows, one after the other, until the list is empty,
   the kits run out, or the most per run is reached. **Cancel** uses none.
 - **Also use Hyper repair tools, once the Repair Kits run out**: Repair Kits (a random amount)
@@ -210,6 +233,28 @@ rules, so check them first.
 drops it) and never sells anything. This is built in, not a setting: it can only click inside
 the repair window, the kit window and their confirm popups, and the only items it ever uses are
 repair kits. Anything else is refused before it reaches the game.
+
+### Settings tab
+
+The app's own settings, the same for every character:
+
+- **Start minimized to tray**: the app starts with only its tray icon showing.
+- **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
+- **Dashboard theme**: see [Dashboard tab](#dashboard-tab).
+- **Create debug log**: for when something is wrong or missing. A window walks you through it:
+  1. Pick the character the problem happens on and click **Start logging**: the app now
+     records in detail what it sees and does.
+  2. Make the problem happen in the game, then come back and click **Done logging**: the
+     detailed logging stops.
+  3. Describe the problem in a few words and click **Save debug log**: a zip lands on your
+     Desktop with your description, the logs, your settings and what the app sees in each open
+     game client right now. Send it to Lacrima on Discord (username *.lacrima*).
+
+  Nothing is sent anywhere by the app. Your character names are in the zip; your Windows user
+  name is not. Closing the window before the end stops the logging too, and so does the app
+  closing or stopping with an error (it offers to save a zip then). Left running, it stops by
+  itself after 30 minutes and goes on to step 3. The log files never grow past about 6 MB in
+  all: the oldest part is dropped.
 
 ## In the game
 
@@ -243,8 +288,9 @@ switched on.
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
 
-**Something doesn't show, or doesn't work.** Switch on **Debug logging**, make it happen
-again, then click **Save debug report** and send the zip from your Desktop.
+**Something doesn't show, or doesn't work.** In the Settings tab, click **Create debug log**
+and follow its three steps (see [Settings tab](#settings-tab)), then send the zip from your
+Desktop to Lacrima on Discord (*.lacrima*).
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
 DPS history, the log). Nothing about you is sent anywhere; the only network access is the

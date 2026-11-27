@@ -15,6 +15,7 @@ import os
 import re
 import struct
 import threading
+import time
 
 from .storage import DATA_DIR, atomic_write
 
@@ -23,6 +24,7 @@ PATH = os.path.join(DATA_DIR, "zone_names.json")
 RECORD = 1320
 NAME = 36
 MOST = 5000                   # records read at most (the table has about 950)
+RETRY = 60                    # seconds before a lookup that found nothing is tried again
 PROCESS_VM_READ, PROCESS_QUERY_INFORMATION = 0x0010, 0x0400
 MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS = 0x1000, 0x100, 0x01
 READABLE = 0x02 | 0x04 | 0x20 | 0x40          # PAGE_READONLY, READWRITE, EXECUTE_READ, EXECUTE_READWRITE
@@ -171,7 +173,7 @@ class Names:
     def __init__(self, path=PATH):
         self.path = path
         self.names = self._load()
-        self.looking = set()          # (pid, zone) being looked up, or tried without luck
+        self.looking = {}             # (pid, zone) -> when it was looked up (again after RETRY)
         self.lock = threading.Lock()
 
     def _load(self):
@@ -193,9 +195,10 @@ class Names:
         if name is not None:
             return name
         with self.lock:
-            if (pid, zone) in self.looking:
+            tried = self.looking.get((pid, zone))
+            if tried is not None and time.monotonic() - tried < RETRY:
                 return None
-            self.looking.add((pid, zone))
+            self.looking[(pid, zone)] = time.monotonic()
         threading.Thread(target=self._look, args=(pid, zone), daemon=True, name="zone names").start()
         return None
 

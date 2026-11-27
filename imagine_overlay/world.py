@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger("world")
 
-NAME_AT, MAX_HP_AT, HP_AT = 0x08, 0x88, 0x8C
+NAME_AT, MAX_HP_AT, HP_AT, LEVEL_AT = 0x08, 0x88, 0x8C, 0x84
 PARTY_SUBSYSTEM, PARTY_LIST_AT, MEMBER_SIZE, MOST_MEMBERS = 102, 0x9C, 0x50, 8
 
 
@@ -68,6 +68,19 @@ def entity(client, eid, name=None):
                     effects=_ints(effects), left=_ints(left))
     except Exception as e:
         log.debug("entity %s: %s", eid, e)
+        return None
+
+
+def level(client):
+    """The character's level (a byte at +0x84 of its record; a demon's record has its level
+    there too), or None if it can't be read."""
+    try:
+        base = _record(client.reads, client.reads.me())
+        if base is None:
+            return None
+        lv = client.mem.read(base + LEVEL_AT, 1)[0]
+        return lv if 1 <= lv <= 255 else None
+    except Exception:
         return None
 
 

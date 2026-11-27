@@ -381,7 +381,7 @@ class DpsMeter(unittest.TestCase):
 
     def test_fights_pause_and_split(self):
         from imagine_overlay.dps.meter import Hit, Meter, short
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2, "dps_best": {},
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2,
              "dps_mode": "act", "dps_demon": "included"}
         m = Meter(lambda: s)
         hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
@@ -395,7 +395,6 @@ class DpsMeter(unittest.TestCase):
         self.assertTrue(m.tick(151.0))            # 31 s without damage: the fight is over
         self.assertIsNone(m.current)
         self.assertEqual((len(m.history), m.history[0].total), (1, 3000))
-        self.assertEqual(s["dps_best"], {"Slime": round(3000 / 7)})
         m.add(hit(500, "Bat"), 200.0)
         m.add(hit(700, "Bat"), 250.0)             # more than 30 s later: a new fight
         self.assertEqual([f.total for f in m.history], [500, 3000])
@@ -408,7 +407,7 @@ class DpsModes(unittest.TestCase):
     def test_act_wow_and_the_demon(self):
         from imagine_overlay.dps.history import fight_dps, summary
         from imagine_overlay.dps.meter import Hit, Meter
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
              "dps_mode": "wow", "dps_demon": "separate"}
         m = Meter(lambda: s)
         m.add([Hit("you", "Hits", 6000, "Slime")], 100.0)
@@ -422,7 +421,6 @@ class DpsModes(unittest.TestCase):
         self.assertEqual([round(v) for v in f.curve("demon")[:3]], [0, 0, 1000])
         self.assertEqual(sum(f.curve("you")), sum(f.curve()) - sum(f.curve("demon")))
         m.end()
-        self.assertEqual(s["dps_best"], {"Slime": 600})       # WoW time, without the demon
         entry = summary(m.history[0])
         self.assertEqual(fight_dps(entry, "act", True), 15000 / 7)
         self.assertEqual(fight_dps(entry, "wow", False), 600)
@@ -434,7 +432,7 @@ class DpsHistory(unittest.TestCase):
         from imagine_overlay.dps.history import History, KEEP
         from imagine_overlay.dps.meter import Hit, Meter
         path = os.path.join(tempfile.mkdtemp(), "dps_history.json")
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
              "dps_mode": "act", "dps_demon": "separate"}
         m, h = Meter(lambda: s), History(path)
         m.add([Hit("you", "Hits", 5000, "Slime"), Hit("you", "Pursuit", 2000, "Slime")], 10.0)
@@ -754,6 +752,23 @@ class DebugReport(unittest.TestCase):
             with zipfile.ZipFile(path) as z:
                 self.assertIn("report.txt", z.namelist())
                 self.assertIn("Boom: a test", z.read("report.txt").decode("utf-8"))
+                self.assertNotIn("problem.txt", z.namelist())
+        finally:
+            shutil.rmtree(folder)
+
+    def test_the_description_goes_in(self):
+        from imagine_overlay import debug
+        folder = tempfile.mkdtemp()
+        try:
+            path = debug.save_report(folder=folder, character="Hero",
+                                     description=r"Buffs vanish. Log at C:\Users\SomeOne\x")
+            with zipfile.ZipFile(path) as z:
+                problem = z.read("problem.txt").decode("utf-8")
+                report = z.read("report.txt").decode("utf-8")
+            self.assertIn("Character: Hero", problem)
+            self.assertIn("Buffs vanish.", problem)
+            self.assertNotIn("SomeOne", problem)          # the Windows user name is taken out here too
+            self.assertIn("About the character: Hero", report)
         finally:
             shutil.rmtree(folder)
 
@@ -840,8 +855,245 @@ class Defaults(unittest.TestCase):
             self.assertIn(key, A.CHARACTER_DEFAULTS, key)
 
 
+class TopParsesAndRanks(unittest.TestCase):
+    @staticmethod
+    def parse(dps, when, target="Slime", demon=0, place=None):
+        """A history entry of `dps` (ACT and WoW alike, over 10 s), `demon` of it the demon's."""
+        total = dps * 10
+        e = {"when": when, "seconds": 10.0, "elapsed": 10.0, "total": total, "you": total - demon * 10,
+             "dps": dps, "hits": 5, "max": 100, "max_part": "Hits", "target": target,
+             "parts": {"Hits": total - demon * 10, "Demon": demon * 10}, "targets": {target: total}}
+        if place:
+            e.update(run=True, place=place, run_seconds=60.0)
+        return e
+
+    def test_top_3_per_encounter_kept_for_good(self):
+        from imagine_overlay.dps.history import History
+        from imagine_overlay.dps.records import Records, encounter
+        d = tempfile.mkdtemp()
+        try:
+            path = os.path.join(d, "dps_records.json")
+            r = Records(path)
+            for i, dps in enumerate((100, 300, 200, 50)):
+                r.add("Hero", self.parse(dps, 1000 + i))
+            self.assertEqual([p["dps"] for p in r.top("Hero", "Slime", "wow", True)], [300, 200, 100])
+            self.assertFalse(r.add("Hero", self.parse(60, 2000)))       # not a top 3: not kept
+            self.assertTrue(r.add("Hero", self.parse(250, 2001)))       # beats #3
+            self.assertEqual([p["dps"] for p in Records(path).top("Hero", "Slime", "act", True)], [300, 250, 200])
+            # without the demon another parse may be in the top 3: kept for that too
+            r.add("Hero", self.parse(240, 2002, demon=200))
+            self.assertEqual([p["dps"] for p in r.top("Hero", "Slime", "act", False)], [300, 250, 200])
+            self.assertEqual(r.place_of("Hero", self.parse(250, 2001), "wow", True), 2)
+            run = self.parse(9000, 3000, target="Boss", place="Shibuya Quartz (!)")
+            self.assertEqual(encounter(run), "Shibuya Quartz (!)")       # a run counts for its dungeon
+            r.add("Hero", run)
+            self.assertEqual(sorted(r.encounters("Hero")), ["Shibuya Quartz (!)", "Slime"])
+            # the first time, from the fight history
+            h = History(os.path.join(d, "dps_history.json"))
+            h.data = {"Other": [self.parse(70, 5), self.parse(80, 6)]}
+            self.assertEqual(len(Records(os.path.join(d, "new.json"), history=h).top("Other", "Slime", "wow", True)), 2)
+        finally:
+            shutil.rmtree(d)
+
+    def test_ranks_follow_the_table(self):
+        from imagine_overlay.dps import ranking
+        refs = [100, 200, 300, 400]
+        self.assertEqual([ranking.percentile(v, refs) for v in (50, 100, 250, 400, 999)], [0, 12, 50, 100, 100])
+        self.assertIsNone(ranking.percentile(5, []))
+        self.assertEqual([ranking.color(p) for p in (100, 99, 96, 80, 60, 30, 3)],
+                         ["#e5cc80", "#e268a8", "#ff8000", "#a335ee", "#0070ff", "#1eff00", "#9d9d9d"])
+        table = {"encounters": {"Slime": {"wow_all": refs, "wow_you": refs, "act_all": refs, "act_you": refs}}}
+        r = ranking.rank(self.parse(250, 1), "wow", True, table)
+        self.assertEqual((r[0], r[2], ranking.label(r)), (50, 4, "50 (rough)"))
+        self.assertIsNone(ranking.rank(self.parse(250, 1, target="Bat"), "wow", True, table))
+        # a newer table ranks the same parse anew
+        newer = {"encounters": {"Slime": {k: list(range(10, 3010, 30)) for k in table["encounters"]["Slime"]}}}
+        self.assertEqual(ranking.label(ranking.rank(self.parse(250, 1), "wow", True, newer)), "8")
+
+    def test_parse_files_and_the_table_tool(self):
+        from imagine_overlay.dps import share
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import build_rankings as BR
+        d = tempfile.mkdtemp()
+        try:
+            entry = dict(self.parse(500, 1_700_000_000, place="Shibuya Quartz (!)"), curve={"you": [2000, 3000]})
+            path = share.save(entry, d, classes=["mage"])
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertTrue(share.valid(data) and share.plausible(data))
+            self.assertEqual((data["encounter"], data["classes"]), ("Shibuya Quartz (!)", ["mage"]))
+            self.assertNotIn("target", data)                 # nothing more than ranking needs
+            self.assertNotIn("Hero", json.dumps(data))
+            changed = dict(data, total=data["total"] * 2)
+            self.assertFalse(share.valid(changed))           # changed after saving
+            with open(os.path.join(d, "changed" + share.SUFFIX), "w", encoding="utf-8") as f:
+                json.dump(changed, f)
+            with open(os.path.join(d, "again" + share.SUFFIX), "w", encoding="utf-8") as f:
+                json.dump(data, f)                           # the same parse twice
+            parses, skipped = BR.read(d)
+            self.assertEqual((len(parses), len(skipped)), (1, 2))
+            t = BR.table(parses, "2026-11-27")
+            self.assertEqual(t["encounters"]["Shibuya Quartz (!)"]["wow_all"], [500])
+        finally:
+            shutil.rmtree(d)
+
+
+class Dashboard(unittest.TestCase):
+    def test_the_picture_cut_out_of_the_information_window(self):
+        import struct, zlib
+        from imagine_overlay import portrait as PT
+        W, H = 600, 700
+        data = bytearray(W * H * 4)                       # all black (the backdrop), BGRA
+        rect = (100, 50) + PT.INFO_SIZE
+        vx, vy = rect[0] + PT.VIEW[0], rect[1] + PT.VIEW[1]
+        def paint(x, y, w, h, bgr):
+            for yy in range(y, y + h):
+                for xx in range(x, x + w):
+                    data[(yy * W + xx) * 4:(yy * W + xx) * 4 + 3] = bytes(bgr)
+        paint(vx + 60, vy + 40, 60, 200, (200, 180, 160))     # the figure
+        paint(vx + 80, vy + 100, 20, 20, (5, 5, 5))          # a black shirt inside it
+        tx, ty = rect[0] + PT.VA_TAB[0], rect[1] + PT.VA_TAB[1]
+        paint(tx, ty, PT.VA_TAB[2], PT.VA_TAB[3], (40, 120, 230))   # the tab drawn orange (BGR)
+        shot = (W, H, bytes(data))
+        self.assertTrue(PT.va_picked(shot, rect))
+        paint(tx, ty, PT.VA_TAB[2], PT.VA_TAB[3], (180, 90, 30))    # blue: the other tab is picked
+        self.assertFalse(PT.va_picked(shot := (W, H, bytes(data)), rect))
+        image = PT.cut_out(shot, rect)
+        w, h = struct.unpack(">II", image[16:24])
+        self.assertEqual((w, h), PT.VIEW[2:])
+        raw = zlib.decompress(image[image.index(b"IDAT") + 4:image.index(b"IEND") - 8])
+        alpha = lambda x, y: raw[y * (w * 4 + 1) + 1 + x * 4 + 3]
+        self.assertEqual(alpha(5, 5), 0)                  # backdrop: see-through
+        self.assertEqual(alpha(70, 50), 255)              # the figure
+        self.assertEqual(alpha(90, 110), 255)             # its black shirt stays
+
+    def test_the_level_and_the_settings(self):
+        import types
+        from imagine_overlay import app as A, world
+        from imagine_overlay.dashboard import DEFAULT_THEME, THEMES
+        rec = bytearray(0x100); rec[world.LEVEL_AT] = 96
+        client = types.SimpleNamespace(reads=types.SimpleNamespace(me=lambda: 7, entity_records=lambda e: (0x1000, 0)),
+                                       mem=types.SimpleNamespace(read=lambda a, n: bytes(rec[a - 0x1000:a - 0x1000 + n])))
+        self.assertEqual(world.level(client), 96)
+        self.assertEqual(A._checked({"level": 0}, A.CHARACTER_DEFAULTS)["level"], 0)   # not seen yet: kept quietly
+        self.assertIn(A.GLOBAL_DEFAULTS["dashboard_theme"], THEMES)
+        self.assertIn(DEFAULT_THEME, THEMES)
+
+
+class NothingHangsOrStaysOn(unittest.TestCase):
+    def test_a_stuck_picture_copy_is_given_up(self):
+        import time, types
+        from imagine_overlay import portrait as PT
+        w = PT.Watcher(lambda name: None)
+        client = types.SimpleNamespace(pid=1, name="Hero", hwnd=0,
+                                       reads=types.SimpleNamespace(control=lambda i: 0, shown=lambda c: False),
+                                       gui=None)
+        w.busy[1] = time.monotonic() - PT.Watcher.STUCK - 1
+        w.look(client)
+        self.assertNotIn(1, w.busy)
+
+    def test_zone_names_are_looked_up_again_later(self):
+        import time
+        from imagine_overlay import zones as Z
+        d = tempfile.mkdtemp()
+        try:
+            n = Z.Names(os.path.join(d, "zone_names.json"))
+            started = []
+            n._look = lambda pid, zone: started.append(zone)
+            orig = Z.threading.Thread
+            Z.threading.Thread = lambda target, args, **kw: types_thread(target, args)
+            try:
+                self.assertIsNone(n.of(1, 540101))
+                self.assertIsNone(n.of(1, 540101))             # not again right away
+                n.looking[(1, 540101)] -= Z.RETRY + 1          # a minute later: again
+                n.of(1, 540101)
+            finally:
+                Z.threading.Thread = orig
+            self.assertEqual(started, [540101, 540101])
+        finally:
+            shutil.rmtree(d)
+
+    def test_the_debug_log_stops_by_itself(self):
+        import time, types
+        from imagine_overlay import debug_wizard as DW
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            calls = []
+            app = types.SimpleNamespace(root=root, current="Hero", _names=lambda: (["Hero"], {"Hero"}),
+                                        debug_logging=lambda on, about=None: calls.append(on), debug_window=None)
+            w = DW.DebugWizard(app)
+            w.start()
+            w.started -= DW.MOST_MINUTES * 60 + 1      # left running
+            w._tick()
+            self.assertEqual(calls, [True, False])
+            self.assertTrue(hasattr(w, "description"))  # on to describing it
+            w.close()
+            self.assertEqual(calls, [True, False])      # off once, not twice
+            w2 = DW.DebugWizard(app)
+            w2.start()
+            w2.close()                                  # closed while logging: off
+            self.assertEqual(calls[-1], False)
+        finally:
+            root.destroy()
+
+    def test_the_class_picker_cant_be_skipped_without_a_class(self):
+        import types
+        from imagine_overlay.buffs import classes as C
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            s = {"classes": [], "classes_demon": []}
+            saved = []
+            app = types.SimpleNamespace(root=root, char_settings=lambda n: s, status_table=lambda: {},
+                                        save_settings=lambda: saved.append(1))
+            shown = []
+            real = C.messagebox.showinfo
+            C.messagebox.showinfo = lambda *a, **k: shown.append(a)
+            try:
+                p = C.ClassPicker(app, "Hero")
+                p.skip()                                # the window's X
+                self.assertTrue(p.top.winfo_exists())
+                p.apply()                               # nothing ticked
+                self.assertTrue(p.top.winfo_exists())
+            finally:
+                C.messagebox.showinfo = real
+            self.assertEqual(len(shown), 2)
+        finally:
+            root.destroy()
+
+
+class ScrollBars(unittest.TestCase):
+    def test_a_page_drops_its_scrollbar_when_its_content_shrank_while_away(self):
+        from imagine_overlay import theme as T
+        root = tk.Tk()
+        root.geometry("400x300")
+        try:
+            page, inner = T.scrolled(root)
+            page.pack(fill="both", expand=True)
+            box = tk.Frame(inner, height=900, width=100)
+            box.pack()
+            for _ in range(20):
+                root.update()
+            bar = [w for w in page.winfo_children() if w.winfo_class() == "TScrollbar"][0]
+            self.assertTrue(bar.winfo_ismapped())              # tall: it scrolls
+            box.configure(height=100)                          # another character: short
+            page.pack_forget()                                 # the tab is laid out again
+            page.pack(fill="both", expand=True)
+            for _ in range(20):
+                root.update()
+            self.assertFalse(bar.winfo_ismapped())
+        finally:
+            root.destroy()
+
+
+def types_thread(target, args):
+    import types
+    return types.SimpleNamespace(start=lambda: target(*args))
+
+
 class DungeonRuns(unittest.TestCase):
-    S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+    S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
          "dps_mode": "act", "dps_demon": "included"}
 
     def test_which_zones_are_dungeons(self):
@@ -872,7 +1124,7 @@ class DungeonRuns(unittest.TestCase):
     def test_a_run_is_one_fight_until_the_boxes_its_dps_over_combat_time(self):
         from imagine_overlay.dps.history import run_target, summary
         from imagine_overlay.dps.meter import Hit, Meter
-        s = dict(self.S, dps_best={})
+        s = dict(self.S)
         m = Meter(lambda: s)
         hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
         m.add(hit(1000), 100.0, run=54)
@@ -891,7 +1143,6 @@ class DungeonRuns(unittest.TestCase):
         fight = m.end(500.0)                         # left the dungeon
         self.assertEqual((fight.run_time(), fight.duration(), fight.duration(mode="wow"), fight.total),
                          (180.0, 17.0, 22.0, 4000))   # ACT: 2 + 5 + 5 + 5; WoW: 2 + the last 20
-        self.assertEqual(s["dps_best"], {})          # a run's DPS isn't any one enemy's best
         fight.place = "Shibuya Quartz (!)"
         entry = summary(fight)
         self.assertEqual((entry["run"], entry["run_seconds"], entry["seconds"]), (True, 180.0, 17.0))

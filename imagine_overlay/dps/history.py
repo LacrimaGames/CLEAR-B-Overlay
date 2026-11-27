@@ -81,12 +81,15 @@ class History:
         return self.data.get(name, [])
 
     def add(self, name, fight):
+        """Keep `fight`; returns its entry (or None if there is nothing to keep)."""
         if not name or fight.total <= 0:
-            return
+            return None
         fights = self.data.setdefault(name, [])
-        fights.insert(0, summary(fight))
+        entry = summary(fight)
+        fights.insert(0, entry)
         del fights[KEEP:]
         self._save()
+        return entry
 
     def clear(self, name):
         self.data.pop(name, None)

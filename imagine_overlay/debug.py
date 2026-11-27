@@ -1,12 +1,13 @@
 """Debug reports: one zip a user can send in when something is wrong or missing.
 
-"Save debug report" (in the app's sidebar, and offered when the app stops with an error) writes
-CLEAR-B-Overlay-debug-<date>-<time>.zip to the Desktop. It holds:
+"Create debug log" (Settings tab; debug_wizard.py) and the offer made when the app stops with an
+error write CLEAR-B-Overlay-debug-<date>-<time>.zip to the Desktop. It holds:
 
+  problem.txt    the user's description of the problem, and which character it is about
   report.txt     the version, Windows, IMAGINATION, and a snapshot of what the app sees right
                  now in each open client: every effect on you, your partner, party members and
                  the target (ID and name), whether it is watched, and why it shows or not
-  overlay.log*   the logs (more detailed while "Debug logging" is on)
+  overlay.log*   the logs (detailed while the debug log was being made)
   settings.json  the settings (watched buffs, classes, overlay options)
 
 Nothing is sent anywhere: the user sends the zip themselves. Character names stay in it (the
@@ -181,8 +182,10 @@ def _client(app, client):
     return out
 
 
-def report_text(app=None, error=None):
+def report_text(app=None, error=None, character=None):
     lines = [f"{APP_NAME} debug report"]
+    if character:
+        lines.append(f"About the character: {character}")
     if error:
         _section(lines, "The error", lambda: error.splitlines())
     _section(lines, "About", _about)
@@ -197,14 +200,19 @@ def report_text(app=None, error=None):
     return scrub("\n".join(lines) + "\n")
 
 
-def save_report(app=None, error=None, folder=None):
-    """Write the debug zip (to the Desktop unless `folder` is given); return its path."""
+def save_report(app=None, error=None, folder=None, description=None, character=None):
+    """Write the debug zip (to the Desktop unless `folder` is given); return its path. With a
+    `description` of the problem (and the `character` it is about), it goes in as problem.txt."""
     folder = folder or desktop()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, datetime.datetime.now().strftime("CLEAR-B-Overlay-debug-%Y%m%d-%H%M%S.zip"))
-    text = report_text(app, error)
+    text = report_text(app, error, character)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("report.txt", text)
+        if description is not None or character:
+            problem = (f"Character: {character or '(not picked)'}\nVersion: {__version__}\n\n"
+                       f"{(description or '').strip()}\n")
+            z.writestr("problem.txt", scrub(problem))
         for name in LOG_NAMES + ("settings.json",):
             src = os.path.join(DATA_DIR, name)
             if os.path.isfile(src):
