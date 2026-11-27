@@ -57,6 +57,8 @@ def watched_states(effects, left, watch):
 
 
 class Floating:
+    header = True              # False: no header strip; the gear sits at the right of the first line
+    first_line = HEAD_H        # without a header: the first line's height (for the gear)
     title = "CLEAR-B Overlay"
     position_key = ""          # the settings key of [dx, dy]
     anchor = (0.5, 0.5)        # (x, y) of the game window, and of this window, as fractions
@@ -177,7 +179,8 @@ class Floating:
         own may not have caught up yet (a new window reports width 1)."""
         if x is None:
             x, y, w = self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width()
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w - GEAR - 3}+{y + (HEAD_H - GEAR) // 2 + 1}")
+        line = HEAD_H if self.header else self.first_line
+        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w - GEAR - 3}+{y + (line - GEAR) // 2 + 1}")
         self.gear.lift()
 
     def _drag_start(self, e):
@@ -216,7 +219,7 @@ class Floating:
             self.hide()
             return
         w, body_h = self.size()
-        h = body_h + HEAD_H
+        h = body_h + (HEAD_H if self.header else 0)
         c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
@@ -226,13 +229,14 @@ class Floating:
         self.paint(c, w, body_h)
         if unlocked and not self.has_content():
             self.text(c, w // 2, body_h // 2, self.title.split(": ")[-1], COLORS["text"], self.font(9, True))
-        c.move("all", 0, HEAD_H)               # the body goes under the header
-        self.hits = [(x0, y0 + HEAD_H, x1, y1 + HEAD_H, *rest) for x0, y0, x1, y1, *rest in self.hits]
-        c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
-                           outline=COLORS["unlocked"] if unlocked else COLORS["border"])
-        name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
-        c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
-                      fill=COLORS["head"], font=self.font(8, True))
+        if self.header:
+            c.move("all", 0, HEAD_H)               # the body goes under the header
+            self.hits = [(x0, y0 + HEAD_H, x1, y1 + HEAD_H, *rest) for x0, y0, x1, y1, *rest in self.hits]
+            c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
+                               outline=COLORS["unlocked"] if unlocked else COLORS["border"])
+            name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
+            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
+                          fill=COLORS["head"], font=self.font(8, True))
         c.finish()
         placed = None
         if not self.drag:
@@ -316,6 +320,10 @@ class Floating:
             self.gear.withdraw()
             self.visible = False
             self.overlay.close_panel(self.kind)
+
+    def buttons(self):
+        """Small windows that take clicks, besides the gear (none here)."""
+        return []
 
     def windows(self):
         return [self.top, self.gear] if self.visible else []

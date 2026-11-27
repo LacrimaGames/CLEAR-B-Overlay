@@ -777,30 +777,56 @@ class DebugReport(unittest.TestCase):
 
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
 class UnreadableStatusTable(unittest.TestCase):
-    def test_saved_copy_stands_in(self):
+    def test_saved_copy_stands_in_until_the_table_is_found(self):
+        import time
         from imagine_overlay import app as A
         saved = {7006: B.Status(7006, "Accursed Ranger", "", 0, 0)}
+        found_table = {7006: B.Status(7006, "Accursed Ranger", "", 0, 0), 101: B.Status(101, "Tetrakarn", "", 0, 0)}
+        remembered = []
 
         class App:
             table = saved
 
             def remember_table(self, t):
-                raise AssertionError("nothing read, nothing to remember")
+                remembered.append(t)
 
         c = A.Client.__new__(A.Client)
         c.app, c.mem, c.name, c.pid = App(), None, "Someone", 1
         c._table, c._table_retry, c.table_error = None, 0.0, None
-        reads = []
-        real, B.read_status_table = B.read_status_table, lambda m: reads.append(1) or (_ for _ in ()).throw(
-            RuntimeError("the client's status table is not where expected"))
-        try:
-            self.assertIs(c.status_table(), saved)
-            self.assertIs(c.status_table(), saved)          # not tried again right away
-            self.assertEqual(len(reads), 1)
-            self.assertIn("not where expected", c.table_error)
-        finally:
-            B.read_status_table = real
+        c._table_search, c._table_found = False, None
+        reads, searches = [], []
 
+        def read(m, where=None):
+            reads.append(where)
+            if where is None:
+                raise RuntimeError("the client's status table is not where expected")
+            return found_table
+
+        real = B.read_status_table, B.find_status_table, A.M.Memory
+        B.read_status_table = read
+        B.find_status_table = lambda pid, m: searches.append(pid) or (0x2101C020, 1779)
+        A.M.Memory = lambda pid: None
+        try:
+            self.assertIs(c.status_table(), saved)          # not in the usual place: the saved copy
+            self.assertIn("not where expected", c.table_error)
+            for _ in range(100):                            # the search runs in the background
+                if c._table_found:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(searches, [1])
+            self.assertIs(c.status_table(), found_table)    # then the table where it was found
+            self.assertEqual(reads, [None, (0x2101C020, 1779)])
+            self.assertEqual(remembered, [found_table])     # and saved, for other clients
+        finally:
+            B.read_status_table, B.find_status_table, A.M.Memory = real
+
+    def test_records_are_checked(self):
+        import struct
+        rec = lambda sid, name: struct.pack("<I", sid) + name.encode().ljust(36, bytes(1)) + bytes(B.RECORD_SIZE - 40)
+        self.assertTrue(B.looks_like_records(rec(1, "Stone") + rec(3, "Sleep") + rec(4, "Bind"), 3))
+        self.assertFalse(B.looks_like_records(rec(3, "Sleep") + rec(1, "Stone") + rec(4, "Bind"), 3))   # IDs rise
+        self.assertFalse(B.looks_like_records(rec(1, "") + rec(3, "Sleep") + rec(4, "Bind"), 3))        # named
+        self.assertFalse(B.looks_like_records(rec(1, "Stone"), 3))                                       # all there
 
 
 class FightCurves(unittest.TestCase):
@@ -1205,6 +1231,89 @@ class ScrollBars(unittest.TestCase):
 def types_thread(target, args):
     import types
     return types.SimpleNamespace(start=lambda: target(*args))
+
+
+class GearDurability(unittest.TestCase):
+    def test_thresholds_by_maximum(self):
+        import struct
+        from imagine_overlay import app as A, gear as GR
+        s = dict(A.CHARACTER_DEFAULTS)
+        # low maximum (a ring of 10): 40 % of it; medium (20), upper medium (30), high (50): 8
+        self.assertEqual([GR.warn_at(m, s) for m in (10, 15, 20, 30, 50)], [4.0, 6.0, 8, 8, 8])
+        gear = [GR.Gear(40, 1, "Ring", 5.9, 15), GR.Gear(41, 2, "Top", 21.9, 30), GR.Gear(42, 3, "Gun", 7.5, 50),
+                GR.Gear(43, 4, "Pants", 8.0, 20)]
+        self.assertEqual([g.name for g in GR.low(gear, s)], ["Gun", "Ring", "Pants"])     # worst share first
+        self.assertEqual(GR.overall(gear), round(100 * (5.9 + 21.9 + 7.5 + 8.0) / 115))
+        self.assertEqual((gear[1].shown, gear[0].shown), (21, 5))                         # as the game shows it
+
+    def test_reading_records_and_names(self):
+        import struct
+        from imagine_overlay import gear as GR
+        record = struct.pack("<IIIIIII", 37, 0, 37, 2805, 1504481, 0, 0x01010001) + struct.pack("<HHI", 1, 28890, 30)
+        data = bytes(8) + record + bytes(40)
+        self.assertEqual(GR.parse(record), (28.89, 30))
+        self.assertIsNone(GR.parse(struct.pack("<IIIIIII", 1, 0, 1, 800, 5, 0, 6182) + bytes(8)))   # a stack: none
+        def entry(number, name, second=None):
+            field = lambda text: text.encode("cp932").ljust(36, bytes(1))
+            return bytes(16) + struct.pack("<I", number) + field(name) + field(name if second is None else second)
+        names = (entry(2805, "Kogarasu Maru") + entry(9, "A32_0323a")
+                 + entry(2295, "Close-Range Up", "Close-Range is increased.")     # a skill with an item's number
+                 + entry(25511, "Crystal Gate", "Crystal Gate ♂"))                  # an item for men
+        self.assertEqual(GR.find_names(names, [2805, 9, 2295, 25511]),
+                         {2805: "Kogarasu Maru", 25511: "Crystal Gate"})        # no icon file, no skill
+
+
+class QuickPanels(unittest.TestCase):
+    def test_the_dps_meters_quick_panel_lists_its_fights(self):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay.buffs import overlay as OV
+        from imagine_overlay.dps.meter import Hit, Meter
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            s = dict(A.CHARACTER_DEFAULTS)
+            m = Meter(lambda: s)
+            m.add([Hit("you", "Hits", 5000, "Slime")], 1.0)
+            m.add([Hit("you", "Hits", 5000, "Slime")], 3.0)
+            m.end(4.0)
+            app = types.SimpleNamespace(root=root, status_table=lambda: {}, icon_for=lambda sid, size=17: None)
+            dps = types.SimpleNamespace(meter=m, viewing=None, end_fight=lambda: None, reset=lambda: None)
+            overlay = types.SimpleNamespace(app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False,
+                                            settings=lambda: s, dps=dps, watch_focus=lambda w: None)
+            panel = OV.QuickPanel(overlay, "dps", None)       # failed in 1.6.1 (the removed WoW mode)
+            texts = [w.cget("text") for w in panel.body.winfo_children() for w in [w] + list(w.winfo_children())
+                     if isinstance(w, tk.Label)]
+            self.assertTrue(any("DPS" in t and "Slime" in t for t in texts), texts)
+            panel.top.destroy()
+        finally:
+            root.destroy()
+
+
+    def test_the_durability_arrow_opens_every_piece_worst_first(self):
+        import types
+        from imagine_overlay import app as A, gear as GR
+        from imagine_overlay.buffs import overlay as OV
+        from imagine_overlay.overlays.gear_frame import WARN
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            s = dict(A.CHARACTER_DEFAULTS)
+            items = [GR.Gear(40, 1, "Ring", 5.9, 15), GR.Gear(41, 2, "Top", 21.9, 30), GR.Gear(42, 3, "Gun", 48.0, 50)]
+            app = types.SimpleNamespace(root=root)
+            overlay = types.SimpleNamespace(app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False,
+                                            settings=lambda: s, durability=types.SimpleNamespace(items=items),
+                                            watch_focus=lambda w: None)
+            panel = OV.QuickPanel(overlay, "gear_list", None)
+            grid = panel.body.winfo_children()[1]
+            labels = [w for w in grid.winfo_children() if isinstance(w, tk.Label)]
+            self.assertEqual([w.cget("text") for w in labels],
+                             ["Ring", "5 / 15", "Top", "21 / 30", "Gun", "48 / 50"])     # worst share first
+            self.assertEqual(labels[0].cget("fg"), WARN)                                 # the ring warns (40%)
+            self.assertNotEqual(labels[2].cget("fg"), WARN)
+            panel.top.destroy()
+        finally:
+            root.destroy()
 
 
 class DungeonRuns(unittest.TestCase):

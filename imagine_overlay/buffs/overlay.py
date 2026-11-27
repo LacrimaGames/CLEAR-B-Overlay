@@ -26,9 +26,12 @@ from .bar import RotationBar, on_bar
 from .presets import BUNDLES, in_rotation
 from ..overlays.floating import shows_off
 from ..overlays.frames import PartyFrames, TargetFrame
+from ..overlays.gear_frame import GearFrame
 from ..dps.frame import DpsFrame
 from ..dps.meter import short
 from .. import theme as T
+from .. import gear as GR
+from ..overlays.gear_frame import WARN
 from ..winutil import (client_origin_and_size, force_foreground, in_front, move_window, overlay_style,
                        set_activatable, toplevel_hwnd, user32)
 
@@ -134,7 +137,8 @@ class BuffOverlay:
         self.target = TargetFrame(self)
         self.party = PartyFrames(self)
         self.dps = DpsFrame(self)
-        self.floating = (self.bar, self.target, self.party, self.dps)
+        self.durability = GearFrame(self)
+        self.floating = (self.bar, self.target, self.party, self.dps, self.durability)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -413,7 +417,7 @@ class BuffOverlay:
             windows.append(self.panel.top)
         for f in self.floating:
             if f.visible:
-                windows += [f.gear] + ([f.top] if self.unlocked else [])
+                windows += [f.gear] + f.buttons() + ([f.top] if self.unlocked else [])
         return windows
 
     def pointer_over_us(self, x, y):
@@ -501,7 +505,7 @@ class BuffOverlay:
                 self.read()
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
-            for frame in (self.target, self.party, self.dps):
+            for frame in (self.target, self.party, self.dps, self.durability):
                 try:
                     frame.read()
                 except Exception as e:
@@ -534,6 +538,7 @@ class BuffOverlay:
         self.target.show()
         self.party.show()
         self.dps.show()
+        self.durability.show()
         if self.panel:
             self.panel.refresh()
 
@@ -572,6 +577,7 @@ SIZES = {
     "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
               ("party_text", "Text", 7, 20, 1)],
     "dps": [("dps_width", "Width", 200, 600, 10), ("dps_text", "Text", 7, 20, 1)],
+    "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs")],
@@ -581,14 +587,16 @@ SWITCHES = {
     "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons"),
               ("party_debuffs", "Also every debuff on them")],
     "dps": [("dps_enabled", "Show the DPS meter")],
+    "gear": [("gear_enabled", "Show the equipment durability")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
-          "dps": "DPS meter"}
+          "dps": "DPS meter", "gear": "Equipment durability", "gear_list": "Equipment durability"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
     "dps": "Timers and when fights end: the Overlays tab.",
+    "gear": "When a piece warns: the Repair tab.",
 }
 
 
@@ -628,6 +636,10 @@ class QuickPanel:
         close = T.label(head, "×", fg=T.MUTED, font=("Segoe UI", 12), cursor="hand2")
         close.pack(side="right", padx=(12, 0))
         close.bind("<Button-1>", lambda e: self.close())
+        if self.kind == "gear_list":
+            self._gear_list(s)
+            self.shape = self._shape(s)
+            return
         self.v_unlock.set(self.overlay.unlocked)
         ttk.Checkbutton(self.body, text="Unlock to drag (click the game to lock)", style="Card.TCheckbutton",
                         variable=self.v_unlock, command=self._unlock).pack(anchor="w", pady=(8, 2))
@@ -651,7 +663,7 @@ class QuickPanel:
             self._watched(s)
         if self.kind == "dps":
             self._fights()
-        if self.kind != "dps":
+        if self.kind not in ("dps", "gear"):
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
@@ -686,6 +698,22 @@ class QuickPanel:
                            "'Only reminders').", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                 justify="left").pack(anchor="w", pady=(6, 0))
 
+    def _gear_list(self, s):
+        """Every item with a durability, worst first; red at or below its warning."""
+        items = self.overlay.durability.items
+        low = {id(g) for g in GR.low(items, s)}
+        grid = tk.Frame(self.body, bg=T.CARD)
+        grid.pack(fill="x", pady=(8, 0))
+        grid.columnconfigure(0, weight=1)
+        if not items:
+            T.label(grid, "Reading...", fg=T.MUTED).grid(row=0, column=0, sticky="w")
+        for row, g in enumerate(sorted(items, key=lambda g: g.fraction)):
+            color = WARN if id(g) in low else T.TEXT
+            T.label(grid, g.name, fg=color).grid(row=row, column=0, sticky="w", pady=1)
+            T.label(grid, f"{g.shown} / {g.most}", fg=color).grid(row=row, column=1, sticky="e", padx=(16, 0))
+        T.label(self.body, "When a piece warns: the Repair tab.", fg=T.FAINT, font=T.FONT_SMALL,
+                wraplength=220, justify="left").pack(anchor="w", pady=(8, 0))
+
     def _fights(self):
         """Buttons to end or forget fights, and the last fights, each one to show."""
         meter, frame = self.overlay.dps.meter, self.overlay.dps
@@ -702,9 +730,9 @@ class QuickPanel:
         for i, f in enumerate(meter.history):
             line = tk.Frame(self.body, bg=T.CARD)
             line.pack(fill="x", pady=1)
-            mode, included = meter.how()
-            secs = int(f.duration(mode=mode))
-            T.label(line, f"{short(f.dps(mode=mode, include_demon=included))} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  "
+            included = meter.demon_included()
+            secs = int(f.duration())
+            T.label(line, f"{short(f.dps(include_demon=included))} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  "
                           f"{f.top_target()}",
                     fg=T.TEXT if f is frame.viewing else T.MUTED, font=T.FONT_SMALL).pack(side="left")
             ttk.Button(line, text="Show", style="Small.TButton",
@@ -715,6 +743,8 @@ class QuickPanel:
         if self.kind == "dps":
             d = self.overlay.dps
             return (tuple(id(f) for f in d.meter.history), id(d.viewing))
+        if self.kind == "gear_list":
+            return tuple((g.slot, g.name, g.shown, g.most) for g in self.overlay.durability.items)
         if self.kind != "list":
             return None
         return (s["buffs_partner"], tuple(s["buff_watch_you"]), tuple(s["buff_watch_partner"]))
@@ -731,7 +761,7 @@ class QuickPanel:
         w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
         gx, gy = gear.winfo_rootx(), gear.winfo_rooty()
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        x = max(ox, min(gx + GEAR - w, ox + cw - w))
+        x = max(ox, min(gx if self.kind == "gear_list" else gx + GEAR - w, ox + cw - w))   # the ▾ is on the left
         y = gy - h - 4 if gy > oy + ch / 2 else gy + GEAR + 4
         if not self.shown:
             self.top.geometry(f"+{x}+{y}")

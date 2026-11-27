@@ -189,8 +189,9 @@ def make_input(g, notify):
     return inp
 
 
-def repair_all_open(g, inp, gui, cap, progress=None):
+def repair_all_open(g, inp, gui, cap, progress=None, only=None):
     """Repair every item the open repair window offers; return (macca spent, items repaired).
+    With `only` (inventory slots), just those: the pieces at or below their warning.
 
     No new repair starts once `cap` macca are spent. An item's cost is only known once the
     server takes it, so the last one can take the total past `cap`.
@@ -202,13 +203,15 @@ def repair_all_open(g, inp, gui, cap, progress=None):
     # A selected item is drawn with the same overlay as a greyed-out one, so it would look
     # unrepairable. Repair is only enabled for a repairable selection: repair that one first.
     _, repair_button, _ = repair_window_parts(g, gui, window)
-    if enabled(gui, repair_button):
+    if only is None and enabled(gui, repair_button):        # (with `only`, its slot isn't known)
         spent = confirm_repair(g, inp, gui, repair_button, "the selected item")
         repaired = 1
     window = shown(g, REPAIR_WINDOW)
     if not window:
         raise Stop("the repair window closed during the run")
     slots = repairable_slots(g, gui, window)
+    if only is not None:
+        slots = [s for s in slots if s in only]
     for i, s in enumerate(slots):
         if spent >= cap:
             raise Stop(f"reached the cap of {cap:,} macca after {repaired} items ({spent:,} spent)")

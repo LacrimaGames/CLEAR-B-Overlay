@@ -3,6 +3,24 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.2
+
+- Equipment durability overlay: one line like the game's own, *Equipment Durability (75%)*
+  (all your gear's durability together). Its ▾ opens every item with a durability, worst
+  first, as *name  current / maximum*, like the ⚙ opens quick settings; a click into the game
+  closes it. Once a piece reaches its warning, the line blinks red: *Warning: Grid Top at
+  7 / 30* (and how many more). The durability is read from the game as you play; nothing is
+  clicked.
+- When a piece warns is set in the Repair tab, by its maximum durability: up to 15 (rings and
+  the like) at a share of it (40%), 16 to 25, 26 to 39 and 40 and more at a durability left
+  (8 each).
+- Repair All: **Only repair pieces at or below their warning** repairs just those, and leaves
+  the rest.
+- Buff names on clients where the game's table of them isn't in its usual place (every buff
+  showed as *Status 101* and so on, when no other character on that PC had saved the names):
+  the app now finds the table in the client's memory, in a few seconds, and saves it as before.
+- The DPS meter's quick settings (its ⚙) open again; 1.6.1 broke them.
+
 ## 1.6.1
 
 - Repair All and repair kits: moving the mouse while they work stops them with "Stopped: the

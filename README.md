@@ -1,8 +1,8 @@
 # CLEAR-B Overlay
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
-rotation bar, target and party frames and a DPS meter over the game, a dashboard for each of
-your characters, and a Repair All button. One window for all your open clients.
+rotation bar, target and party frames, a DPS meter and your gear's durability over the game,
+a dashboard for each of your characters, and a Repair All button. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
@@ -130,10 +130,14 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
 
 <img src="docs/images/repair-all-button.png" alt="The Repair All button">
 
+- **Equipment durability**: an overlay line like the game's own, *Equipment Durability (75%)*.
+  Its ▾ lists every item with a durability, worst first. A piece that gets low makes the line
+  blink red, *Warning: Grid Top at 7 / 30*; when, you set in the Repair tab (rings early, at
+  a share of their maximum, the rest at a durability left).
 - **Repair All**: a button next to *Repair* in any repair window, drawn like the game's own. It
   repairs every item the window offers, one by one, checks each payment, and stops once it has
   spent **Stop once it has spent (macca)**. **Close the repair window afterwards** closes it
-  when done.
+  when done. **Only repair pieces at or below their warning** leaves the rest.
 - **Repair kits**: a failed repair point lowers an item's maximum durability, and repair kits
   restore. After Repair All, once the repair window is closed, if you hold kits, a small
   window asks whether to use them now.

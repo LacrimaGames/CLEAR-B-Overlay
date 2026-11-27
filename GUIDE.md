@@ -154,6 +154,13 @@ also hides it while unlocked for dragging.
 - **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
   **With their demons**, **Also every debuff on them** (every debuff on a member, red, so you
   see what to cleanse; on for Enhancement and Support Bullet), *Buffs that are off*.
+- **Equipment durability** (on): one line, like the game's own, *Equipment Durability (75%)*:
+  all your gear's durability together. Its **▾** opens every item with a durability, worst
+  first, as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
+  the game closes it. Once a piece reaches its warning (the Repair tab), the line blinks red:
+  *Warning: Grid Top at 7 / 30*, and pieces at or below their warning are red in the list.
+  The durability is read from the game as you play; item names are looked up once in the
+  background (a minute at most) and kept, so a new item shows as *Item 12345* until then.
 - **Buffs that are off**: the short version of [The words](#the-words).
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
@@ -223,6 +230,16 @@ window offers, one by one, and checks each payment.
 
 - **Stop once it has spent (macca)**: no new repair starts once this much is spent.
 - **Close the repair window afterwards** (on for new characters).
+- **Only repair pieces at or below their warning** (off): Repair All repairs just the pieces
+  the durability overlay warns about, and leaves the rest.
+
+**Equipment durability.** When a piece warns, in the durability overlay and for *Only repair
+pieces at or below their warning*, by its maximum durability:
+
+- **Maximum up to 15: warn at (% of it)** (40): rings and the like, with little durability,
+  warn early, at a share of their maximum (6 of 15).
+- **Maximum 16 to 25**, **26 to 39**, **40 and more: warn at durability** (8 each): the
+  durability left.
 
 **Repair kits.** A repair can fail on single durability points, and every failed point lowers
 the item's *maximum* durability. Repair kits win it back (never past the item's original

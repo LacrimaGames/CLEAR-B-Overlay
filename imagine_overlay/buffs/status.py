@@ -50,18 +50,24 @@ def _text(raw):
     return raw.split(b"\0", 1)[0].decode("cp932", "replace").strip()
 
 
-def read_status_table(m):
-    """{status ID: Status} from a client's memory (`m`: the bundle's memory.Memory)."""
+def read_status_table(m, where=None):
+    """{status ID: Status} from a client's memory (`m`: the bundle's memory.Memory). `where`:
+    (records, count) found by find_status_table(), when the usual place doesn't hold it."""
     u32 = lambda a: struct.unpack("<I", m.read(a, 4))[0]
-    obj = u32(STATUS_TABLE_GLOBAL)
-    if m.read(obj + 8, len(STATUS_FORMAT)) != STATUS_FORMAT:
-        raise RuntimeError("the client's status table is not where expected")
-    if u32(obj - 0x24) != RECORD_SIZE:
-        raise RuntimeError("the client's status records are not the expected size")
-    records, count = u32(obj - 0x10), u32(obj - 0x0C)
+    if where is not None:
+        records, count = where
+    else:
+        obj = u32(STATUS_TABLE_GLOBAL)
+        if m.read(obj + 8, len(STATUS_FORMAT)) != STATUS_FORMAT:
+            raise RuntimeError("the client's status table is not where expected")
+        if u32(obj - 0x24) != RECORD_SIZE:
+            raise RuntimeError("the client's status records are not the expected size")
+        records, count = u32(obj - 0x10), u32(obj - 0x0C)
     if not 0 < count < 50_000:
         raise RuntimeError(f"the client's status table claims {count} records")
     data = m.read(records, count * RECORD_SIZE)
+    if not looks_like_records(data, 3):
+        raise RuntimeError("the client's status records don't look right")
     table = {}
     for i in range(count):
         rec = data[i * RECORD_SIZE:(i + 1) * RECORD_SIZE]
@@ -70,6 +76,49 @@ def read_status_table(m):
         name = _text(rec[4:40]) or f"Status {sid}"
         table[sid] = Status(sid, name, _text(rec[40:300]), icon, sort)
     return add_bundles(table)
+
+
+def looks_like_records(data, n):
+    """Whether `data` starts with `n` status records: rising IDs, each with a name that ends
+    inside its field."""
+    last = -1
+    for i in range(n):
+        rec = data[i * RECORD_SIZE:(i + 1) * RECORD_SIZE]
+        if len(rec) < RECORD_SIZE:
+            return False
+        sid = struct.unpack_from("<I", rec, 0)[0]
+        name = rec[4:40]
+        if sid <= last or sid > 10_000_000 or b"\0" not in name or not name.split(b"\0", 1)[0]:
+            return False
+        last = sid
+    return True
+
+
+# Where the usual place doesn't hold the table (some clients, some days): the game keeps a
+# small description of each table it loaded: ..., the records, their count, four more words,
+# then the record size. That is looked for once in the client's memory (in the background).
+DESCRIPTION_SIZE_AT = 0x1C            # the record size, after the records pointer
+
+
+def find_status_table(pid, m):
+    """(records, count) of the client's status table, found by looking through its memory;
+    None if not found. Slow (half a minute): run it in the background."""
+    from ..gear import CHUNK, SCAN_LOCK, _regions
+    size = struct.pack("<I", RECORD_SIZE)
+    with SCAN_LOCK:
+        for region, region_size, base, data in _regions(pid):
+            i = data.find(size, DESCRIPTION_SIZE_AT)
+            while i != -1 and i < CHUNK:
+                if i % 4 == 0:
+                    records, count = struct.unpack_from("<II", data, i - DESCRIPTION_SIZE_AT)
+                    if 100 <= count < 50_000 and records % 4 == 0:
+                        try:
+                            if looks_like_records(m.read(records, 3 * RECORD_SIZE), 3):
+                                return records, count
+                        except Exception:
+                            pass
+                i = data.find(size, i + 4)
+    return None
 
 
 def merge_same_names(table):

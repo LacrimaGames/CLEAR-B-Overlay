@@ -36,6 +36,7 @@ from . import dashboard as DB
 from .dashboard import Dashboard
 from .debug_wizard import DebugWizard
 from . import portrait as PT
+from . import gear as GR
 from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
@@ -102,6 +103,11 @@ CHARACTER_DEFAULTS = {
     "party_width": 200, "party_icon": 20, "party_text": 9,
     # the DPS meter (off until switched on); timers in seconds, like ACT's
     "dps_enabled": False, "dps_position": [], "dps_width": 280, "dps_text": 9,
+    # the equipment durability overlay, and when a piece warns (gear.warn_at): items with a
+    # maximum up to 15 at a share (%), the others at a durability left
+    "gear_enabled": True, "gear_position": [], "gear_width": 300, "gear_text": 9,
+    "gear_warn_low": 40, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8,
+    "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
     "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
     "dps_end_on_zone": True, "dps_end_on_kill": True,
@@ -114,7 +120,7 @@ CHARACTER_DEFAULTS = {
 # Overlay settings a new character always starts with as they are here (the "new_character"
 # template in settings.json predates them).
 OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons", "party_debuffs",
-                "dps_enabled",
+                "dps_enabled", "gear_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # What every new character starts with, whatever the older "new_character" template says.
 NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
@@ -161,7 +167,7 @@ def _clean(key, value):
     if key in SIZE_LIMITS:
         lo, hi = SIZE_LIMITS[key]
         return max(lo, min(hi, value))
-    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position"):
+    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position", "gear_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
 
@@ -266,6 +272,8 @@ class Client:
             self.devil_index = None       # where each demon type's record is (affinities.Table)
             self._table_retry = 0.0       # when to try reading this client's status table again
             self.table_error = None       # why it couldn't be read (for the debug report)
+            self._table_search = False    # looked for it (it wasn't in the usual place)
+            self._table_found = None      # (records, count) where the search found it
             self._demons = None
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
@@ -312,7 +320,7 @@ class Client:
         now = time.monotonic()
         if now >= self._table_retry:
             try:
-                self._table = B.read_status_table(self.mem)
+                self._table = B.read_status_table(self.mem, self._table_found)
                 self.app.remember_table(self._table)
                 if self.table_error:
                     log.info("%s: status table read now", self.label())
@@ -320,6 +328,9 @@ class Client:
                 return self._table
             except Exception as e:
                 self._table_retry = now + TABLE_RETRY
+                if not self._table_search:       # not where it usually is: look for it, once
+                    self._table_search = True
+                    threading.Thread(target=self._find_table, daemon=True, name="status table search").start()
                 if self.table_error is None:
                     log.warning("%s: can't read the status table (%s); using the saved copy (%s statuses)",
                                 self.label(), e, len(self.app.table))
@@ -327,6 +338,19 @@ class Client:
         if self.app.table:
             return self.app.table
         raise RuntimeError(f"no status table: {self.table_error}")
+
+    def _find_table(self):
+        """In the background: look through the client's memory for its status table."""
+        started = time.monotonic()
+        try:
+            found = B.find_status_table(self.pid, M.Memory(self.pid))
+        except Exception as e:
+            found = None
+            log.debug("%s: status table search failed: %s", self.label(), e)
+        log.info("%s: status table %s (%.0f s)", self.label(),
+                 f"found: {found[1]} statuses" if found else "not found", time.monotonic() - started)
+        if found:
+            self._table_found, self._table_retry = found, 0.0      # read it at the next look
 
     def alive(self):
         try:
@@ -364,6 +388,7 @@ class App:
         self.dps_history = History()             # every character's finished fights
         self.dps_records = Records(history=self.dps_history)   # their top 3 per dungeon/boss, for good
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
+        self.item_names = GR.Names()             # gear names, for the durability overlay
         self.portrait_at = 0.0
         self.portrait_asked = None               # the character whose Refresh picture is waiting
         self.portrait_asked_at = 0.0
@@ -588,6 +613,10 @@ class App:
         ttk.Checkbutton(body, text="Close the repair window afterwards", style="Card.TCheckbutton",
                         variable=self.v_close, command=self._save_form).grid(row=3, column=0, columnspan=2,
                                                                              sticky="w", pady=3)
+        self.v_only_low = tk.BooleanVar()
+        ttk.Checkbutton(body, text="Only repair pieces at or below their warning (see Equipment durability)",
+                        style="Card.TCheckbutton", variable=self.v_only_low, command=self._save_form).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=3)
         body.columnconfigure(0, weight=1)
         body = self._section(page, "Repair kits",
                              "A repair can fail on single durability points, and each failed point "
@@ -610,6 +639,19 @@ class App:
                           "list shows, until the list is empty, the kits run out, or the most per run "
                           "is reached.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(page, "Equipment durability",
+                             "The durability overlay over the game lists every item with a durability; a "
+                             "piece warns (blinking, in red) once its durability is at or below these. "
+                             "Items with a low maximum (rings, up to 15) warn at a share of it, so earlier.")
+        self.v_gear = {}
+        for row, (key, text) in enumerate((("gear_warn_low", "Maximum up to 15: warn at (% of it)"),
+                                           ("gear_warn_medium", "Maximum 16 to 25: warn at durability"),
+                                           ("gear_warn_upper", "Maximum 26 to 39: warn at durability"),
+                                           ("gear_warn_high", "Maximum 40 and more: warn at durability")), start=2):
+            self.v_gear[key] = tk.StringVar()
+            T.label(body, text).grid(row=row, column=0, sticky="w", pady=3)
+            self._entry(body, self.v_gear[key], 6, row, 1)
         body.columnconfigure(0, weight=1)
         body = self._section(page, "Last Repair All")
         self.r_last = T.label(body, "", fg=T.MUTED)
@@ -687,6 +729,9 @@ class App:
         self._load_overlay_form(s)
         self.v_max.set(f"{s['max_macca']:,}")
         self.v_close.set(s["close_after"])
+        self.v_only_low.set(s["repair_only_low"])
+        for key, var in self.v_gear.items():
+            var.set(str(s[key]))
         self.v_kits.set(s["kits_after_repair"])
         self.v_hyper.set(s["kits_use_hyper"])
         self.v_kits_most.set(str(s["kits_most"]))
@@ -827,6 +872,11 @@ class App:
         s["buff_critical_seconds"] = number(self.v_critical.get(), s["buff_critical_seconds"], units=False)
         s["max_macca"] = number(self.v_max.get(), s["max_macca"])
         s["close_after"] = bool(self.v_close.get())
+        s["repair_only_low"] = bool(self.v_only_low.get())
+        for key, var in self.v_gear.items():
+            s[key] = max(1, min(100 if key == "gear_warn_low" else 200,
+                                number(var.get(), s[key], units=False)))
+            var.set(str(s[key]))
         s["kits_after_repair"] = bool(self.v_kits.get())
         s["kits_use_hyper"] = bool(self.v_hyper.get())
         s["kits_most"] = number(self.v_kits_most.get(), s["kits_most"], units=False)
@@ -1446,9 +1496,15 @@ class App:
         for c in self.clients.values():
             c.repair.draw()
         settings = dict(self.char_settings(client.name))
-        threading.Thread(target=self.work, args=(client, settings), daemon=True).start()
+        only = None
+        if settings["repair_only_low"]:          # just the pieces at or below their warning (read here, not in the run)
+            tracker = getattr(client, "gear_tracker", None)
+            gear = tracker.read(client) if tracker else []
+            only = {g.slot for g in GR.low(gear, settings)}
+            log.info("%s: Repair All, only the pieces below their warning: slots %s", client.label(), sorted(only))
+        threading.Thread(target=self.work, args=(client, settings, only), daemon=True).start()
 
-    def work(self, client, settings):
+    def work(self, client, settings, only=None):
         """Runs in its own thread, with its own Game, so the overlays' reads stay independent."""
         send = lambda *event: self.events.put((client, *event))
         try:
@@ -1458,7 +1514,8 @@ class App:
                 inp = RB.make_input(g, notify=lambda text: send("say", text))
                 spent, repaired = RB.repair_all_open(
                     g, inp, gui, settings["max_macca"],
-                    progress=lambda done, total: send("say", f"Repairing {done + 1}/{total}, hands off"))
+                    progress=lambda done, total: send("say", f"Repairing {done + 1}/{total}, hands off"),
+                    only=only)
                 if settings["close_after"]:
                     RB.close_repair_window(g, inp, gui)
                 held = KITS.kits_held(g, settings["kits_use_hyper"]) if settings["kits_after_repair"] else 0
