@@ -14,8 +14,8 @@ next hit), after `new_fight` seconds the next damage starts a new fight. DPS is 
 the fight clock.
 
 Inside a dungeon the whole run is one fight instead, from the first damage until the boss boxes
-appear. Its DPS is over its time in combat (as ACT and WoW count a dungeon: the pulls, not the
-walks between them); its run time, by the clock like the game's dungeon timer, is shown too.
+appear. Its DPS is over the same clock (the pulls, not the walks between them); its run time,
+by the clock like the game's dungeon timer, is shown too.
 """
 import re
 import time
@@ -68,8 +68,6 @@ def short(n):
     return f"{n:.0f}"
 
 
-ACT, WOW = "act", "wow"     # how fight time is counted (see Fight.duration)
-MODE_NAMES = {ACT: "ACT", WOW: "WoW"}
 CURVE_WINDOW = 5            # seconds averaged into each point of a DPS curve
 CURVE_MOST = 3600           # seconds of a fight's curve the history keeps
 
@@ -103,11 +101,9 @@ class Fight:
     ended: bool = False
     wall: float = 0.0                               # when it started, as a date (time.time())
     # A dungeon run (see Meter.add): one fight from the first hit in a dungeon to its clear.
-    # Its DPS is over its time in combat; its run time (the clock, walks included) is apart.
+    # Its DPS is over its fight clock; its run time (the clock, walks included) is apart.
     run: object = None                              # the dungeon's key, or None for a plain fight
     place: str = ""                                 # the dungeon's name, once known
-    gap: float = 30.0                               # WoW: a pause up to this long is still combat
-    combat: float = 0.0                             # WoW's combat time up to `last` (longer pauses cut)
     cleared: float = None                           # when the run's boss boxes appeared
     held: float = 0.0                               # time from a clear to the next hit (not run time)
     until: float = None                             # when a run ended
@@ -127,7 +123,6 @@ class Fight:
             self.cleared = None
         gap = now - self.last
         self.clock += min(gap, self.pause) if gap > 0 else 0.0
-        self.combat += gap if 0 < gap <= self.gap else 0.0
         self.last = max(self.last, now)
         self.total += hit.amount
         self.by_source[hit.source] = self.by_source.get(hit.source, 0) + hit.amount
@@ -141,21 +136,15 @@ class Fight:
         second = int(now - self.start)
         per[second] = per.get(second, 0) + hit.amount
 
-    def duration(self, now=None, mode=ACT):
-        """The fight's time. ACT: a clock that runs while damage keeps coming, and stops after
-        `pause` seconds without any. WoW (Details!' "effective time"): all of it, from the first
-        damage to the last (to now, while the fight goes on). A dungeon run counts only its time
-        in combat: ACT's clock, or for WoW every pause up to `gap` seconds (the new-fight time),
-        as if each pull were a fight of its own; walks between pulls don't count."""
+    def duration(self, now=None):
+        """The fight's time, like ACT's: a clock that runs while damage keeps coming, and stops
+        after `pause` seconds without any (and goes on with the next hit). So a dungeon run's
+        walks between pulls don't count, and its clock stops at the clear."""
         live = not self.ended and now is not None
         if self.run is not None:
             end = self.cleared if self.cleared is not None else (now if live else None)
             extra = max(end - self.last, 0.0) if end is not None else 0.0
-            if mode == WOW:
-                return max(self.combat + (extra if extra <= self.gap else 0.0), 1.0)
             return max(self.clock + min(extra, self.pause), 1.0)
-        if mode == WOW:
-            return max((now if live else self.last) - self.start, 1.0)
         if not live:
             return max(self.clock, 1.0)
         return max(self.clock + min(max(now - self.last, 0.0), self.pause), 1.0)
@@ -171,8 +160,8 @@ class Fight:
     def damage(self, include_demon=True):
         return self.total if include_demon else self.by_source.get("you", 0)
 
-    def dps(self, now=None, mode=ACT, include_demon=True):
-        return self.damage(include_demon) / self.duration(now, mode)
+    def dps(self, now=None, include_demon=True):
+        return self.damage(include_demon) / self.duration(now)
 
     def top_target(self):
         return max(self.targets, key=self.targets.get) if self.targets else ""
@@ -211,10 +200,9 @@ class Meter:
         s = self.settings()
         return s["dps_pause_seconds"], s["dps_new_fight_seconds"], s["dps_history"]
 
-    def how(self):
-        """(time mode, include the demon's damage) from the settings."""
-        s = self.settings()
-        return s["dps_mode"], s["dps_demon"] == "included"
+    def demon_included(self):
+        """Whether the demon's damage counts as yours (the settings)."""
+        return self.settings()["dps_demon"] == "included"
 
     def add(self, hits, now, run=None):
         """Add hits made in dungeon `run` (its key), or outside any (None). A run's fight has no
@@ -225,7 +213,7 @@ class Meter:
                                  (run is None and now - self.current.last > new_fight)):
                 self.end(now)
             if self.current is None:
-                self.current = Fight(now, pause, wall=time.time(), run=run, gap=new_fight)
+                self.current = Fight(now, pause, wall=time.time(), run=run)
             self.current.add(hit, now)
 
     def tick(self, now):
@@ -258,19 +246,16 @@ class Meter:
         self.session = _totals()
 
     def session_dps(self, now):
-        mode, demon = self.how()
         t = dict(self.session)
         if self.current:
             for key, value in _totals(self.current, now).items():
                 t[key] += value
-        time_ = t[mode]
-        return t["all" if demon else "you"] / time_ if time_ else 0.0
+        return t["all" if self.demon_included() else "you"] / t["time"] if t["time"] else 0.0
 
 
 def _totals(fight=None, now=None):
     """What the session's DPS needs of a fight (or zeros): its damage, with and without the
-    demon, and its time both ways."""
+    demon, and its time."""
     if fight is None:
-        return {"all": 0, "you": 0, ACT: 0.0, WOW: 0.0}
-    return {"all": fight.damage(True), "you": fight.damage(False),
-            ACT: fight.duration(now, ACT), WOW: fight.duration(now, WOW)}
+        return {"all": 0, "you": 0, "time": 0.0}
+    return {"all": fight.damage(True), "you": fight.damage(False), "time": fight.duration(now)}

@@ -2,9 +2,8 @@
 
 A parse is a fight's summary from the history (history.summary). Its encounter is the dungeon
 for a dungeon run ("Shibuya Quartz (!)") and the enemy that took the most damage otherwise.
-Which parses are the best depends on how DPS is counted (ACT or WoW, the demon included or
-not), so for every encounter the parses in the top 3 of any of those four ways are kept, and
-the top 3 shown follow the settings. Clearing the fight history leaves them; only a better
+Which parses are the best depends on whether the demon's damage counts, so for every encounter
+the parses in the top 3 either way are kept, and the top 3 shown follow the settings. Clearing the fight history leaves them; only a better
 parse pushes one out. The first time, they are filled from the fight history.
 """
 import json
@@ -17,7 +16,7 @@ from .history import fight_dps
 log = logging.getLogger("dps.records")
 PATH = os.path.join(DATA_DIR, "dps_records.json")
 TOP = 3
-COUNTINGS = [(mode, demon) for mode in ("act", "wow") for demon in (True, False)]
+COUNTINGS = (True, False)            # with the demon's damage, and without
 
 
 def encounter(entry):
@@ -65,8 +64,8 @@ class Records:
             return False
         parses.append(entry)
         keep = []
-        for mode, demon in COUNTINGS:
-            for p in sorted(parses, key=lambda p: -fight_dps(p, mode, demon))[:TOP]:
+        for demon in COUNTINGS:
+            for p in sorted(parses, key=lambda p: -fight_dps(p, demon))[:TOP]:
                 if not any(p is k for k in keep):
                     keep.append(p)
         parses[:] = sorted(keep, key=lambda p: p.get("when", 0))
@@ -75,17 +74,17 @@ class Records:
             self._save()
         return kept
 
-    def top(self, name, enc, mode, demon):
+    def top(self, name, enc, demon):
         """The best parses (at most 3) on `enc`, best first, counted the given way."""
         parses = self.data.get(name, {}).get(enc, [])
-        return sorted(parses, key=lambda p: -fight_dps(p, mode, demon))[:TOP]
+        return sorted(parses, key=lambda p: -fight_dps(p, demon))[:TOP]
 
     def encounters(self, name):
         return list(self.data.get(name, {}))
 
-    def place_of(self, name, entry, mode, demon):
+    def place_of(self, name, entry, demon):
         """1, 2 or 3 if `entry` is in its encounter's top 3 (counted the given way), else None."""
-        for i, p in enumerate(self.top(name, encounter(entry), mode, demon)):
+        for i, p in enumerate(self.top(name, encounter(entry), demon)):
             if _same(p, entry):
                 return i + 1
         return None

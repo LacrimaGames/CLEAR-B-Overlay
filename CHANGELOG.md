@@ -25,7 +25,18 @@ publicly released yet, and anything may still change.
 - Robustness: "Refresh picture" waits a minute at most; a picture copy that hangs is given up
   after 20 seconds; a zone name that couldn't be read is looked up again a minute later; the
   debug log stops by itself after 30 minutes; a class picker that disappears comes back.
-- README: pictures of the dashboard's themes and of a dungeon run in the DPS tab.
+- DPS is counted one way only now, like ACT: over the fight clock, which stops after a few
+  seconds without damage. The WoW way (the whole fight, pauses included) and its setting are
+  gone; the history, top 3, ranks and parse files count the same way.
+- The guide, README and DPS tab say it plainly: the DPS meter never measures party members'
+  DPS, on purpose, to avoid conflict and toxic behaviour; it is a tool to measure yourself
+  (and compete with shared parses, for those who like that).
+- "Change classes" is on the Dashboard, next to the class names (the Buffs tab's Classes
+  button is gone).
+- Dungeon names without a tag show whole on the meter ("Mound of Masakado").
+- README rewritten around pictures of every tab and overlay: Dashboard, Buffs, the four
+  overlays, DPS meter, Repair (with the Repair All button and the kits popup), Settings and
+  the five themes.
 - Every character needs at least one class now: characters without one are asked at the next
   start, and the class picker can't be skipped until one is ticked.
 - DPS tab: your top 3 parses on each dungeon and boss, kept for good (clearing the history

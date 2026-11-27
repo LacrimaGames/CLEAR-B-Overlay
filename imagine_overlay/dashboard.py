@@ -106,13 +106,13 @@ class Dashboard:
     def _data(self, name):
         app = self.app
         s = app.char_settings(name)
-        mode, demon = s["dps_mode"], s["dps_demon"] == "included"
+        demon = s["dps_demon"] == "included"
         tops = []
         for enc in app.dps_records.encounters(name):
-            top = app.dps_records.top(name, enc, mode, demon)
+            top = app.dps_records.top(name, enc, demon)
             if top:
                 tops.append((enc, top))
-        tops.sort(key=lambda t: -fight_dps(t[1][0], mode, demon))
+        tops.sort(key=lambda t: -fight_dps(t[1][0], demon))
         bar, long_ = [], []
         for who in ("you", "partner"):
             if who == "partner" and not s["buffs_partner"]:
@@ -128,7 +128,7 @@ class Dashboard:
         except OSError:
             shot = None
         return {"name": name, "level": s.get("level"), "classes": [P.BY_KEY[k].name for k in s["classes"] if k in P.BY_KEY],
-                "tops": tops[:MOST_ENCOUNTERS], "more": max(0, len(tops) - MOST_ENCOUNTERS), "mode": mode,
+                "tops": tops[:MOST_ENCOUNTERS], "more": max(0, len(tops) - MOST_ENCOUNTERS),
                 "demon": demon, "bar": bar, "long": long_, "picture": (path, shot) if shot else None,
                 "table": len(app.status_table()), "waiting": app.portrait_asked == name,
                 "missed": getattr(app, "portrait_missed", None) == name}
@@ -265,6 +265,13 @@ class Dashboard:
             c.create_rectangle(cx, 114, cx + tw, 136, fill=t.pill, outline="")
             c.create_text(cx + tw / 2, 125, text=name, fill=t.pill_text, font=(t.head_font, 9))
             cx += tw + 8
+        # classes changed (another build, a new class): pick them again
+        classes = tk.Button(c, text="Change classes", relief="flat", bg=t.banner, fg=t.accent,
+                            activebackground=t.line, activeforeground=t.text, font=(t.head_font, 8, "underline"),
+                            cursor="hand2", padx=4, pady=0, bd=0,
+                            command=lambda: self.app.open_classes(d["name"]))
+        self.buttons["classes"] = classes
+        c.create_window(cx + 2, 125, window=classes, anchor="w")
         if d["waiting"]:
             when = f"Waiting: open Status on {d['name']} in the game, then the VA Costume tab"
         elif d["missed"]:
@@ -317,9 +324,9 @@ class Dashboard:
                 c.create_text(bx, by + 8, text=enc, anchor="w", fill=t.text, font=(t.head_font, 10))
                 for place, p in enumerate(top, 1):
                     ry = by + 22 + (place - 1) * 18
-                    r = ranking.rank(p, d["mode"], d["demon"])
+                    r = ranking.rank(p, d["demon"])
                     c.create_text(bx + 8, ry + 7, text=f"#{place}", anchor="w", fill=t.accent2, font=(t.head_font, 9))
-                    c.create_text(bx + 40, ry + 7, text=f"{short(fight_dps(p, d['mode'], d['demon']))} DPS",
+                    c.create_text(bx + 40, ry + 7, text=f"{short(fight_dps(p, d['demon']))} DPS",
                                   anchor="w", fill=t.text, font=(t.head_font, 9))
                     if r:
                         c.create_text(bx + 120, ry + 7, text=f"Rank {ranking.label(r)}", anchor="w", fill=r[1],

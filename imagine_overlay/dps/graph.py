@@ -36,7 +36,7 @@ class FightGraph:
     def pack(self, **kw):
         self.canvas.pack(**kw)
 
-    def show(self, entry, mode, included):
+    def show(self, entry, included):
         """Graph the kept fight `entry` (None: empty)."""
         self.entry = entry
         self.lines = []
@@ -50,7 +50,7 @@ class FightGraph:
                 self.lines = [(name, COLORS[src], curve_of(curve[src] + [0] * (n - len(curve[src]))))
                               for src, name in (("you", "You"), ("demon", "Demon"))
                               if src in curve and sum(curve[src]) > 0]
-            self.average = fight_dps(entry, mode, included)
+            self.average = fight_dps(entry, included)
         self.draw()
 
     def _area(self):

@@ -56,10 +56,9 @@ def table(parses, made):
     encounters = {}
     for p in parses:
         enc = p["encounter"] if not p.get("tier") else f"{p['encounter']} [{p['tier']}]"
-        entry = encounters.setdefault(enc, {key(m, d): [] for m in ("act", "wow") for d in (True, False)})
-        for m in ("act", "wow"):
-            for d in (True, False):
-                entry[key(m, d)].append(round(fight_dps(p, m, d)))
+        entry = encounters.setdefault(enc, {key(d): [] for d in (True, False)})
+        for d in (True, False):
+            entry[key(d)].append(round(fight_dps(p, d)))
     for entry in encounters.values():
         for values in entry.values():
             values.sort()
@@ -80,8 +79,8 @@ def main():
         f.write(HEADER + "TABLE = " + pprint.pformat(data, width=100, sort_dicts=False) + "\n")
     print(f"\n{len(parses)} parses on {len(data['encounters'])} encounters -> {OUT}")
     for enc, entry in data["encounters"].items():
-        wow = entry["wow_all"]
-        print(f"  {enc}: {len(wow)} parses, WoW DPS {wow[0]:,} .. {wow[-1]:,} (median {wow[len(wow) // 2]:,})")
+        dps = entry["all"]
+        print(f"  {enc}: {len(dps)} parses, DPS {dps[0]:,} .. {dps[-1]:,} (median {dps[len(dps) // 2]:,})")
 
 
 if __name__ == "__main__":

@@ -154,16 +154,18 @@ def place(zone, name):
 
 
 def short(name):
-    """The dungeon's name for the meter: its first word and its tag, "Shibuya (!)" for
-    "Shibuya Quartz (!)"."""
+    """The dungeon's name for the meter: with a tag, its first word and the tag ("Shibuya (!)"
+    for "Shibuya Quartz (!)"); without one, the whole name ("Mound of Masakado")."""
     if not name:
         return ""
     if name.startswith("Dark Babel ("):
         return name[len("Dark Babel ("):-1]          # its floor: "Floor of Malice"
     head, _, tag = name.partition("(")
+    if not tag:
+        return name.strip()
     words = head.split()
     first = words[0] if words else head.strip()
-    return f"{first} ({tag}" if tag else first
+    return f"{first} ({tag}"
 
 
 class Names:

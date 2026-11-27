@@ -107,7 +107,6 @@ CHARACTER_DEFAULTS = {
     "dps_dungeon_runs": True,      # in a dungeon: one fight from the first hit to the boss boxes
     "dps_history": 10,             # fights kept to look back at
     "dps_hide_after_fight": False, "dps_hide_after": 10,
-    "dps_mode": "wow",             # fight time: "wow" (all of it) or "act" (stops after the pause)
     "dps_demon": "separate",       # the demon's damage: "separate" or "included" in yours
 }
 
@@ -122,7 +121,6 @@ NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
 # Settings picked from a list: {key: {value: what the window shows}}.
 CHOICES = {
-    "dps_mode": {"wow": "WoW: the whole fight", "act": "ACT: clock stops in pauses"},
     "dps_demon": {"separate": "Separate", "included": "Included in mine"},
 }
 OFF_MODES = {"all": "Show greyed out", "none": "Hide", "chosen": "Only reminders"}
@@ -568,8 +566,6 @@ class App:
         top.pack(fill="x")
         T.label(top, "Watched buffs", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Choose buffs", style="Accent.TButton", command=self._open_picker).pack(side="right")
-        ttk.Button(top, text="Classes", style="Ghost.TButton",
-                   command=lambda: self.current and self.open_classes(self.current)).pack(side="right", padx=(0, 6))
         T.paragraph(body, "About the bars: the game only tells how long a buff has left, not how long it "
                           "lasts. So a buff's full duration is learned: once the buff is put on or refreshed "
                           "while this app is running, its length is noted and remembered from then on, for "
@@ -879,12 +875,12 @@ class App:
           ("party_debuffs", "check", "Also every debuff on them (red)"),
           ("off_party", "mode", "Buffs that are off")]),
     ]
-    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log. Nobody "
-                             "else's damage is counted.",
+    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log. It never "
+                             "measures your party members' DPS: it is a tool for you, not for "
+                             "judging others.",
                 [("dps_enabled", "check", "Show the DPS meter"),
-                 ("dps_mode", "choice", "How DPS is counted"),
                  ("dps_demon", "choice", "Your demon's damage"),
-                 ("dps_pause_seconds", "number", "ACT: clock stops after (s)"),
+                 ("dps_pause_seconds", "number", "Fight clock stops after (s)"),
                  ("dps_new_fight_seconds", "number", "New fight after (s)"),
                  ("dps_end_on_zone", "check", "End the fight on a zone change"),
                  ("dps_end_on_kill", "check", "End the fight once its enemies are dead"),
@@ -932,7 +928,7 @@ class App:
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         title, text, options = self.DPS_CARD
-        half = 5                         # the meter and how it counts; then when fights end
+        half = 4                         # the meter and how it counts; then when fights end
         self._option_card(left, title, text, options[:half])
         self._option_card(right, "Fights", "When a fight ends, and what the meter keeps.", options[half:])
         c = T.card(content, fill="both", expand=True)
@@ -986,21 +982,21 @@ class App:
 
     def _refresh_dps(self):
         s = self.char_settings(self.current)
-        key = (self.current, self.dps_history.version, self.dps_records.version, s["dps_mode"], s["dps_demon"])
+        key = (self.current, self.dps_history.version, self.dps_records.version, s["dps_demon"])
         if key == self.dps_shown:
             return
         self.dps_shown = key
-        mode, included = s["dps_mode"], s["dps_demon"] == "included"
+        included = s["dps_demon"] == "included"
         self.fight_tree.delete(*self.fight_tree.get_children())
         for i, f in enumerate(self.dps_history.fights(self.current)):
-            secs = int(f.get("elapsed", f["seconds"]) if mode == "wow" else f["seconds"])
+            secs = int(f["seconds"])
             if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
                 secs = int(f["run_seconds"])          # a dungeon run: how long it took
             when = time.strftime("%d.%m. %H:%M", time.localtime(f["when"]))
-            r = ranking.rank(f, mode, included)
-            top = self.dps_records.place_of(self.current, f, mode, included)
+            r = ranking.rank(f, included)
+            top = self.dps_records.place_of(self.current, f, included)
             self.fight_tree.insert("", "end", iid=str(i), tags=(r[1],) if r else (), values=(
-                when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, mode, included)),
+                when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, included)),
                 ranking.label(r) + (f"  #{top}" if top else ""),
                 short(f["total"] if included else f.get("you", f["total"])), f["hits"],
                 f"{short(f['max'])}", run_target(f)))
@@ -1014,17 +1010,17 @@ class App:
         if not sel or int(sel[0]) >= len(fights):
             self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts, "
                                            "targets and graph.")
-            self.fight_graph.show(None, s["dps_mode"], s["dps_demon"] == "included")
+            self.fight_graph.show(None, s["dps_demon"] == "included")
             return
         f = fights[int(sel[0])]
-        self.fight_graph.show(f, s["dps_mode"], s["dps_demon"] == "included")
+        self.fight_graph.show(f, s["dps_demon"] == "included")
         total = f["total"] or 1
         parts = "  ·  ".join(f"{p} {short(v)} ({v / total * 100:.0f}%)"
                              for p, v in sorted(f["parts"].items(), key=lambda kv: -kv[1]))
         targets = ", ".join(f"{t} {short(v)}" for t, v in f["targets"].items())
         run = ""
         if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
-            fought = int(f.get("elapsed", f["seconds"]) if s["dps_mode"] == "wow" else f["seconds"])
+            fought = int(f["seconds"])
             took = int(f["run_seconds"])
             run = (f"Dungeon run: {run_target(f)}  ·  took {took // 60}:{took % 60:02d}  ·  "
                    f"in combat {fought // 60}:{fought % 60:02d} (the DPS is over this)\n")

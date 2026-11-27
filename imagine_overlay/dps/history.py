@@ -1,6 +1,6 @@
 """The DPS meter's history: every finished fight of every character, kept in dps_history.json.
 
-A fight is kept as a summary (when, how long by ACT's clock and by WoW's, DPS, total and your
+A fight is kept as a summary (when, how long by its fight clock, DPS, total and your
 own share of it, hits, biggest hit, the parts and the targets) with its damage per second, yours
 and your demon's (for the DPS tab's graph; fights from before 1.4.0 have none), newest first, at
 most KEEP per character. The window works DPS out again from these, the way the settings say.
@@ -19,7 +19,7 @@ KEEP = 200
 def summary(fight):
     return {
         "when": round(fight.wall), "seconds": round(fight.duration(), 1), "dps": round(fight.dps()),
-        "elapsed": round(fight.duration(mode="wow"), 1), "you": fight.by_source.get("you", 0),
+        "you": fight.by_source.get("you", 0),
         "total": fight.total, "hits": fight.hits, "max": fight.biggest[0], "max_part": fight.biggest[1],
         "target": fight.top_target(), "parts": dict(fight.parts),
         "targets": dict(sorted(fight.targets.items(), key=lambda kv: -kv[1])[:5]),
@@ -47,9 +47,10 @@ def run_target(entry):
     return entry["target"]
 
 
-def fight_dps(entry, mode, include_demon):
-    """A kept fight's DPS, counted as the settings say (older entries lack "elapsed"/"you")."""
-    seconds = entry.get("elapsed", entry["seconds"]) if mode == "wow" else entry["seconds"]
+def fight_dps(entry, include_demon):
+    """A kept fight's DPS over its fight clock, with the demon's damage or without (older
+    entries lack "you"; those from before 1.6 also kept a WoW time, "elapsed", now unused)."""
+    seconds = entry["seconds"]
     damage = entry["total"] if include_demon else entry.get("you", entry["total"] - entry["parts"].get("Demon", 0))
     return damage / max(seconds, 1.0)
 

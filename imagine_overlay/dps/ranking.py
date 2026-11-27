@@ -5,9 +5,8 @@ The reference parses come with the program (ranking_table.py, made by tools/buil
 from parse files that players shared). A parse keeps its raw numbers, and its rank is worked out
 whenever it is shown, so a newer table ranks every parse anew.
 
-A table entry per encounter (and tier, once known) holds the reference DPS for each way of
-counting: "act_all", "act_you", "wow_all", "wow_you" (ACT or WoW time; with the demon's damage
-or yours alone), sorted.
+A table entry per encounter (and tier, once known) holds the reference DPS, sorted, for both
+ways of counting the demon: "all" (with the demon's damage) and "you" (yours alone).
 """
 import bisect
 
@@ -21,19 +20,19 @@ COLORS = [(100, "#e5cc80"), (99, "#e268a8"), (95, "#ff8000"), (75, "#a335ee"), (
 FEW = 10                  # fewer reference parses than this: the rank is rough
 
 
-def key(mode, demon):
-    return f"{mode}_{'all' if demon else 'you'}"
+def key(demon):
+    return "all" if demon else "you"
 
 
 def table():
     return ranking_table.TABLE
 
 
-def references(enc, mode, demon, data=None):
+def references(enc, demon, data=None):
     """The sorted reference DPS on `enc`, counted the given way ([] if none)."""
     data = data if data is not None else table()
     entry = data.get("encounters", {}).get(enc) or {}
-    values = entry.get(key(mode, demon)) or []
+    values = entry.get(key(demon)) or []
     return values if all(type(v) in (int, float) for v in values) else []
 
 
@@ -55,11 +54,11 @@ def color(pct):
     return COLORS[-1][1]
 
 
-def rank(entry, mode, demon, data=None):
+def rank(entry, demon, data=None):
     """(percentile, colour, number of reference parses) of a kept parse, or None if its
     encounter isn't in the table."""
-    refs = references(encounter(entry), mode, demon, data)
-    pct = percentile(fight_dps(entry, mode, demon), refs)
+    refs = references(encounter(entry), demon, data)
+    pct = percentile(fight_dps(entry, demon), refs)
     return None if pct is None else (pct, color(pct), len(refs))
 
 

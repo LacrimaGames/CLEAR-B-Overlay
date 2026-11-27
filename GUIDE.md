@@ -23,7 +23,7 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 3. Every character needs its **classes**: the first time it shows up (or the first time after
    an update, if it has none yet), the app asks for them, and won't go on until at least one
    is ticked. Tick the ones you play and click **Apply**: the buffs those classes care about
-   are watched for you. You can change this any time with **Classes** in the Buffs tab.
+   are watched for you. You can change this any time with **Change classes** on the Dashboard.
 4. Play. The overlays show over the game window while it's in front, and hide while you talk
    to an NPC, have a store open or trade, like the game's own HUD.
 
@@ -68,6 +68,9 @@ buffs**, split into those on the rotation bar and the long ones in the buff list
   backdrop taken out, and keeps it. It does this every time you open that window on the VA
   Costume tab; turn the character with the mouse first if you like. The app never clicks or
   types anything for this; it only copies what the game window shows.
+- **Change classes** (next to the class names): pick this character's classes again, for
+  instance after switching builds. Buffs the old classes added go, the new classes' buffs
+  come, buffs you picked by hand stay.
 - **Refresh picture** tells you what to open, and marks the next picture as wanted. It waits a
   minute; if the window wasn't opened by then, the banner says so (a picture is still taken
   whenever you open it later).
@@ -96,8 +99,6 @@ The list of what this character watches. Next to a buff:
 isn't learned yet), *ticked off* (watched, but switched off in the overlay's quick settings).
 The live time left is on the overlay in the game, not here.
 
-- **Classes**: pick this character's classes again (see [Getting started](#getting-started)).
-  Buffs the old classes added go, the new classes' buffs come, buffs you picked by hand stay.
 - **Choose buffs**: every buff in the game, to watch by hand (next section).
 
 ### Choose buffs
@@ -147,28 +148,27 @@ also hides it while unlocked for dragging.
 ### DPS meter tab
 
 The DPS meter counts **your own damage and your demon's**, read from the game's damage log.
-Nobody else's damage is ever counted.
+**It will never measure your party members' DPS.** That is on purpose: a meter that shows everyone's numbers breeds conflict and toxic behaviour in groups. This one is a tool for you: to measure yourself, to improve, and to compete, if you like that sort of thing, with parses you choose to share.
+
+DPS is your damage over the **fight clock**, counted like FFXIV's ACT: the clock runs while
+damage comes in, stops after a few seconds without any, and goes on with the next hit. So
+pauses and walks don't pull your DPS down.
 
 - **Show the DPS meter**: off until you switch it on.
-- **How DPS is counted**:
-  - *WoW: the whole fight*: damage divided by the whole fight, from your first hit to your
-    last, pauses included (like WoW's Details!).
-  - *ACT: clock stops in pauses*: the fight clock stops after a few seconds without damage and
-    goes on with the next hit (like FFXIV's ACT). Gives a higher number when you pause a lot.
 - **Your demon's damage**:
   - *Separate*: your DPS is yours alone; the demon has its own line with its own DPS, and its
     own green line in the graph. If only your demon has done damage, the big number shows its
     DPS, marked *demon*.
   - *Included in mine*: your DPS covers both; the demon is a green part of your bar.
-- **ACT: clock stops after (s)**: for the ACT way: this many seconds without damage stop the clock (default 5).
+- **Fight clock stops after (s)**: this many seconds without damage stop the clock (default 5).
 - **New fight after (s)**: this many seconds without damage end the fight; the next hit starts a new one (default 30).
 - **End the fight on a zone change** / **once its enemies are dead**: end it early. The fight
   ends once no enemy you hit in it is left alive nearby (and you've stopped hitting for 2
   seconds), so a boss's adds dying don't cut the boss fight up, and a lone boss's death ends it.
 - **Dungeons: one fight until the boss boxes** (on by default): inside a dungeon the whole run
   is one fight, from your first hit until the boss's loot boxes appear, through all the
-  dungeon's areas; it ends when you leave the dungeon. Its DPS is over your time in combat,
-  counted the way you picked above: walks between pulls don't count, as in ACT and WoW. The
+  dungeon's areas; it ends when you leave the dungeon. Its DPS is over the fight clock, so
+  the walks between pulls don't count. The
   meter's header shows the run's time by the clock (like the game's dungeon timer) and the
   dungeon, e.g. *2:48 Shibuya (!) cleared*; the line under it shows the time in combat. In a
   boss rush (Unknown dungeons) the next room's first hit goes on with the run, without the
@@ -178,7 +178,7 @@ Nobody else's damage is ever counted.
 - **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
 - **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
 - **Top 3**: your three best parses on each dungeon (a whole run) and each boss (the enemy that
-  took the most damage in a fight), counted the way the settings say, are on the Dashboard; in
+  took the most damage in a fight), with or without your demon as the settings say, are on the Dashboard; in
   the history, *#1* to *#3* next to a rank marks them. They stay, even when you clear the fight
   history, until a better parse beats one. **Forget top 3** (on the Dashboard) clears them.
 - **Ranks**: once the program comes with a table of shared parses, each parse gets a rank like
@@ -196,8 +196,8 @@ Nobody else's damage is ever counted.
   DPS at any moment when you hover over it. Fights from before version 1.4 have no graph.
   **Clear** empties it.
 
-On the meter: the big number is your DPS, then fight time (blue while the fight runs) with how
-it is counted (*WoW* or *ACT*), total,
+On the meter: the big number is your DPS, then the fight clock (blue while the fight runs;
+for a dungeon run, the run's time and the dungeon), total,
 hits and biggest hit; one bar for your damage split by colour (blue Hits, red Technical
 Attack, orange Pursuit); a DPS curve; the enemies you hit; your best on the main target and
 this session's DPS.

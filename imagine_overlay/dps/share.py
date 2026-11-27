@@ -1,8 +1,8 @@
 """Parse files: a fight or dungeon run from the history, saved to share for the rank table.
 
 A parse file (".clearb-parse", JSON) holds what ranking needs and nothing personal: no
-character name. The encounter, the damage (yours and your demon's), the times (ACT's and WoW's
-combat time, a run's clock time), hits, the biggest hit, the parts, the damage per second, the
+character name. The encounter, the damage (yours and your demon's), the times (the fight clock,
+a run's clock time), hits, the biggest hit, the parts, the damage per second, the
 classes picked for the character, the date and the program's version. tools/build_rankings.py
 reads these files into the rank table. Its "check" (a SHA-256 of the rest) shows a file was
 changed after it was saved; it doesn't stop anyone from making one up.
@@ -19,7 +19,7 @@ from .records import encounter
 FORMAT = "clear-b-parse"
 VERSION = 1
 SUFFIX = ".clearb-parse"
-FIELDS = ("when", "seconds", "elapsed", "you", "total", "hits", "max", "max_part", "parts", "curve",
+FIELDS = ("when", "seconds", "you", "total", "hits", "max", "max_part", "parts", "curve",
           "run", "run_seconds")
 
 

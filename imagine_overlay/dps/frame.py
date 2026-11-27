@@ -21,7 +21,7 @@ from . import ranking
 from .history import fight_dps
 from .log import DamageLog
 from .records import encounter
-from .meter import DEMON, HITS, MODE_NAMES, Meter, Parser, short
+from .meter import DEMON, HITS, Meter, Parser, short
 
 log = logging.getLogger("dps.frame")
 PAD = 8
@@ -33,7 +33,7 @@ BOSS_BOXES = 2             # the loot type of the boxes a dungeon's boss leaves
 def parse_of(f, at=None):
     """What ranking and the records need of a fight that may still be going on (like a
     history entry, without the parts and the curve)."""
-    return {"seconds": f.duration(at, "act"), "elapsed": f.duration(at, "wow"), "total": f.total,
+    return {"seconds": f.duration(at), "total": f.total,
             "you": f.by_source.get("you", 0), "parts": {}, "run": f.run is not None, "place": f.place,
             "target": f.top_target(), "when": round(f.wall)}
 
@@ -211,7 +211,7 @@ class DpsFrame(Floating):
         if f is None:
             out.append(("wait", None))
             return out
-        _, included = self.meter.how()
+        included = self.meter.demon_included()
         parts = your_parts(f)
         demon = f.by_source.get("demon", 0) > 0
         in_bar = parts + ([DEMON] if included and demon else [])
@@ -243,7 +243,7 @@ class DpsFrame(Floating):
         f = self.fight()
         now = time.monotonic()
         live = f is not None and f is self.meter.current
-        mode, included = self.meter.how()
+        included = self.meter.demon_included()
         at = now if live else None
         y = PAD
         line = normal.metrics("linespace")
@@ -256,26 +256,23 @@ class DpsFrame(Floating):
                 if f is None:
                     head, color = "– DPS", COLORS["text"]
                 elif demon_only:
-                    head = f"{short(f.by_source['demon'] / f.duration(at, mode))} DPS (demon)"
+                    head = f"{short(f.by_source['demon'] / f.duration(at))} DPS (demon)"
                     color = PART_COLORS[DEMON]
                 else:
-                    head, color = f"{short(f.dps(at, mode, included))} DPS", COLORS["text"]
+                    head, color = f"{short(f.dps(at, included))} DPS", COLORS["text"]
                 c.create_text(PAD, y + lh / 2, text=head, anchor="w", fill=color, font=big)
                 if f:
                     run = f.run is not None
                     # a run: its time by the clock and the dungeon ("2:48 Shibuya (!) cleared")
-                    secs = int(f.run_time(at) if run else f.duration(at, mode))
+                    secs = int(f.run_time(at) if run else f.duration(at))
                     if live:
                         state = "" if not run else ("  cleared" if f.cleared is not None else "")
                     else:
                         state = "  shown" if f is self.viewing else ("  last run" if run else "  last fight")
-                    how = (zones.short(f.place) or "Dungeon") if run else MODE_NAMES.get(mode, mode)
+                    how = (" " + (zones.short(f.place) or "Dungeon")) if run else ""
                     c.create_text(w - PAD, y + lh / 2,
-                                  text=f"{secs // 60}:{secs % 60:02d} {how}{state}", anchor="e",
+                                  text=f"{secs // 60}:{secs % 60:02d}{how}{state}", anchor="e",
                                   fill=COLORS["ok"] if live and f.cleared is None else COLORS["head"], font=bold)
-                else:
-                    c.create_text(w - PAD, y + lh / 2, text=MODE_NAMES.get(mode, mode), anchor="e",
-                                  fill=COLORS["head"], font=bold)
                 y += lh + 2
             elif kind == "sub":
                 lh = small.metrics("linespace")
@@ -287,8 +284,8 @@ class DpsFrame(Floating):
                         total = f"You {short(f.by_source.get('you', 0))}  ·  Demon {short(f.by_source['demon'])}"
                     text = f"{total}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
                     if f.run is not None:            # the time its DPS is over
-                        fought = int(f.duration(at, mode))
-                        text = f"In combat {fought // 60}:{fought % 60:02d} {MODE_NAMES.get(mode, mode)}  ·  {text}"
+                        fought = int(f.duration(at))
+                        text = f"In combat {fought // 60}:{fought % 60:02d}  ·  {text}"
                     c.create_text(PAD, y + lh / 2, text=self.fit(text, small, w - 2 * PAD), anchor="w",
                                   fill=COLORS["head"], font=small)
                 y += lh + 4
@@ -327,7 +324,7 @@ class DpsFrame(Floating):
                 c.create_rectangle(PAD, y + line / 2 - 4, PAD + 8, y + line / 2 + 4, fill=PART_COLORS[DEMON],
                                    outline="")
                 c.create_text(PAD + 14, y + line / 2, text="Demon", anchor="w", fill=COLORS["text"], font=bold)
-                demon_dps = amount / f.duration(at, mode)
+                demon_dps = amount / f.duration(at)
                 c.create_text(w - PAD, y + line / 2, text=f"{short(amount)}  ·  {short(demon_dps)} DPS", anchor="e",
                               fill=COLORS["text"], font=bold)
                 y += line + 6
@@ -345,13 +342,13 @@ class DpsFrame(Floating):
                 lh = small.metrics("linespace")
                 entry = parse_of(f, at)
                 x = PAD
-                r = ranking.rank(entry, mode, included)
+                r = ranking.rank(entry, included)
                 if r:                                # its rank against the shared parses, in its colour
                     text = f"Rank {ranking.label(r)}"
                     c.create_text(x, y + 4 + lh / 2, text=text, anchor="w", fill=r[1], font=bold)
                     x += bold.measure(text) + 8
-                top = self.app.dps_records.top(self.overlay.client.name, encounter(entry), mode, included)
-                best = fight_dps(top[0], mode, included) if top else None
+                top = self.app.dps_records.top(self.overlay.client.name, encounter(entry), included)
+                best = fight_dps(top[0], included) if top else None
                 text = (f"Your best {short(best)}  ·  " if best else "") + \
                     f"Session {short(self.meter.session_dps(now))} DPS"
                 c.create_text(x, y + 4 + lh / 2, text=self.fit(text, small, w - PAD - x), anchor="w",
@@ -362,7 +359,7 @@ class DpsFrame(Floating):
         """Damage per second over the fight: one line for you and your demon together (demon
         included), or one each (separate), each only when it isn't all 0."""
         c.create_rectangle(x, y, x + w, y + h, fill=COLORS["bar_bg"], outline="")
-        _, included = self.meter.how()
+        included = self.meter.demon_included()
         length = f.length()
         if included:
             lines = [(f.curve(until=length), PART_COLORS[HITS])]

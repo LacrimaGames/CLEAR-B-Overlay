@@ -1,44 +1,155 @@
 # CLEAR-B Overlay
 
-Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
+Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
+rotation bar, target and party frames and a DPS meter over the game, a dashboard for each of
+your characters, and a Repair All button. One window for all your open clients.
 
-![The Dashboard tab in its Digitalize theme](docs/images/dashboard-digitalize.png)
+<img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
-- **Dashboard**: each character at a glance: its picture (taken from the game's Information
-  window on the VA Costume tab), level and classes, its top 3 parses on every dungeon and boss,
-  and its watched buffs, long ones and rotation bar apart. Five themes, two of them after the
-  game's own windows.
-- **Buff overlay**: the buffs you choose, for your character and your partner, with the
-  game's own icons, their time left, and a bar that drains as they run out. A buff turns
-  orange when it runs low, red and blinking near the end, and shows as *missing* when it isn't
-  on at all. Optional sounds (your own WAV files too) when a buff runs low or ends.
-- **Rotation bar**: short buffs as big icons with a countdown near the middle of the screen,
-  glowing in their last seconds and greyed while off.
-- **Target frame**: the target's name, HP and every effect on it, like an MMO's target frame;
-  hover an effect to see what it does. It also shows what the target reflects or drains and
-  its strongest weaknesses, from the game's own demon data.
-- **Party frames**: your party members and their demons, with HP, MP and the buffs you keep up
-  on them.
-- **DPS meter**: your own and your demon's damage from the game's damage log, with fights,
-  parts (Technical Attack, Pursuit, demon), a DPS curve and damage per target, counted the WoW
-  or the ACT way. A dungeon is one run, from your first hit until the boss's loot boxes
-  appear, through all its areas, named after the dungeon; its DPS counts your time in combat,
-  not the walks between pulls. Every fight is kept with its graph in the DPS tab.
+The pictures here show a character called *Hero*; the numbers come from real play.
+The [guide](GUIDE.md) explains every setting in detail.
+
+- [Dashboard](#dashboard)
+- [Buffs](#buffs)
+- [Overlays](#overlays): [buff list](#buff-list), [rotation bar](#rotation-bar),
+  [target frame](#target-frame), [party frames](#party-frames)
+- [DPS meter](#dps-meter)
+- [Repair](#repair)
+- [Settings and themes](#settings-and-themes)
+
+## Dashboard
+
+Each character at a glance, on the first tab:
+
+- **The character**: its picture, name, level and classes. The picture is copied from the
+  game's own Information window: open **Status** in the game and click its **VA Costume** tab,
+  and a moment later the app takes it (with the backdrop taken out). Nothing is clicked for
+  you. **Refresh picture** tells you what to open, and **Change classes** picks the character's
+  classes again, for instance after switching builds.
+- **Top 3 parses**: your three best fights on every dungeon and boss, with their DPS, rank and
+  date. They stay until a better parse beats one; **Forget top 3** clears them.
+- **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
+  bar on the right.
+
+## Buffs
+
+<img src="docs/images/app-buffs.png" width="700" alt="The Buffs tab">
+
+- **Watched buffs** lists what the overlays watch for you, and for your partner (your summoned
+  demon): *bar* marks a buff on the rotation bar, *reminder* one that stays on the list as
+  *missing* while it is off. **Choose buffs** picks them: any buff, debuff or ailment the game
+  has, for you, your partner, your party and your target.
+- Your **classes** add their buffs by themselves. Every character picks at least one class the
+  first time it shows up; the Dashboard's **Change classes** picks them again.
+- **Orange below** and **Red and blinking below**: when a buff counts as running low, and as
+  nearly gone.
+- **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
+  files if you like). Buffs that last a minute or less never play one.
+
+## Overlays
+
+<img src="docs/images/app-overlays.png" width="700" alt="The Overlays tab">
+
+The overlays show over the game window while it is in front, and hide while you talk to an
+NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙ in its
+header with quick settings (what it shows, its size); to move them, tick **Unlock this
+character's overlays to drag them**. For each overlay you also choose what happens to watched
+buffs that are off: show them greyed out, hide them, or show only the reminders.
+
+### Buff list
+
+<img src="docs/images/overlay-buff-list.png" alt="The buff list">
+
+Your longer buffs and your partner's, by the edge of the game window, with the game's own
+icons and the time left. The bar behind a buff drains as it runs out; it turns orange when the
+buff runs low and red, blinking, near the end. *on* is a buff without a timer, and *missing* (a
+reminder) one that is off. A debuff has a red frame round its icon. The full duration of a buff
+is learned the first time it is put on while the app runs; until then the bar is a thin grey
+line.
+
+### Rotation bar
+
+<img src="docs/images/overlay-rotation-bar.png" alt="The rotation bar">
+
+Short buffs as big icons near the middle of the screen, with a countdown under each: the ones
+you recast in a fight. A buff turns red in its last seconds and is greyed out while it is off.
+Which buffs go here: the classes' rotation buffs, anything that lasts no longer than *Also
+buffs up to (seconds)*, and whatever you move here in Choose buffs.
+
+### Target frame
+
+<img src="docs/images/overlay-target-frame.png" alt="The target frame">
+
+Your target's name, HP and every effect on it, with the seconds left; hover an effect to see
+what it does. Under the HP bar: what the target reflects (red, ↩) or drains (purple, ♥), all of
+them, then its strongest weaknesses with the damage they take (green outline), read from the
+game's own demon data.
+
+### Party frames
+
+<img src="docs/images/overlay-party-frames.png" alt="The party frames">
+
+Your party members and their demons, with HP, MP and the buffs you keep up on them (greyed
+when they are off). **Also every debuff on them** adds every debuff they carry, framed in red
+(on by default for the support classes).
+
+## DPS meter
+
+<img src="docs/images/app-dps.png" width="700" alt="The DPS meter tab with a dungeon run and its graph">
+
+Your own damage and your demon's, read from the game's damage log.
+
+> **It will never measure your party members' DPS.** That is on purpose: a meter that shows everyone's numbers breeds conflict and toxic behaviour in groups. This one is a tool for you: to measure yourself, to improve, and to compete, if you like that sort of thing, with parses you choose to share.
+
+Fight time is counted like ACT: the clock runs while damage comes in and stops after a
+few seconds without any (**Fight clock stops after**), so pauses don't pull your DPS down.
+
+<img src="docs/images/overlay-dps-meter.png" alt="The DPS meter overlay">
+
+- **The overlay** shows the fight's DPS, its time, your damage split into Hits, Technical
+  Attack and Pursuit, your demon's damage, a DPS curve, the targets, and your best on this
+  dungeon or boss.
+- **Your demon's damage**: *Separate* (its own line and DPS) or *Included in mine*.
+- **New fight after**: seconds without damage that end a fight. A fight also ends on a zone
+  change and once no enemy you hit is left alive (both can be switched off).
+- **Dungeons** are one fight from your first hit until the boss's loot boxes appear, through
+  all their areas, named after the dungeon: *2:44 Mound of Masakado cleared*. The walks between pulls
+  don't count towards the DPS; the run's full time is shown too.
+- **Fight history**: every finished fight, with its parts, targets and its DPS second by
+  second (the dashed line is the average). *#1* to *#3* marks your top 3.
 - **Ranks**: like FFLogs, each parse's percentile against parses players shared, on the same
-  dungeon or boss, in FFLogs' colours. *Share parse* saves a fight as a file to send in for
-  the table (no character name in it); a newer table ranks old parses anew.
-- **Class presets**: every character picks its classes, and their buffs are watched for you
-  (and your demon, where the class is about it).
-- **Repair All**: a button in the repair window that repairs every item the window offers,
-  one by one, checking each payment; afterwards it offers to use repair kits to win back
-  maximum durability.
-- **Debug log**: a short walk-through records the problem as you make it happen and saves a
-  zip (your description, logs, settings, what the app sees) to send in; nothing is sent by
-  itself.
-- One window for all your open clients, with separate settings per character, a tray icon,
-  and an update check against this repository's releases.
+  dungeon or boss, in FFLogs' colours. **Share parse** saves a fight as a file to send in for
+  the rank table, without your character's name.
 
-### Dashboard themes
+## Repair
+
+<img src="docs/images/app-repair.png" width="700" alt="The Repair tab">
+
+<img src="docs/images/repair-all-button.png" alt="The Repair All button">
+
+- **Repair All**: a button next to *Repair* in any repair window, drawn like the game's own. It
+  repairs every item the window offers, one by one, checks each payment, and stops once it has
+  spent **Stop once it has spent (macca)**. **Close the repair window afterwards** closes it
+  when done.
+- **Repair kits**: a failed repair point lowers an item's maximum durability, and repair kits
+  win it back. After Repair All, once the repair window is closed, if you hold kits, a small
+  window asks whether to use them now (and brings the mouse pointer to it):
+
+  <img src="docs/images/repair-kits-popup.png" alt="The repair kits popup">
+
+  **OK** opens the inventory and uses kits on the items that lost durability, until none is
+  left, the kits run out, or the most per run is reached. Repair Kits come first; *Repair Tool
+  (Hyper)* only when ticked.
+
+## Settings and themes
+
+<img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
+
+- **Start minimized to tray** and **Check for updates at start**.
+- **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows.
+- **Create debug log**: when something is wrong, a short walk-through records it while you
+  make it happen, then saves a zip with your description on your Desktop, to send to Lacrima on
+  Discord (*.lacrima*). Nothing is sent by the app.
 
 | Digitalize | Compendium |
 |---|---|
@@ -47,16 +158,6 @@ Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers.
 | ![Golden Ark Casino](docs/images/dashboard-casino.png) | ![Ruined Tokyo](docs/images/dashboard-tokyo.png) |
 | **Clean CLEAR-B** | |
 | ![Clean CLEAR-B](docs/images/dashboard-clean.png) | |
-
-### A dungeon run in the DPS tab
-
-A run of Mound of Masakado: 2:44 from the first hit to the boss's loot boxes, its parts, and
-its DPS second by second (the dashed line is the average).
-
-![A Mound of Masakado run in the fight history, with its graph](docs/images/fight-graph.png)
-
-New to it? The [guide](GUIDE.md) explains every setting: what You, Partner, Party and Target
-mean, what Where and Remind do, and more.
 
 ## Requirements
 
