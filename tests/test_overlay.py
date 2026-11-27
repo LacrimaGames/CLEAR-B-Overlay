@@ -840,6 +840,97 @@ class Defaults(unittest.TestCase):
             self.assertIn(key, A.CHARACTER_DEFAULTS, key)
 
 
+class DungeonRuns(unittest.TestCase):
+    S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10, "dps_best": {},
+         "dps_mode": "act", "dps_demon": "included"}
+
+    def test_which_zones_are_dungeons(self):
+        from imagine_overlay import zones as Z
+        from imagine_overlay.dps.frame import dungeon_of
+        # (zone, its name in the game's zone table)
+        rooms = [(540103, "Suginami Tunnels"), (540108, "Suginami Tunnels"), (540101, "Suginami Tunnels")]
+        self.assertEqual({dungeon_of(z, n) for z, n in rooms}, {54})                       # one dungeon's rooms
+        self.assertEqual({dungeon_of(z, "Shibuya Quartz (!)") for z in range(1140401, 1140405)}, {114})  # a boss rush
+        self.assertEqual({dungeon_of(z, "Ueno Mirage") for z in (1090001, 1090101, 1090304)}, {109})     # its floors
+        self.assertEqual(dungeon_of(1061001, "Floor of Malice"), 106)                     # Dark Babel
+        self.assertEqual((dungeon_of(1131301, "???"), dungeon_of(170101, "???")), (113, None))   # hidden names
+        not_dungeons = [(30102, "Suginami Tunnels"),      # the lobby: a dungeon's name, a town's number
+                        (110101, "Ueno"), (110102, "Ueno Mirage"), (70104, "Shibuya Quartz"),
+                        (20261101, "Warehouse"), (650201, "Colosseum"), (560101, "Virtual Battle Test Room")]
+        self.assertEqual([dungeon_of(z, n) for z, n in not_dungeons], [None] * len(not_dungeons))
+        self.assertEqual(dungeon_of(260101, "Nakano Campsite", entered=26), 26)         # the game said so
+        self.assertEqual((dungeon_of(540101), dungeon_of(110101), dungeon_of(None)), (54, None, None))  # names not read yet
+        self.assertEqual((Z.place(1061001, "Floor of Malice"), Z.short("Dark Babel (Floor of Malice)")),
+                         ("Dark Babel (Floor of Malice)", "Floor of Malice"))
+
+    def test_the_game_saying_which_dungeon(self):
+        from imagine_overlay.dps.log import ENTERED
+        self.assertEqual(ENTERED.match('You have entered "Shibuya Quartz (!)".')["name"], "Shibuya Quartz (!)")
+        self.assertEqual(ENTERED.match('You have entered "Mound of Masakado"')["name"], "Mound of Masakado")
+        self.assertIsNone(ENTERED.match("Shibuya Quartz (!) has been created."))
+
+    def test_a_run_is_one_fight_until_the_boxes_its_dps_over_combat_time(self):
+        from imagine_overlay.dps.history import run_target, summary
+        from imagine_overlay.dps.meter import Hit, Meter
+        s = dict(self.S, dps_best={})
+        m = Meter(lambda: s)
+        hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
+        m.add(hit(1000), 100.0, run=54)
+        m.add(hit(1000), 102.0, run=54)            # a pull
+        m.add(hit(1000), 200.0, run=54)            # 98 s of walking: no new fight
+        self.assertIsNone(m.tick(300.0))             # no timer ends a run
+        f = m.current
+        self.assertEqual(f.run_time(250.0), 150.0)   # the run's clock: walks included
+        self.assertEqual(f.duration(250.0), 12.0)    # ACT: 2 + 5 of the walk + 5 since the last hit
+        self.assertEqual(f.duration(250.0, "wow"), 2.0)   # WoW: the walk (over 30 s) isn't combat
+        f.clear(260.0)                               # the boss boxes
+        self.assertEqual(f.run_time(400.0), 160.0)   # stopped at the clear
+        m.add(hit(1000, "Boss 2"), 300.0, run=54)  # a boss rush's next room: on again, the wait not counted
+        self.assertEqual(f.run_time(310.0), 170.0)
+        f.clear(320.0)
+        fight = m.end(500.0)                         # left the dungeon
+        self.assertEqual((fight.run_time(), fight.duration(), fight.duration(mode="wow"), fight.total),
+                         (180.0, 17.0, 22.0, 4000))   # ACT: 2 + 5 + 5 + 5; WoW: 2 + the last 20
+        self.assertEqual(s["dps_best"], {})          # a run's DPS isn't any one enemy's best
+        fight.place = "Shibuya Quartz (!)"
+        entry = summary(fight)
+        self.assertEqual((entry["run"], entry["run_seconds"], entry["seconds"]), (True, 180.0, 17.0))
+        self.assertEqual(run_target(entry), "Shibuya Quartz (!)")
+        self.assertEqual(run_target(dict(entry, place="")), "Dungeon run: Slime")
+        self.assertEqual(run_target({"target": "Bat"}), "Bat")
+
+    def test_zone_names(self):
+        import struct
+        from imagine_overlay import zones as Z
+        rec = lambda zone, name: (struct.pack("<I", zone) + name.encode().ljust(36, bytes(1))).ljust(Z.RECORD, bytes([7]))
+        pad = bytes([255])
+        data = pad * 50 + rec(70104, "Shibuya Quartz") + rec(1140401, "Shibuya Quartz (!)") + rec(540101, "Suginami Tunnels") + pad * 9
+        found = Z.parse(data, 50 + Z.RECORD)
+        self.assertEqual(found, {70104: "Shibuya Quartz", 1140401: "Shibuya Quartz (!)", 540101: "Suginami Tunnels"})
+        self.assertIsNone(Z.parse(pad * 50 + rec(5, "Lone") + pad * 50, 50))     # no records next to it
+        self.assertEqual([Z.short(n) for n in ("Shibuya Quartz (!)", "Suginami Tunnels", "Masakado", "")],
+                         ["Shibuya (!)", "Suginami", "Masakado", ""])
+        d = tempfile.mkdtemp()
+        try:
+            path = os.path.join(d, "zone_names.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"1140401": "Shibuya Quartz (!)"}, f)
+            self.assertEqual(Z.Names(path).of(1, 1140401), "Shibuya Quartz (!)")
+        finally:
+            shutil.rmtree(d)
+
+    def test_leaving_without_a_clear_and_plain_fights_around_runs(self):
+        from imagine_overlay.dps.meter import Hit, Meter
+        m = Meter(lambda: dict(self.S))
+        hit = [Hit("you", "Hits", 10, "Bat")]
+        m.add(hit, 10.0)                             # outside: a plain fight
+        m.add(hit, 12.0, run=54)                   # first hit in the dungeon: a new fight, the run
+        self.assertEqual((len(m.history), m.current.run), (1, 54))
+        self.assertEqual(m.end(72.0).run_time(), 60.0)   # left uncleared: its run time goes until leaving
+        m.add(hit, 80.0)
+        self.assertIsNone(m.current.run)
+
+
 
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
 class SlowPCs(unittest.TestCase):

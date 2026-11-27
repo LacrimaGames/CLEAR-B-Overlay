@@ -24,6 +24,9 @@ def summary(fight):
         "target": fight.top_target(), "parts": dict(fight.parts),
         "targets": dict(sorted(fight.targets.items(), key=lambda kv: -kv[1])[:5]),
         "curve": fight.per_second(),
+        "run": fight.run is not None,        # a whole dungeon run: DPS over its time in combat,
+        "run_seconds": round(fight.run_time(), 1) if fight.run is not None else None,   # its clock time
+        "place": fight.place,                # and the dungeon's name
     }
 
 
@@ -34,6 +37,14 @@ def curve_lists(entry):
         return {}
     return {src: [v if type(v) in (int, float) else 0 for v in values]
             for src, values in curve.items() if isinstance(values, list) and values}
+
+
+def run_target(entry):
+    """What the history shows as a kept fight's main target: a dungeon run's dungeon."""
+    if entry.get("run") is True:
+        place = entry.get("place") if isinstance(entry.get("place"), str) else ""
+        return place or f"Dungeon run: {entry['target']}"
+    return entry["target"]
 
 
 def fight_dps(entry, mode, include_demon):

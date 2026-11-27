@@ -6,11 +6,16 @@ left alive nearby (checked every second, after a short pause in the damage: a bo
 don't end the boss fight, and a boss that vanishes the moment it dies still ends it), or from
 the quick settings ("End fight"). The quick settings also list the last fights; one can be shown
 until the next fight starts.
+
+Inside a dungeon (on by default) the whole run is one fight instead: it goes on through the
+dungeon's rooms, its clock stops when the boss boxes appear, and it ends on leaving the dungeon.
+A boss rush's next room starts the clock again with its first hit. Its DPS is over its time in
+combat; the header shows its run time and the dungeon's name (zones.py).
 """
 import logging
 import time
 
-from .. import world
+from .. import world, zones
 from ..overlays.floating import COLORS, Floating
 from .log import DamageLog
 from .meter import DEMON, HITS, MODE_NAMES, Meter, Parser, short
@@ -19,6 +24,23 @@ log = logging.getLogger("dps.frame")
 PAD = 8
 KILL_CHECK_EVERY = 1.0     # seconds between looks for enemies of the fight still alive
 KILL_QUIET = 2.0           # and no hit for this long before "all dead" ends the fight
+BOSS_BOXES = 2             # the loot type of the boxes a dungeon's boss leaves
+
+
+def dungeon_of(zone, name=None, entered=None):
+    """The dungeon a zone belongs to (all its rooms share it: the zone's area, e.g. 54 for
+    Suginami Tunnels' 540101-540109, 109 for Ueno Mirage's floors), or None outside dungeons.
+    A dungeon: a room named like one of zones.DUNGEONS (towns, fields and lobbies have lower
+    numbers), or the area the game just said you entered (`entered`). While the zone's name
+    isn't known yet, any area from zones.DUNGEON_FROM counts."""
+    a = zones.area(zone)
+    if a is None:
+        return None
+    if a == entered:
+        return a
+    if name is None:
+        return a if a >= zones.DUNGEON_FROM else None
+    return a if zones.is_dungeon(zone, name) else None
 PART_COLORS = {HITS: "#5fb0e0", "Technical Attack": "#e2473c", "Pursuit": "#e39b2d", DEMON: "#3fbf6a"}
 PART_ORDER = [HITS, "Technical Attack", "Pursuit"]     # left to right in the bar
 
@@ -47,6 +69,10 @@ class DpsFrame(Floating):
         self.seen_alive = False    # an enemy of that fight was seen alive (so names match)
         self.checked_at = 0.0
         self.ended_at = None       # when the last fight ended (for hiding after fights)
+        self.room_boxes = None     # the boss boxes already in this room when first looked at
+        self.entered = None        # (area, name) of the dungeon the game last said you entered
+        self.entered_fresh = False # said since the last zone change
+        self.boxes_at = 0.0
 
     def enabled(self):
         return self.settings()["dps_enabled"]
@@ -61,24 +87,48 @@ class DpsFrame(Floating):
             self.log, self.parser = DamageLog(client), Parser(client.name)
             self.meter.reset()
         now = time.monotonic()
-        hits = [h for line in self.log.new_lines() for h in self.parser.hits(line)]
+        s = self.settings()
+        try:
+            zone = client.reads.zone()
+        except Exception:
+            zone = self.zone
+        lines = self.log.new_lines()
+        if self.log.entered:                 # 'You have entered "Shibuya Quartz (!)".'
+            self.entered = (zones.area(zone), self.log.entered[-1])
+            self.entered_fresh = True
+            self.log.entered.clear()
+        if self.zone is not None and zone != self.zone and self.entered:
+            if self.entered_fresh:           # said just before the zone changed: it meant this area
+                self.entered = (zones.area(zone), self.entered[1])
+            elif zones.area(zone) != self.entered[0]:
+                self.entered = None          # left it
+            self.entered_fresh = False
+        name = self.app.zone_names.of(client.pid, zone)
+        entered_area = self.entered[0] if self.entered else None
+        run = dungeon_of(zone, name, entered_area) if s["dps_dungeon_runs"] else None
+        hits = [h for line in lines for h in self.parser.hits(line)]
         if hits:
             if self.meter.current is None:
                 self.viewing = None          # a new fight shows itself
-            self.meter.add(hits, now)
+            self.meter.add(hits, now, run)
         fight = self.meter.tick(now)
         if fight:
             self._ended(now, fight)
-        s = self.settings()
-        if s["dps_end_on_zone"]:
-            try:
-                zone = client.reads.zone()
-            except Exception:
-                zone = self.zone
-            if self.zone is not None and zone != self.zone and self.meter.current:
-                self._ended(now, self.meter.end())
-            self.zone = zone
         f = self.meter.current
+        if self.zone is not None and zone != self.zone:
+            self.room_boxes = None
+            # A run goes on through its dungeon's rooms and ends on leaving it; a plain fight
+            # ends on any zone change, if the settings say so.
+            if f is not None and (f.run != run if f.run is not None else s["dps_end_on_zone"]):
+                self._ended(now, self.meter.end(now))
+                f = None
+        self.zone = zone
+        if f is not None and f.run is not None:
+            if not f.place.strip("? "):           # not known yet, or hidden ("???")
+                said = self.entered[1] if self.entered and self.entered[0] == f.run else ""
+                f.place = said or zones.place(zone, name)
+            self._look_for_clear(now, f)
+            return                           # a run doesn't end with its enemies
         if f is not None and f is not self.kill_fight:
             self.kill_fight, self.seen_alive = f, False
         # Looked at once a second, and only while it can tell something: until an enemy of the
@@ -92,6 +142,24 @@ class DpsFrame(Floating):
             elif alive is False and self.seen_alive:
                 log.debug("no enemy of the fight left alive nearby (%s): fight over", ", ".join(f.targets))
                 self._ended(now, self.meter.end())
+
+    def _look_for_clear(self, now, f):
+        """Once a second: boss boxes that weren't in this room when we first looked mean the
+        dungeon (or a boss rush's room) is cleared, and the run's clock stops."""
+        if f.cleared is not None or now - self.boxes_at < KILL_CHECK_EVERY:
+            return
+        self.boxes_at = now
+        try:
+            boxes = self.overlay.client.reads.loot_boxes() or []
+        except Exception as e:
+            log.debug("loot box read failed: %s", e)
+            return
+        ids = {b.get("entityID") for b in boxes if b.get("lootType") == BOSS_BOXES}
+        if self.room_boxes is None:
+            self.room_boxes = ids            # what was here already (a room cleared before)
+        elif ids - self.room_boxes:
+            log.debug("boss boxes appeared in zone %s: run cleared", self.zone)
+            f.clear(now)
 
     def _ended(self, now, fight):
         self.ended_at = now
@@ -183,11 +251,17 @@ class DpsFrame(Floating):
                     head, color = f"{short(f.dps(at, mode, included))} DPS", COLORS["text"]
                 c.create_text(PAD, y + lh / 2, text=head, anchor="w", fill=color, font=big)
                 if f:
-                    secs = int(f.duration(at, mode))
-                    state = "" if live else ("  shown" if f is self.viewing else "  last fight")
+                    run = f.run is not None
+                    # a run: its time by the clock and the dungeon ("2:48 Shibuya (!) cleared")
+                    secs = int(f.run_time(at) if run else f.duration(at, mode))
+                    if live:
+                        state = "" if not run else ("  cleared" if f.cleared is not None else "")
+                    else:
+                        state = "  shown" if f is self.viewing else ("  last run" if run else "  last fight")
+                    how = (zones.short(f.place) or "Dungeon") if run else MODE_NAMES.get(mode, mode)
                     c.create_text(w - PAD, y + lh / 2,
-                                  text=f"{secs // 60}:{secs % 60:02d} {MODE_NAMES.get(mode, mode)}{state}", anchor="e",
-                                  fill=COLORS["ok"] if live else COLORS["head"], font=bold)
+                                  text=f"{secs // 60}:{secs % 60:02d} {how}{state}", anchor="e",
+                                  fill=COLORS["ok"] if live and f.cleared is None else COLORS["head"], font=bold)
                 else:
                     c.create_text(w - PAD, y + lh / 2, text=MODE_NAMES.get(mode, mode), anchor="e",
                                   fill=COLORS["head"], font=bold)
@@ -201,6 +275,9 @@ class DpsFrame(Floating):
                     else:
                         total = f"You {short(f.by_source.get('you', 0))}  ·  Demon {short(f.by_source['demon'])}"
                     text = f"{total}  ·  {f.hits} hits  ·  Max {short(big_hit)} ({part})"
+                    if f.run is not None:            # the time its DPS is over
+                        fought = int(f.duration(at, mode))
+                        text = f"In combat {fought // 60}:{fought % 60:02d} {MODE_NAMES.get(mode, mode)}  ·  {text}"
                     c.create_text(PAD, y + lh / 2, text=self.fit(text, small, w - 2 * PAD), anchor="w",
                                   fill=COLORS["head"], font=small)
                 y += lh + 4
@@ -278,7 +355,11 @@ class DpsFrame(Floating):
         if not lines:
             return
         top = max(max(pts) for pts, _ in lines)
+        most = max(int(w / 2), 2)            # a long dungeon run: no more points than the width shows
         for pts, color in lines:
+            if len(pts) > most:
+                k = len(pts) / most
+                pts = [max(pts[int(i * k):int((i + 1) * k)] or [0]) for i in range(most)]
             step = w / (len(pts) - 1)
             coords = []
             for i, v in enumerate(pts):

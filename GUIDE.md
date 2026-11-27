@@ -24,7 +24,7 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
    click **Apply**: the buffs those classes care about are watched for you. You can change this
    any time with **Classes** in the Buffs tab.
 4. Play. The overlays show over the game window while it's in front, and hide while you talk
-   to an NPC or have a store open, like the game's own HUD.
+   to an NPC, have a store open or trade, like the game's own HUD.
 
 ## The words
 
@@ -154,6 +154,16 @@ Nobody else's damage is ever counted.
 - **End the fight on a zone change** / **once its enemies are dead**: end it early. The fight
   ends once no enemy you hit in it is left alive nearby (and you've stopped hitting for 2
   seconds), so a boss's adds dying don't cut the boss fight up, and a lone boss's death ends it.
+- **Dungeons: one fight until the boss boxes** (on by default): inside a dungeon the whole run
+  is one fight, from your first hit until the boss's loot boxes appear, through all the
+  dungeon's areas; it ends when you leave the dungeon. Its DPS is over your time in combat,
+  counted the way you picked above: walks between pulls don't count, as in ACT and WoW. The
+  meter's header shows the run's time by the clock (like the game's dungeon timer) and the
+  dungeon, e.g. *2:48 Shibuya (!) cleared*; the line under it shows the time in combat. In a
+  boss rush (Unknown dungeons) the next room's first hit goes on with the run, without the
+  wait. The history lists it under the dungeon's name (*Shibuya Quartz (!)*) with the run's
+  time; it doesn't count as a best DPS on an enemy. The program reads the dungeon names from
+  the game once and keeps them in `zone_names.json`.
 - **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
 - **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
 - **Best DPS per enemy**: your best fight on each enemy (the one that took the most damage in

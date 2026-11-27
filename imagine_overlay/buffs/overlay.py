@@ -42,6 +42,16 @@ DEBUFF = "#c0392b"       # the frame round a debuff's icon
 SILENT_UP_TO = 60        # seconds: buffs lasting this long or less never play a sound
 
 
+TRADE_WINDOW = 283       # the trade window's control (its item panel is 284)
+
+
+def trading(client):
+    """Whether the client's trade window is open."""
+    reads = client.reads
+    control = reads.control(TRADE_WINDOW)
+    return bool(control) and reads.shown(control) is True and "(hidden)" not in str(client.gui.describe(control))
+
+
 def silent(row, settings):
     """No sound for a short buff: one on the rotation bar, a rotation buff, or one lasting a
     minute or less (wherever it shows)."""
@@ -82,8 +92,8 @@ class BuffOverlay:
         self.read_at = 0.0
         self.visible = False
         self.drag = None
-        self.talking = False
-        self.logged_decisions = None   # what Debug logging last said the overlay shows        # talking to an NPC (dialogue, store window): the overlays hide
+        self.talking = False           # talking to an NPC (dialogue, store) or trading: the overlays hide
+        self.logged_decisions = None   # what Debug logging last said the overlay shows
         self.panel = None
         self.floating = ()
         self.unlocked = False       # dragging allowed, for this client's overlays only
@@ -496,8 +506,8 @@ class BuffOverlay:
                     frame.read()
                 except Exception as e:
                     log.debug("%s: %s read failed: %s", client.label(), frame.kind, e)
-            try:      # talking to an NPC (dialogue, store window): the game hides its HUD, and so do we
-                self.talking = bool(client.game.in_conversation())
+            try:      # talking to an NPC (dialogue, store window) or trading: the game hides its HUD, and so do we
+                self.talking = bool(client.game.in_conversation()) or trading(client)
             except Exception as e:
                 log.debug("%s: conversation read failed: %s", client.label(), e)
         if self.focused:

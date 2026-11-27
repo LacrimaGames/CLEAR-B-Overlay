@@ -12,6 +12,10 @@ An "Also dealt" line belongs to the line before it. A fight starts with the firs
 ACT, two timers: after `pause` seconds without damage the fight clock stops (and goes on with the
 next hit), after `new_fight` seconds the next damage starts a new fight. DPS is the damage over
 the fight clock.
+
+Inside a dungeon the whole run is one fight instead, from the first damage until the boss boxes
+appear. Its DPS is over its time in combat (as ACT and WoW count a dungeon: the pulls, not the
+walks between them); its run time, by the clock like the game's dungeon timer, is shown too.
 """
 import re
 import time
@@ -98,13 +102,32 @@ class Fight:
     seconds: dict = field(default_factory=dict)     # source -> {second since the start: damage}
     ended: bool = False
     wall: float = 0.0                               # when it started, as a date (time.time())
+    # A dungeon run (see Meter.add): one fight from the first hit in a dungeon to its clear.
+    # Its DPS is over its time in combat; its run time (the clock, walks included) is apart.
+    run: object = None                              # the dungeon's key, or None for a plain fight
+    place: str = ""                                 # the dungeon's name, once known
+    gap: float = 30.0                               # WoW: a pause up to this long is still combat
+    combat: float = 0.0                             # WoW's combat time up to `last` (longer pauses cut)
+    cleared: float = None                           # when the run's boss boxes appeared
+    held: float = 0.0                               # time from a clear to the next hit (not run time)
+    until: float = None                             # when a run ended
 
     def __post_init__(self):
         self.last = self.start
 
+    def clear(self, now):
+        """The run's boss boxes appeared: its clock stops (and goes on if another hit comes, as
+        in a boss rush's next room)."""
+        if self.cleared is None:
+            self.cleared = now
+
     def add(self, hit, now):
+        if self.cleared is not None:
+            self.held += max(now - self.cleared, 0.0)
+            self.cleared = None
         gap = now - self.last
         self.clock += min(gap, self.pause) if gap > 0 else 0.0
+        self.combat += gap if 0 < gap <= self.gap else 0.0
         self.last = max(self.last, now)
         self.total += hit.amount
         self.by_source[hit.source] = self.by_source.get(hit.source, 0) + hit.amount
@@ -121,13 +144,29 @@ class Fight:
     def duration(self, now=None, mode=ACT):
         """The fight's time. ACT: a clock that runs while damage keeps coming, and stops after
         `pause` seconds without any. WoW (Details!' "effective time"): all of it, from the first
-        damage to the last (to now, while the fight goes on)."""
+        damage to the last (to now, while the fight goes on). A dungeon run counts only its time
+        in combat: ACT's clock, or for WoW every pause up to `gap` seconds (the new-fight time),
+        as if each pull were a fight of its own; walks between pulls don't count."""
         live = not self.ended and now is not None
+        if self.run is not None:
+            end = self.cleared if self.cleared is not None else (now if live else None)
+            extra = max(end - self.last, 0.0) if end is not None else 0.0
+            if mode == WOW:
+                return max(self.combat + (extra if extra <= self.gap else 0.0), 1.0)
+            return max(self.clock + min(extra, self.pause), 1.0)
         if mode == WOW:
             return max((now if live else self.last) - self.start, 1.0)
         if not live:
             return max(self.clock, 1.0)
         return max(self.clock + min(max(now - self.last, 0.0), self.pause), 1.0)
+
+    def run_time(self, now=None):
+        """A run's time by the clock, like the game's dungeon timer: from the first damage to
+        the clear (to now, while it goes on), walks included, the waits after a clear not."""
+        live = not self.ended and now is not None
+        end = self.cleared if self.cleared is not None else (
+            now if live else (self.until if self.until is not None else self.last))
+        return max(end - self.start - self.held, 1.0)
 
     def damage(self, include_demon=True):
         return self.total if include_demon else self.by_source.get("you", 0)
@@ -177,29 +216,35 @@ class Meter:
         s = self.settings()
         return s["dps_mode"], s["dps_demon"] == "included"
 
-    def add(self, hits, now):
+    def add(self, hits, now, run=None):
+        """Add hits made in dungeon `run` (its key), or outside any (None). A run's fight has no
+        timers: it lasts until the run ends (see DpsFrame), however long the walks between pulls."""
         pause, new_fight, _ = self._limits()
         for hit in hits:
-            if self.current and now - self.current.last > new_fight:
-                self.end()
+            if self.current and (self.current.run != run or
+                                 (run is None and now - self.current.last > new_fight)):
+                self.end(now)
             if self.current is None:
-                self.current = Fight(now, pause, wall=time.time())
+                self.current = Fight(now, pause, wall=time.time(), run=run, gap=new_fight)
             self.current.add(hit, now)
 
     def tick(self, now):
-        """Ends the fight once no damage came for the new-fight time; returns it, or None."""
+        """Ends the fight once no damage came for the new-fight time (never a dungeon run's);
+        returns it, or None."""
         _, new_fight, _ = self._limits()
-        if self.current and now - self.current.last > new_fight:
-            return self.end()
+        if self.current and self.current.run is None and now - self.current.last > new_fight:
+            return self.end(now)
         return None
 
-    def end(self):
-        """The current fight ends now (a timer, a zone change, the target dying, the button);
-        returns it, or None."""
+    def end(self, now=None):
+        """The current fight ends now (a timer, a zone change, the target dying, the button,
+        leaving a dungeon); returns it, or None."""
         fight, self.current = self.current, None
         if fight is None:
             return None
         fight.ended = True
+        if fight.run is not None and fight.until is None:
+            fight.until = now if now is not None else time.monotonic()
         _, _, keep = self._limits()
         self.history.insert(0, fight)
         del self.history[keep:]
@@ -209,7 +254,7 @@ class Meter:
         best = self.settings()["dps_best"]
         target = fight.top_target()
         dps = fight.dps(mode=mode, include_demon=demon)
-        if target and dps > best.get(target, 0):
+        if target and fight.run is None and dps > best.get(target, 0):    # a run's DPS isn't one enemy's
             best[target] = round(dps)
         return fight
 

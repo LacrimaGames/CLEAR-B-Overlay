@@ -27,7 +27,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater
+from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, zones as ZN
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -36,7 +36,7 @@ from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .dps.graph import FightGraph
-from .dps.history import History, fight_dps
+from .dps.history import History, fight_dps, run_target
 from .dps.meter import short
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
@@ -95,6 +95,7 @@ CHARACTER_DEFAULTS = {
     "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
     "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
     "dps_end_on_zone": True, "dps_end_on_kill": True,
+    "dps_dungeon_runs": True,      # in a dungeon: one fight from the first hit to the boss boxes
     "dps_history": 10,             # fights kept to look back at
     "dps_hide_after_fight": False, "dps_hide_after": 10,
     "dps_best": {},                # {"enemy name": best DPS}
@@ -350,6 +351,7 @@ class App:
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
+        self.zone_names = ZN.Names()             # dungeons' names, for the DPS meter's runs
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.dps_history = History()             # every character's finished fights
         self.dps_shown = None                    # (character, history version) the DPS tab shows
@@ -837,6 +839,7 @@ class App:
                  ("dps_new_fight_seconds", "number", "New fight after (s)"),
                  ("dps_end_on_zone", "check", "End the fight on a zone change"),
                  ("dps_end_on_kill", "check", "End the fight once its enemies are dead"),
+                 ("dps_dungeon_runs", "check", "Dungeons: one fight until the boss boxes"),
                  ("dps_history", "number", "Fights in the overlay's list"),
                  ("dps_hide_after_fight", "check", "Hide it after a fight"),
                  ("dps_hide_after", "number", "... after (seconds)")])
@@ -943,11 +946,13 @@ class App:
         mode, included = s["dps_mode"], s["dps_demon"] == "included"
         for i, f in enumerate(self.dps_history.fights(self.current)):
             secs = int(f.get("elapsed", f["seconds"]) if mode == "wow" else f["seconds"])
+            if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
+                secs = int(f["run_seconds"])          # a dungeon run: how long it took
             when = time.strftime("%d.%m. %H:%M", time.localtime(f["when"]))
             self.fight_tree.insert("", "end", iid=str(i), values=(
                 when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, mode, included)),
                 short(f["total"] if included else f.get("you", f["total"])), f["hits"],
-                f"{short(f['max'])}", f["target"]))
+                f"{short(f['max'])}", run_target(f)))
         self._show_fight()
 
     def _show_fight(self):
@@ -965,7 +970,13 @@ class App:
         parts = "  ·  ".join(f"{p} {short(v)} ({v / total * 100:.0f}%)"
                              for p, v in sorted(f["parts"].items(), key=lambda kv: -kv[1]))
         targets = ", ".join(f"{t} {short(v)}" for t, v in f["targets"].items())
-        self.fight_info.configure(text=f"{parts}\nBiggest hit {short(f['max'])} ({f['max_part']})  ·  "
+        run = ""
+        if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
+            fought = int(f.get("elapsed", f["seconds"]) if s["dps_mode"] == "wow" else f["seconds"])
+            took = int(f["run_seconds"])
+            run = (f"Dungeon run: {run_target(f)}  ·  took {took // 60}:{took % 60:02d}  ·  "
+                   f"in combat {fought // 60}:{fought % 60:02d} (the DPS is over this)\n")
+        self.fight_info.configure(text=f"{run}{parts}\nBiggest hit {short(f['max'])} ({f['max_part']})  ·  "
                                        f"Targets: {targets}")
 
     def _clear_fights(self):

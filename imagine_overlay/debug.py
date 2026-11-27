@@ -131,7 +131,7 @@ def _client(app, client):
             front = in_front(client.hwnd)
         except Exception:
             front = "?"
-        out.append(f"  overlays: game in front {front}, unlocked {o.unlocked}, talking to an NPC "
+        out.append(f"  overlays: game in front {front}, unlocked {o.unlocked}, talking to an NPC or trading "
                    f"{getattr(o, 'talking', '?')}, buff list visible {o.visible}")
     if not client.name:
         return out + ["  (no character logged in)"]

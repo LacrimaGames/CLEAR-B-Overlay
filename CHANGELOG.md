@@ -5,6 +5,12 @@ publicly released yet, and anything may still change.
 
 ## 1.5.0
 
+- DPS meter: a dungeon is one fight from your first hit until the boss's loot boxes appear,
+  through all its areas; it ends when you leave the dungeon, and a boss rush's next room goes
+  on with it. Its DPS is over the time in combat (walks between pulls don't count); the meter
+  shows the run's time and the dungeon, e.g. "2:48 Shibuya (!) cleared", and the history lists
+  it under the dungeon's name. It can be switched off in the DPS tab.
+- The overlays also hide while you trade with another player, as they do in a conversation.
 - Target frame: chips under the HP bar show what the target reflects (red) or drains (purple),
   always all of them, then its strongest one or two weaknesses with the damage they take (green
   outline) where there is room, read from the game's own demon data (variants such as
