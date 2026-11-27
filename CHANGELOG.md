@@ -3,50 +3,45 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
-## 1.6.0 (not released yet)
+## 1.6.0
 
-- A Dashboard tab for each character: a banner with its picture, name, level and classes, its
-  top 3 parses and its watched buffs (rotation bar and long buffs apart), in one of five themes
-  (Digitalize and Compendium after the game's own windows, Golden Ark Casino, Ruined Tokyo, Clean
-  CLEAR-B), picked bottom left. The picture is copied from the game's
-  Information window whenever you open it on the VA Costume tab; nothing is clicked for it.
-- A Settings tab with the app's own settings (start in the tray, updates, the dashboard's
+- Dashboard (a new first tab) for each character: its picture, name, level and classes,
+  its top 3 parses on every dungeon and boss, and its watched buffs, long buffs and rotation
+  bar apart. The picture is copied from the game's Information window whenever you open it
+  on the VA Costume tab; nothing is clicked for it. Refresh picture tells you what to
+  open; Change classes picks the character's classes again.
+- Five dashboard themes, picked in the Settings tab: Digitalize and Compendium after the
+  game's own windows, Golden Ark Casino, Ruined Tokyo and Clean CLEAR-B.
+- Top 3 parses on each dungeon and boss, kept for good (clearing the fight history leaves
+  them) until a better one beats them. They replace "Best DPS per enemy", and are filled from
+  your fight history the first time. The history marks them #1 to #3.
+- Ranks like FFLogs': each parse's percentile against a table of shared parses that comes
+  with the program, in FFLogs' colours. Worked out whenever shown, so a newer table ranks old
+  parses anew. The first table comes with a later update. Share parse saves a fight as a
+  file to send in for it, without your character's name.
+- DPS is counted one way now, like ACT: over the fight clock, which stops after a few
+  seconds without damage. The WoW way and its setting are gone.
+- The DPS meter never measures party members' DPS, on purpose, to avoid conflict and toxic
+  behaviour: it is a tool to measure yourself, and to compete with shared parses if you like.
+- Every character needs at least one class: characters without one are asked at the next
+  start, and the class picker can't be skipped until one is ticked.
+- Settings tab with the app's own settings (start in the tray, updates, the dashboard's
   theme). The sidebar keeps the characters, the guide and the version.
-- "Create debug log" (Settings tab) replaces the Debug logging switch and the Save debug report
-  button: pick the character, start, make the problem happen, click Done logging, describe it
-  in a few words, save. The zip has the description in it, to send to Lacrima on Discord.
+- Create debug log (Settings tab) replaces the Debug logging switch and the Save debug
+  report button: pick the character, start, make the problem happen, click Done logging,
+  describe it in a few words, save. The zip has your description in it, to send to Lacrima on
+  Discord (.lacrima). It stops by itself after 30 minutes.
 - After Repair All, the "Use repair kits now?" window brings the mouse pointer with it (just
   above its buttons; nothing is clicked).
-- The DPS meter tab no longer lists the top 3 (the Dashboard does, with "Forget top 3"); its
-  history still marks them. Its settings now fill both columns.
-- Overlays tab: Mouse and "Buffs that are off" side by side under the overlay cards.
-- A bigger window at start; the Settings tab's texts no longer wrap after a few words.
-- A page's scrollbar no longer stays when the next character's page is shorter.
-- Robustness: "Refresh picture" waits a minute at most; a picture copy that hangs is given up
-  after 20 seconds; a zone name that couldn't be read is looked up again a minute later; the
-  debug log stops by itself after 30 minutes; a class picker that disappears comes back.
-- DPS is counted one way only now, like ACT: over the fight clock, which stops after a few
-  seconds without damage. The WoW way (the whole fight, pauses included) and its setting are
-  gone; the history, top 3, ranks and parse files count the same way.
-- The guide, README and DPS tab say it plainly: the DPS meter never measures party members'
-  DPS, on purpose, to avoid conflict and toxic behaviour; it is a tool to measure yourself
-  (and compete with shared parses, for those who like that).
-- "Change classes" is on the Dashboard, next to the class names (the Buffs tab's Classes
-  button is gone).
+- The DPS meter tab shows only its settings, over both columns; the Overlays tab has Mouse
+  and "Buffs that are off" side by side; the window starts bigger; texts in the Settings tab
+  no longer wrap after a few words; a page's scrollbar no longer stays after switching to a
+  shorter one.
 - Dungeon names without a tag show whole on the meter ("Mound of Masakado").
-- README rewritten around pictures of every tab and overlay: Dashboard, Buffs, the four
-  overlays, DPS meter, Repair (with the Repair All button and the kits popup), Settings and
-  the five themes.
-- Every character needs at least one class now: characters without one are asked at the next
-  start, and the class picker can't be skipped until one is ticked.
-- DPS tab: your top 3 parses on each dungeon and boss, kept for good (clearing the history
-  leaves them) until a better one beats them. They replace "Best DPS per enemy", and are
-  filled from your fight history the first time.
-- Ranks like FFLogs': each parse's percentile against a table of shared parses that comes with
-  the program, in FFLogs' colours, in the history, the top 3 and the meter. Worked out whenever
-  shown, so a newer table ranks old parses anew. The first table comes with a later update.
-- "Share parse" saves a fight as a file to send for the rank table (no character name in it).
-  tools/build_rankings.py builds the table from such files.
+- Sturdier: "Refresh picture" waits a minute at most; a picture copy that hangs is given up
+  after 20 seconds; a dungeon name that couldn't be read is looked up again a minute later; a
+  class picker that disappears comes back.
+- The README shows every tab and overlay in pictures.
 
 ## 1.5.0
 

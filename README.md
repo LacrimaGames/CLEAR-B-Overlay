@@ -21,11 +21,9 @@ The [guide](GUIDE.md) explains every setting in detail.
 
 Each character at a glance, on the first tab:
 
-- **The character**: its picture, name, level and classes. The picture is copied from the
-  game's own Information window: open **Status** in the game and click its **VA Costume** tab,
-  and a moment later the app takes it (with the backdrop taken out). Nothing is clicked for
-  you. **Refresh picture** tells you what to open, and **Change classes** picks the character's
-  classes again, for instance after switching builds.
+- **The character**: its picture, name, level and classes. **Refresh picture** tells you what
+  to open, and **Change classes** picks the character's classes again, for instance after
+  switching builds.
 - **Top 3 parses**: your three best fights on every dungeon and boss, with their DPS, rank and
   date. They stay until a better parse beats one; **Forget top 3** clears them.
 - **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
@@ -35,14 +33,15 @@ Each character at a glance, on the first tab:
 
 <img src="docs/images/app-buffs.png" width="700" alt="The Buffs tab">
 
-- **Watched buffs** lists what the overlays watch for you, and for your partner (your summoned
-  demon): *bar* marks a buff on the rotation bar, *reminder* one that stays on the list as
-  *missing* while it is off. **Choose buffs** picks them: any buff, debuff or ailment the game
-  has, for you, your partner, your party and your target.
+- **Watched buffs** lists what the overlays watch for you, and for your partner.
+  - *Bar* marks a buff on the rotation bar.
+  - *Reminder* marks one that stays on the list as *missing* while it is off.
+  - **Choose buffs** picks them: any buff, debuff or ailment the game has, for you, your
+    partner, and your party.
 - Your **classes** add their buffs by themselves. Every character picks at least one class the
-  first time it shows up; the Dashboard's **Change classes** picks them again.
+  first time it shows up.
 - **Orange below** and **Red and blinking below**: when a buff counts as running low, and as
-  nearly gone.
+  nearly gone, the buff starts to blink and changes colors accordingly.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -50,40 +49,41 @@ Each character at a glance, on the first tab:
 
 <img src="docs/images/app-overlays.png" width="700" alt="The Overlays tab">
 
-The overlays show over the game window while it is in front, and hide while you talk to an
-NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙ in its
-header with quick settings (what it shows, its size); to move them, tick **Unlock this
-character's overlays to drag them**. For each overlay you also choose what happens to watched
-buffs that are off: show them greyed out, hide them, or show only the reminders.
+The overlays are displayed over the game window while it is in front, and hide while you talk
+to an NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙ in
+its header with quick settings (what it shows, its size). To move or rearrange them, tick
+**Unlock this character's overlays to drag them**. For each overlay you also choose what
+happens to watched buffs that are off: show them greyed out, hide them, or show only the
+reminders.
 
 ### Buff list
 
 <img src="docs/images/overlay-buff-list.png" alt="The buff list">
 
-Your longer buffs and your partner's, by the edge of the game window, with the game's own
-icons and the time left. The bar behind a buff drains as it runs out; it turns orange when the
-buff runs low and red, blinking, near the end. *on* is a buff without a timer, and *missing* (a
-reminder) one that is off. A debuff has a red frame round its icon. The full duration of a buff
-is learned the first time it is put on while the app runs; until then the bar is a thin grey
-line.
+Your longer buffs with the game's own icons and the time left. The bar behind a buff drains as
+it runs out; it turns orange when the buff runs low and red, blinking, near the end. *on* is a
+buff without a timer, and *missing* (a reminder) one that is off. A debuff has a red frame
+round its icon. The full duration of a buff is learned the first time it is put on while the
+app runs; until then the bar is a thin grey line.
 
 ### Rotation bar
 
 <img src="docs/images/overlay-rotation-bar.png" alt="The rotation bar">
 
 Short buffs as big icons near the middle of the screen, with a countdown under each: the ones
-you recast in a fight. A buff turns red in its last seconds and is greyed out while it is off.
-Which buffs go here: the classes' rotation buffs, anything that lasts no longer than *Also
-buffs up to (seconds)*, and whatever you move here in Choose buffs.
+you recast in a fight. A buff turns red in its last seconds and is greyed out while it is off
+if needed. This is especially useful for classes that need to keep up many short term buffs
+inside their rotation. Which buffs go here: the classes' rotation buffs, anything that lasts
+no longer than the setting *Also buffs up to (seconds)*, and whatever you move here in Choose
+buffs.
 
 ### Target frame
 
 <img src="docs/images/overlay-target-frame.png" alt="The target frame">
 
 Your target's name, HP and every effect on it, with the seconds left; hover an effect to see
-what it does. Under the HP bar: what the target reflects (red, ↩) or drains (purple, ♥), all of
-them, then its strongest weaknesses with the damage they take (green outline), read from the
-game's own demon data.
+what it does. Under the HP bar: It will always show what the target reflects (red, ↩) or
+drains (purple, ♥), then its strongest weaknesses with the damage they take (green outline).
 
 ### Party frames
 
@@ -119,7 +119,7 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
   second (the dashed line is the average). *#1* to *#3* marks your top 3.
 - **Ranks**: like FFLogs, each parse's percentile against parses players shared, on the same
   dungeon or boss, in FFLogs' colours. **Share parse** saves a fight as a file to send in for
-  the rank table, without your character's name.
+  the rank table, without your character's name. (WiP).
 
 ## Repair
 
@@ -132,8 +132,8 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
   spent **Stop once it has spent (macca)**. **Close the repair window afterwards** closes it
   when done.
 - **Repair kits**: a failed repair point lowers an item's maximum durability, and repair kits
-  win it back. After Repair All, once the repair window is closed, if you hold kits, a small
-  window asks whether to use them now (and brings the mouse pointer to it):
+  restore. After Repair All, once the repair window is closed, if you hold kits, a small
+  window asks whether to use them now.
 
   <img src="docs/images/repair-kits-popup.png" alt="The repair kits popup">
 
