@@ -10,7 +10,7 @@ Party frames: each other party member with an HP and MP bar and the buffs this c
 watches on the party, each lit with its seconds left, or greyed while missing; their demons
 too, if wanted. A member too far away for the client to see shows only its HP and MP.
 """
-from .. import world
+from .. import affinities as AF, world
 from .floating import COLORS, Floating, shows_off, watched_states
 from ..buffs.presets import BUNDLES
 
@@ -61,9 +61,52 @@ class TargetFrame(Floating):
         return s["target_width"], s["target_icon"], self.font(s["target_text"] + 1, True), \
             self.font(s["target_text"]), self.font(max(6, s["target_text"] - 1), True)
 
+    def _affinity_rows(self, width, font):
+        """Rows of chips [(x, w, text, text colour, fill, outline)] for the target's affinities:
+        everything it reflects (red) or drains (purple) first, wrapping onto more rows so none
+        is ever left out, then its strongest weaknesses (green outline, with their damage) in
+        what is left of the last row."""
+        u = self.unit
+        if not (u and u.demon_type is not None and self.settings()["target_affinities"]):
+            return []
+        found = self.app.affinities.of(self.overlay.client, u.demon_type)
+        if not found:
+            return []
+        turned, weak = AF.summary(found)
+        turned.sort(key=lambda a: (a.kind != AF.REFLECT, a.slot))          # reflects, then drains
+        pad, gap = 4, 4
+        rows, row, x = [], [], 0
+
+        def chip_w(text):
+            return font.measure(text) + 2 * pad
+
+        for a in turned:
+            text = ("↩" if a.kind == AF.REFLECT else "♥") + a.short      # ↩ reflect, ♥ drain
+            w = chip_w(text)
+            if row and x + w > width:
+                rows.append(row)
+                row, x = [], 0
+            fill = COLORS["reflect_bg"] if a.kind == AF.REFLECT else COLORS["drain_bg"]
+            row.append((x, w, text, "#ffffff", fill, fill))
+            x += w + gap
+        for a in weak:
+            for text in (f"{a.short} {a.damage}%", a.short):
+                w = chip_w(text)
+                if x + w <= width:
+                    row.append((x, w, text, a.color, COLORS["bg"], COLORS["weak"]))
+                    x += w + gap
+                    break
+            else:
+                break
+        if row:
+            rows.append(row)
+        return rows
+
     def size(self):
         width, icon, big, normal, small = self._dims()
         h = PAD + big.metrics("linespace") + 4 + normal.metrics("linespace") + 6
+        if self.unit:
+            h += len(self._affinity_rows(width - 2 * PAD, small)) * (small.metrics("linespace") + 6)
         effects = self._effects() if self.unit else []
         if effects:
             per_line = max(1, (width - 2 * PAD) // (icon + 6))
@@ -89,6 +132,12 @@ class TargetFrame(Floating):
         if u.hp is not None and u.max_hp:
             c.create_text(w / 2, y + bar_h / 2, text=f"{u.hp:,} / {u.max_hp:,}", fill=COLORS["text"], font=normal)
         y += bar_h + 6
+        chip_h = small.metrics("linespace") + 2
+        for row in self._affinity_rows(w - 2 * PAD, small):
+            for x, cw, text, fg, fill, outline in row:
+                c.create_rectangle(PAD + x, y, PAD + x + cw, y + chip_h, fill=fill, outline=outline)
+                c.create_text(PAD + x + cw / 2, y + chip_h / 2, text=text, fill=fg, font=small)
+            y += chip_h + 4
         x = PAD
         for sid, left, mine, on in self._effects():
             if x + icon > w - PAD:

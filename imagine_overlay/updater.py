@@ -116,7 +116,7 @@ def latest():
     if version_key(tag) is None:
         return None
     release = Release(version=tag.lstrip("v"), notes=str(data.get("body") or ""),
-                      page=str(data.get("html_url") or RELEASES_PAGE))
+                      page=safe_page(data.get("html_url")))
     assets = {a.get("name"): a for a in data.get("assets", []) if isinstance(a, dict)}
     for name, asset in assets.items():
         if isinstance(name, str) and name.endswith(ASSET_SUFFIX):
@@ -130,6 +130,35 @@ def latest():
                 release.checksum_url = checksum.get("browser_download_url")
             break
     return release
+
+
+def safe_page(url):
+    """`url` if it is a page of this program's releases on GitHub, else the releases page: the
+    app opens it in the browser, so it is never anything else."""
+    url = str(url or "")
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "https" and parts.hostname == "github.com" and parts.path.startswith(f"/{REPO}/releases"):
+        return url
+    return RELEASES_PAGE
+
+
+TEMP_PREFIX = "clear-b-overlay-update-"
+
+
+def clean_old_downloads():
+    """Remove the folders earlier updates downloaded into (about 30 MB each): once the new
+    version runs, they are no longer needed."""
+    import shutil
+    root = tempfile.gettempdir()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(root, name)
+        if name.startswith(TEMP_PREFIX) and os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            log.info("removed an old update download: %s", name)
 
 
 def is_newer(release, current=__version__):
@@ -148,7 +177,7 @@ def download(release, progress=None):
         expected = m.group(1).lower() if m else None
     if not expected:
         raise UpdateError("this release publishes no checksum, so it can't be verified")
-    folder = tempfile.mkdtemp(prefix="clear-b-overlay-update-")
+    folder = tempfile.mkdtemp(prefix=TEMP_PREFIX)
     path = os.path.join(folder, "update.zip")
     sha, done = hashlib.sha256(), 0
     with _open(release.asset_url) as response, open(path, "wb") as f:

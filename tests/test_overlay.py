@@ -326,7 +326,7 @@ class Others(unittest.TestCase):
                 rec[8:12] = b"Ally"
                 struct.pack_into("<II", rec, 0x18, 4, 15)
                 struct.pack_into("<4H", rec, 0x22, 300, 565, 100, 224)
-                struct.pack_into("<II", rec, 0x38, 957222, 10084)
+                struct.pack_into("<II", rec, 0x38, 400002, 10084)
                 struct.pack_into("<2H", rec, 0x40, 7651, 7651)
                 self.data = {0x1000: bytes(rec), 0x500 + world.PARTY_LIST_AT: struct.pack("<II", 0x1000, 0x1050)}
 
@@ -806,6 +806,99 @@ class FightCurves(unittest.TestCase):
         self.assertEqual(H.curve_lists({}), {})          # a fight from before 1.4
         self.assertEqual(MT.curve_of([300, 0, 0, 600], window=2), [300, 150, 0, 300])
         self.assertEqual(f.curve("you", window=2), [300, 150, 0, 300])
+
+
+
+class EnemyAffinities(unittest.TestCase):
+    def test_record_slots_and_codes(self):
+        from imagine_overlay import affinities as AF
+        record = bytearray(1152)
+        # Jack Frost, as the game's affinity table shows it
+        resist = [10, 0, 0, 0, -30, -50, -100, 90, 0, 0, 0, 75, 90] + [0] * 10
+        codes = [0] * 23
+        codes[7] = 1002                                   # reflects Ice, 100%
+        struct.pack_into("<23h", record, AF.RESIST_AT, *resist)
+        struct.pack_into("<23h", record, AF.SPECIAL_AT, *codes)
+        found = {a.name: a for a in AF.parse(bytes(record))}
+        self.assertEqual((found["Fire"].damage, found["Spread"].damage, found["Slash"].damage), (200, 150, 90))
+        self.assertEqual((found["Ice"].kind, found["Ice"].strength), (AF.REFLECT, 100))
+        turned, weak = AF.summary(list(found.values()))
+        self.assertEqual([a.name for a in turned], ["Ice"])
+        self.assertEqual([a.name for a in weak], ["Fire", "Spread"])
+        codes[10] = 251                                   # nulls Force, 25%
+        struct.pack_into("<23h", record, AF.SPECIAL_AT, *codes)
+        force = {a.name: a for a in AF.parse(bytes(record))}["Force"]
+        self.assertEqual((force.kind, force.strength), (AF.NULL, 25))
+
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class Defaults(unittest.TestCase):
+    def test_every_size_and_overlay_key_has_a_default(self):
+        from imagine_overlay import app as A
+        for key in list(A.SIZE_LIMITS) + list(A.NEW_CHARACTER_KEYS):
+            self.assertIn(key, A.CHARACTER_DEFAULTS, key)
+
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class SlowPCs(unittest.TestCase):
+    def test_updates_slow_down_when_they_take_long(self):
+        from imagine_overlay import app as A
+        self.assertEqual(A.next_poll(0.010), A.POLL_MS)       # a quick update: the usual pace
+        self.assertEqual(A.next_poll(0.120), 240)             # a slow one: twice its time
+        self.assertEqual(A.next_poll(2.0), A.POLL_MOST_MS)    # never slower than this
+
+
+
+class ReusingCanvas(unittest.TestCase):
+    """Overlays redraw many times a second; Tk keeps memory of every item it deletes."""
+
+    def setUp(self):
+        from imagine_overlay import theme as T
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.c = T.ReusingCanvas(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def draw(self, items):
+        c = self.c
+        c.delete("all")
+        made = [c.create_rectangle(*xy, **kw) if kind == "rect" else c.create_text(*xy, **kw)
+                for kind, xy, kw in items]
+        c.finish()
+        return made
+
+    def test_items_are_reused_and_leftovers_hidden(self):
+        c = self.c
+        first = self.draw([("rect", (0, 0, 5, 5), {"fill": "red"}), ("text", (1, 1), {"text": "a"}),
+                           ("text", (2, 2), {"text": "b"})])
+        second = self.draw([("rect", (3, 3, 9, 9), {"fill": "blue"}), ("text", (4, 4), {"text": "c"})])
+        self.assertEqual(second, first[:2])                       # the same items, changed
+        self.assertEqual(c.coords(first[0]), [3.0, 3.0, 9.0, 9.0])
+        self.assertEqual(c.itemcget(first[1], "text"), "c")
+        self.assertEqual(c.itemcget(first[2], "state"), "hidden")  # not needed now: hidden, kept
+        third = self.draw([("rect", (0, 0, 1, 1), {"fill": "red"}), ("text", (0, 0), {"text": "x"}),
+                           ("text", (0, 0), {"text": "y"})])
+        self.assertEqual(third, first)                            # brought back
+        self.assertEqual(c.itemcget(first[2], "state"), "normal")
+        self.assertEqual(len(c.find_all()), 3)                    # nothing made anew
+
+    def test_an_option_dropped_to_none_makes_a_new_item(self):
+        c = self.c
+        [dashed] = self.draw([("rect", (0, 0, 5, 5), {"dash": (4, 3)})])
+        [plain] = self.draw([("rect", (0, 0, 5, 5), {"dash": None})])
+        self.assertNotEqual(plain, dashed)
+        self.assertEqual(c.itemcget(plain, "dash"), "")
+
+    def test_stacking_follows_the_drawing_order(self):
+        c = self.c
+        a, b = self.draw([("rect", (0, 0, 5, 5), {}), ("text", (1, 1), {"text": "t"})])
+        x, y, z = self.draw([("text", (0, 0), {"text": "first"}), ("rect", (0, 0, 5, 5), {}),
+                             ("text", (1, 1), {"text": "on top"})])
+        self.assertEqual([i for i in c.find_all() if c.itemcget(i, "state") != "hidden"], [x, y, z])
 
 
 if __name__ == "__main__":

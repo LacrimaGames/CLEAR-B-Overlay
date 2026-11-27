@@ -3,6 +3,30 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.5.0
+
+- Target frame: chips under the HP bar show what the target reflects (red) or drains (purple),
+  always all of them, then its strongest one or two weaknesses with the damage they take (green
+  outline) where there is room, read from the game's own demon data (variants such as
+  "Nightmare ..." have their own). It can be switched off in the Overlays tab or the target
+  frame's quick settings.
+- Folders that earlier updates downloaded into (about 30 MB each, in Windows' temp folder)
+  are removed at start; they were left behind before.
+- The release page the update check opens in your browser must be one of this program's
+  GitHub release pages.
+- Enemy affinities are read per demon type when first targeted, instead of all 5411 kept in
+  memory; a read that fails is tried again after 30 seconds, not many times a second.
+- The fight history keeps at most an hour of a fight's damage per second.
+- The program no longer ships an unused copy of its icon as a PNG.
+- Fixed a memory leak: the overlays grew the program by about 3 MB a minute while they were
+  drawing (Tk keeps part of every drawing item it deletes, and the overlays drew everything
+  anew ten times a second). They now change the items they drew before instead.
+- Lighter on the CPU, above all in crowds: the check whether a fight's enemies are still alive
+  only looks once the hits stop, reads just their HP and stops at the first one alive; the
+  target's kind is looked up once per target; text sizes are remembered; the app window isn't
+  refreshed while it is minimized or in the tray. And on a slow PC the overlays follow the
+  game less often during heavy moments instead of taking more than about a third of a core.
+
 ## 1.4.0
 
 - DPS tab: click a fight in the history for its graph: the DPS over the fight (your demon's

@@ -67,6 +67,7 @@ def short(n):
 ACT, WOW = "act", "wow"     # how fight time is counted (see Fight.duration)
 MODE_NAMES = {ACT: "ACT", WOW: "WoW"}
 CURVE_WINDOW = 5            # seconds averaged into each point of a DPS curve
+CURVE_MOST = 3600           # seconds of a fight's curve the history keeps
 
 
 def curve_of(per_second, window=CURVE_WINDOW, until=None):
@@ -152,8 +153,9 @@ class Fight:
         return curve_of(per, window, until if until is not None else self.length())
 
     def per_second(self):
-        """{source: [damage in second 0, 1, ...]} for the history (and its graph)."""
-        n = self.length()
+        """{source: [damage in second 0, 1, ...]} for the history (and its graph): at most the
+        first CURVE_MOST seconds, so a very long fight doesn't bloat the history file."""
+        n = min(self.length(), CURVE_MOST)
         return {src: [d.get(i, 0) for i in range(n)] for src, d in self.seconds.items() if d}
 
 

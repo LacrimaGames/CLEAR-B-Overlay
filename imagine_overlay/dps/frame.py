@@ -79,14 +79,17 @@ class DpsFrame(Floating):
                 self._ended(now, self.meter.end())
             self.zone = zone
         f = self.meter.current
-        if s["dps_end_on_kill"] and f is not None and now - self.checked_at >= KILL_CHECK_EVERY:
+        if f is not None and f is not self.kill_fight:
+            self.kill_fight, self.seen_alive = f, False
+        # Looked at once a second, and only while it can tell something: until an enemy of the
+        # fight was seen alive (so its names match), then only once the hits have stopped.
+        if (s["dps_end_on_kill"] and f is not None and now - self.checked_at >= KILL_CHECK_EVERY
+                and (not self.seen_alive or now - f.last >= KILL_QUIET)):
             self.checked_at = now
-            if f is not self.kill_fight:
-                self.kill_fight, self.seen_alive = f, False
-            alive = world.alive_named(client, set(f.targets))
+            alive = world.any_alive(client, set(f.targets))
             if alive:
                 self.seen_alive = True
-            elif alive == 0 and self.seen_alive and now - f.last >= KILL_QUIET:
+            elif alive is False and self.seen_alive:
                 log.debug("no enemy of the fight left alive nearby (%s): fight over", ", ".join(f.targets))
                 self._ended(now, self.meter.end())
 

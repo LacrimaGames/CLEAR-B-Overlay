@@ -66,7 +66,7 @@ def main():
 
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                     "--name", APP_NAME, "--icon", icon, "--version-file", version_file,
-                    "--add-data", f"{icon};assets", "--add-data", f"{asset('clear-b.png')};assets",
+                    "--add-data", f"{icon};assets",
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
                     os.path.join(ROOT, "run.pyw")], check=True)

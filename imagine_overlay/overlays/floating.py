@@ -12,7 +12,6 @@ it (BuffOverlay.watch_focus).
 """
 import time
 import tkinter as tk
-from tkinter import font as tkfont
 
 from .. import theme as T
 from ..winutil import client_origin_and_size, overlay_style
@@ -25,7 +24,8 @@ BLINK_EVERY = 0.25
 COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f6f8", "faint": "#5d7080",
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
-          "debuff": "#c0392b"}
+          "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
+          "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0"}
 
 
 def seconds_text(left):
@@ -76,7 +76,7 @@ class Floating:
         self.top.attributes("-topmost", True)
         self.top.configure(bg=KEY)
         self.top.attributes("-transparentcolor", KEY)
-        self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=KEY, width=10, height=10)
+        self.canvas = T.ReusingCanvas(self.top, bd=0, highlightthickness=0, bg=KEY, width=10, height=10)
         self.canvas.pack()
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag_move)
@@ -122,7 +122,7 @@ class Floating:
     def font(self, size, bold=False):
         key = (size, bold)
         if key not in self.fonts:
-            self.fonts[key] = tkfont.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
+            self.fonts[key] = T.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
         return self.fonts[key]
 
     def text(self, c, x, y, text, color, font, anchor="center"):
@@ -233,6 +233,7 @@ class Floating:
         name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
         c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
                       fill=COLORS["head"], font=self.font(8, True))
+        c.finish()
         placed = None
         if not self.drag:
             x, y = self._xy(w, h)

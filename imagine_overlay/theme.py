@@ -1,6 +1,6 @@
 """The app window's look: a dark theme with a purple accent, cards with thin borders, pills."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 
 BG = "#0e0e13"          # window
 SIDEBAR = "#131319"
@@ -15,7 +15,6 @@ ACCENT_HI = "#8152f0"
 ACCENT_SOFT = "#251c3d" # selected sidebar row
 PINK = "#e0457b"
 GREEN = "#28c76f"
-ORANGE = "#e39b2d"
 RED = "#e2473c"
 
 FONT = ("Segoe UI", 9)
@@ -24,6 +23,93 @@ FONT_SMALL = ("Segoe UI", 8)
 FONT_HEAD = ("Segoe UI Semibold", 10)
 FONT_TITLE = ("Segoe UI Semibold", 15)
 FONT_LABEL = ("Segoe UI Semibold", 8)
+
+
+class Font(tkfont.Font):
+    """A Tk font that remembers its metrics and text widths (each is a call into Tk, and the
+    overlays ask for them many times a second). A font is never changed once made."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._metrics, self._widths = {}, {}
+
+    def metrics(self, *options, **kw):
+        key = (options, tuple(sorted(kw.items())))
+        if key not in self._metrics:
+            self._metrics[key] = super().metrics(*options, **kw)
+        return self._metrics[key]
+
+    def measure(self, text, displayof=None):
+        if displayof is not None:
+            return super().measure(text, displayof)
+        width = self._widths.get(text)
+        if width is None:
+            if len(self._widths) > 2000:          # timers and names come and go
+                self._widths.clear()
+            width = self._widths[text] = super().measure(text)
+        return width
+
+
+class ReusingCanvas(tk.Canvas):
+    """A canvas for drawings that are redrawn many times a second (the overlays).
+
+    Tk keeps about 80 bytes of every canvas item it ever deletes, so a drawing made anew with
+    delete("all") ten times a second grows the program by megabytes an hour. Here, delete("all")
+    starts a new drawing, and each create_*() reuses the item made at the same place in the
+    drawing before (same kind, same options), only changing its coordinates and options. Items
+    the new drawing doesn't need are hidden by finish(), and kept for later. Other deletes, and
+    drawing outside delete("all") ... finish(), work as usual."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._pool = []            # [[kind, option signature, item id, hidden]] in drawing order
+        self._used = 0             # items of the drawing in progress
+        self._drawing = False
+        self._reordered = False    # an item was made anew: the stacking order needs setting
+
+    def delete(self, *args):
+        if args == ("all",):
+            self.finish()
+            self._used, self._drawing, self._reordered = 0, True, False
+            return
+        super().delete(*args)
+
+    def _create(self, kind, args, kw):
+        if not self._drawing:
+            return super()._create(kind, args, kw)
+        # None options are left out by tkinter, so they are part of the signature: an option
+        # given before and None now must not keep its old value.
+        signature = (kind, tuple(sorted((k, v is None) for k, v in kw.items())))
+        i, self._used = self._used, self._used + 1
+        if i < len(self._pool):
+            slot = self._pool[i]
+            if (slot[0], slot[1]) == signature:
+                self.coords(slot[2], *args)
+                self.itemconfigure(slot[2], state="normal", **kw)
+                slot[3] = False
+                return slot[2]
+            super().delete(slot[2])              # a different kind of item here now (rare)
+        item = super()._create(kind, args, kw)
+        entry = [signature[0], signature[1], item, False]
+        if i < len(self._pool):
+            self._pool[i] = entry
+        else:
+            self._pool.append(entry)
+        self._reordered = True
+        return item
+
+    def finish(self):
+        """End the drawing: hide the items it didn't use, and stack the rest in drawing order."""
+        if not self._drawing:
+            return
+        self._drawing = False
+        for slot in self._pool[self._used:]:
+            if not slot[3]:
+                self.itemconfigure(slot[2], state="hidden")
+                slot[3] = True
+        if self._reordered:
+            for slot in self._pool[:self._used]:
+                self.tag_raise(slot[2])
 
 
 def setup(root):

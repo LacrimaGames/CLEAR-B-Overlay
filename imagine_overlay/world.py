@@ -33,6 +33,7 @@ class Unit:
     effects: dict | None = None      # {status ID: stacks}; None when it is out of reach
     left: dict = field(default_factory=dict)    # {status ID: seconds left}
     demon: "Unit | None" = None
+    demon_type: int | None = None    # an enemy's demon type (for its affinities)
 
     @property
     def hp_fraction(self):
@@ -70,23 +71,32 @@ def entity(client, eid, name=None):
         return None
 
 
-def alive_named(client, names):
-    """How many enemies nearby named one of `names` are alive (None if they can't be read)."""
+def hp_of(client, eid):
+    """Just the HP of entity `eid` (None if it can't be read): much cheaper than entity()."""
+    base = _record(client.reads, eid)
+    if base is None:
+        return None
+    try:
+        return struct.unpack("<i", client.mem.read(base + HP_AT, 4))[0]
+    except Exception:
+        return None
+
+
+def any_alive(client, names):
+    """Whether an enemy nearby named one of `names` is alive (None if they can't be read). It
+    stops at the first one found: each enemy's HP takes a few milliseconds to find."""
     try:
         enemies = list(client.reads.enemies())
     except Exception:
         return None
-    alive = 0
     for e in enemies:
         try:
             name = client.demon_name(e["type"])
         except Exception:
             continue
-        if name in names:
-            unit = entity(client, e["entityID"], name)
-            if unit and unit.hp:
-                alive += 1
-    return alive
+        if name in names and (hp_of(client, e["entityID"]) or 0) > 0:
+            return True
+    return False
 
 
 def target(client):
@@ -97,14 +107,25 @@ def target(client):
         return None
     if eid is None or eid < 0:
         return None
-    name = None
-    try:
-        enemy = next((e for e in client.reads.enemies() if e["entityID"] == eid), None)
-        if enemy:
-            name = client.demon_name(enemy["type"])
-    except Exception:
-        pass
-    return entity(client, eid, name)
+    # An enemy's name and type, looked up among the enemies once per target (the list is long
+    # in a crowd, and the target is read several times a second).
+    known = getattr(client, "target_kind", None)
+    if known and known[0] == eid:
+        _, name, dtype = known
+    else:
+        name = dtype = None
+        try:
+            enemy = next((e for e in client.reads.enemies() if e["entityID"] == eid), None)
+            if enemy:
+                dtype = enemy["type"]
+                name = client.demon_name(dtype)
+                client.target_kind = (eid, name, dtype)     # found: no need to look again
+        except Exception:
+            pass
+    unit = entity(client, eid, name)
+    if unit is not None:
+        unit.demon_type = dtype
+    return unit
 
 
 def _text(m, at):

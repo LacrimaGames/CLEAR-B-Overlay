@@ -162,7 +162,10 @@ def _client(app, client):
                 out.append(f"    {r.sid:>7}  {r.name:<36} state {r.state:<8} left {r.left} full {r.full} -> {place}")
     t = world.target(client)
     out.append("  TARGET: none" if t is None else
-               f"  TARGET {t.name!r} HP {t.hp}/{t.max_hp} (watched: {s['buff_watch_target']})")
+               f"  TARGET {t.name!r} HP {t.hp}/{t.max_hp} demon type {t.demon_type} "
+               f"(watched: {s['buff_watch_target']})")
+    if t is not None and t.demon_type is not None:
+        out.append(f"    affinities: {app.affinities.of(client, t.demon_type)}")
     if t is not None:
         out += _effect_lines(app, t.effects or {}, t.left, s["buff_watch_target"])
     members = world.party(client)

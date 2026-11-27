@@ -3,9 +3,8 @@ cropped to a square and scaled to the sizes Windows uses.
 
     py -3.14 tools/make_icon.py
 
-reads assets/clear-b-logo.png and writes
-    assets/clear-b.ico      every size in one file (exe, window, taskbar, tray)
-    assets/clear-b.png      256 x 256, for Tk's window icon
+reads assets/clear-b-logo.png and writes assets/clear-b.ico: every size in one file (exe,
+window, taskbar, tray).
 
 No extra packages: Tk reads the PNG, the scaling is done here, and the .ico holds a PNG
 for 256 px and plain bitmaps for the smaller sizes (the tray's loader wants those).
@@ -157,9 +156,7 @@ def main():
               for size in SIZES]
     with open(os.path.join(ROOT, "assets", "clear-b.ico"), "wb") as f:
         f.write(ico(images))
-    with open(os.path.join(ROOT, "assets", "clear-b.png"), "wb") as f:
-        f.write(png(256, 256, pixels[256]))
-    print("wrote assets/clear-b.ico and assets/clear-b.png from a", len(square_rgba), "px square")
+    print("wrote assets/clear-b.ico from a", len(square_rgba), "px square")
 
 
 if __name__ == "__main__":

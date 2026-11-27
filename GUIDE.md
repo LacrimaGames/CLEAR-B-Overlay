@@ -118,8 +118,13 @@ also hides it while unlocked for dragging.
   that are off* (Show greyed out / Hide / Only reminders).
 - **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
   buffs, buffs lasting this long or less go on the bar (default 60).
-- **Target frame**: *Effects that are off*: what to do with watched target effects that aren't on
-  (*Hide* for new characters).
+- **Target frame**: **Its reflects, drains and weaknesses** (on): chips under the HP bar, from
+  the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
+  drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
+  two weaknesses with the damage they take (green outline). The codes: SLSH Slash, THRU Thrust,
+  BLNT Blunt, HGUN Handgun, PENE Penetrate, SPRD Spread, FIRE, ICE, ELEC Electric, FRCE Force,
+  XPEL Expel, DETH Death, MYST Mystic, NERV Nerve, MIND Mind, WRDS Words of Power. *Effects that
+  are off*: what to do with watched target effects that aren't on (*Hide* for new characters).
 - **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
   **With their demons**, **Also every debuff on them** (every debuff on a member, red, so you
   see what to cleanse; on for Enhancement and Support Bullet), *Buffs that are off*.
@@ -202,7 +207,8 @@ repair kits. Anything else is refused before it reaches the game.
   when low, red and blinking near the end, *missing* when off (as your settings say).
 - **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in
   the last 3 seconds; greyed while off.
-- **Target frame** (top middle): name, HP, and every effect on the target. Hover an effect for
+- **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, and
+  every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
   want, every debuff on them. Hover an icon for what it is.

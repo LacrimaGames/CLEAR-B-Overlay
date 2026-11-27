@@ -27,7 +27,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, debug, safety as S, theme as T, updater
+from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -84,7 +84,9 @@ CHARACTER_DEFAULTS = {
     "target_cleaned": False,   # the target list lost the ailments 1.0 gave every character (once)
     "list_width": 260, "list_icon": 17, "list_text": 9,     # sizes, in pixels and points
     "bar_icon": 34, "bar_text": 10,
-    "target_enabled": True, "target_position": [], "target_width": 280, "target_icon": 24, "target_text": 9,
+    "target_enabled": True, "target_position": [],
+    "target_affinities": True,     # what the target reflects or drains, and its weaknesses
+    "target_width": 280, "target_icon": 24, "target_text": 9,
     "party_enabled": False, "party_demons": True, "party_position": [],
     "party_debuffs": False,    # every debuff on party members too (on for the support classes)
     "party_width": 200, "party_icon": 20, "party_text": 9,
@@ -118,6 +120,14 @@ OFF_MODES = {"all": "Show greyed out", "none": "Hide", "chosen": "Only reminders
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 POLL_MS = 100            # how often the overlays follow the game
 TABLE_RETRY = 30         # seconds between tries to read a client's status table that failed
+POLL_MOST_MS = 500       # the slowest the overlays follow the game (on a slow PC, in a crowd)
+
+
+def next_poll(took):
+    """Milliseconds until the next update, given how long this one `took` (seconds): the usual
+    POLL_MS, but at least twice as long as an update takes, so a slow PC spends at most about a
+    third of a CPU core on the overlays; they just follow the game less often then."""
+    return min(POLL_MOST_MS, max(POLL_MS, int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
@@ -245,6 +255,7 @@ class Client:
             self.hwnd = game_window(pid)
             self.name = None
             self._table = None
+            self.devil_index = None       # where each demon type's record is (affinities.Table)
             self._table_retry = 0.0       # when to try reading this client's status table again
             self.table_error = None       # why it couldn't be read (for the debug report)
             self._demons = None
@@ -338,6 +349,8 @@ class App:
         apply_verbose(self.settings["verbose_log"])
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
+        self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
+        updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.dps_history = History()             # every character's finished fights
         self.dps_shown = None                    # (character, history version) the DPS tab shows
         self.table = B.load_table_cache()       # for the buff picker before a client is read
@@ -807,7 +820,9 @@ class App:
          [("bar_enabled", "check", "Show the rotation bar"), ("off_bar", "mode", "Buffs that are off"),
           ("bar_max_seconds", "number", "Also buffs up to (seconds)")]),
         ("Target frame", "Your target's name, HP and every effect on it; hover an effect for what it does.",
-         [("target_enabled", "check", "Show the target frame"), ("off_target", "mode", "Effects that are off")]),
+         [("target_enabled", "check", "Show the target frame"),
+          ("target_affinities", "check", "Its reflects, drains and weaknesses"),
+          ("off_target", "mode", "Effects that are off")]),
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
           ("party_debuffs", "check", "Also every debuff on them (red)"),
@@ -1234,6 +1249,7 @@ class App:
             self.root.after(SCAN_MS, self.scan)
 
     def poll(self):
+        started = time.perf_counter()
         try:
             while not self.update_events.empty():
                 self._update_event(*self.update_events.get())
@@ -1252,13 +1268,14 @@ class App:
                         log.exception("%s: overlay update failed", client.label())
         finally:
             if not self.closing:
-                self.root.after(POLL_MS, self.poll)
+                self.root.after(next_poll(time.perf_counter() - started), self.poll)
 
     def view(self):
         if self.closing:
             return
         try:
-            self._refresh_view()
+            if self.root.state() not in ("withdrawn", "iconic"):    # nobody sees it in the tray
+                self._refresh_view()
         except Exception:
             log.exception("window refresh failed")
         self.root.after(VIEW_MS, self.view)

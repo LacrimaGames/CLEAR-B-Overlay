@@ -18,7 +18,7 @@ list; the target and party frames (frames.py) come with it. Each has its own gea
 import logging
 import time
 import tkinter as tk
-from tkinter import font as tkfont, ttk
+from tkinter import ttk
 
 from . import status as B
 from . import sounds
@@ -95,7 +95,7 @@ class BuffOverlay:
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
         self.top.attributes("-alpha", ALPHA)
-        self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=COLORS["bg"], width=200, height=HEAD_H)
+        self.canvas = T.ReusingCanvas(self.top, bd=0, highlightthickness=0, bg=COLORS["bg"], width=200, height=HEAD_H)
         self.canvas.pack()
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag_move)
@@ -134,7 +134,7 @@ class BuffOverlay:
     def font(self, size, bold=False):
         key = (size, bold)
         if key not in self.fonts:
-            self.fonts[key] = tkfont.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
+            self.fonts[key] = T.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
         return self.fonts[key]
 
     def _dims(self):
@@ -252,6 +252,7 @@ class BuffOverlay:
             for row in rows:
                 self._draw_row(c, row, y, blink_off)
                 y += row_h
+        c.finish()
 
     def _fit(self, text, width, font):
         """`text`, shortened with "…" to fit `width` pixels, so it never runs under the time."""
@@ -565,7 +566,8 @@ SIZES = {
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs")],
     "bar": [("bar_enabled", "Show the rotation bar")],
-    "target": [("target_enabled", "Show the target frame")],
+    "target": [("target_enabled", "Show the target frame"),
+               ("target_affinities", "Reflects, drains and weaknesses")],
     "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons"),
               ("party_debuffs", "Also every debuff on them")],
     "dps": [("dps_enabled", "Show the DPS meter")],
