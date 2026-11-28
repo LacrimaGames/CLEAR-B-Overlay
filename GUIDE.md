@@ -146,7 +146,9 @@ Which overlays show, and what each does with watched buffs that are off. Each ov
 also hides it while unlocked for dragging.
 
 - **Buff list**: your and your partner's longer buffs. *My buffs that are off* and *Partner's
-  that are off* (Show greyed out / Hide / Only reminders).
+  that are off* (Show greyed out / Hide / Only reminders). *A line above the buffs that are just
+  "on"* (on; also in the list's ⚙): the buffs without a timer, which only say *on*, come last,
+  below a thin line.
 - **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
   buffs, buffs lasting this long or less go on the bar (default 60).
 - **Target frame**: **Its reflects, drains and weaknesses** (on): chips under the HP bar, from
@@ -249,10 +251,11 @@ window offers, one by one, and checks each payment.
 **Equipment durability.** When a piece warns, in the durability overlay and for *Only repair
 pieces at or below their warning*, by its maximum durability:
 
-- **Maximum up to 15: warn at (% of it)** (40): rings and the like, with little durability,
-  warn early, at a share of their maximum (6 of 15).
-- **Maximum 16 to 25**, **26 to 39**, **40 and more: warn at durability** (8 each): the
-  durability left.
+- **Maximum up to 15: warn at durability** (6): rings and the like, with little durability.
+- **Maximum 16 to 25**, **26 to 39**, **40 and more: warn at durability** (8 each).
+
+Each is the durability left at which a piece warns (up to 15 for the first, as no piece in it
+has more).
 
 **Repair kits.** A repair can fail on single durability points, and every failed point lowers
 the item's *maximum* durability. Repair kits win it back (never past the item's original
@@ -292,20 +295,37 @@ The app's own settings, the same for every character:
 - **Start minimized to tray**: the app starts with only its tray icon showing.
 - **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
 - **Dashboard theme**: see [Dashboard tab](#dashboard-tab).
-- **Create debug log**: for when something is wrong or missing. A window walks you through it:
+- **Overlays in the game follow this theme** (on): the overlays take the theme's background,
+  borders, headings and text colours, and its font for headings. Warnings look the same in every
+  theme: running low (orange), critical and missing (red), HP and MP bars, debuffs, the durability
+  warning. Off, the overlays have their own blue-grey look.
+- **Open an issue** (with the GitHub mark): opens a new issue on the project's GitHub page, its
+  layout filled in (what went wrong, the version, Windows). Needs a GitHub account; issues are public.
+- **Create debug dump and send it**: for when something is wrong or missing. A window walks
+  you through it:
   1. Pick the character the problem happens on and click **Start logging**: the app now
      records in detail what it sees and does.
   2. Make the problem happen in the game, then come back and click **Done logging**: the
      detailed logging stops.
   3. Describe the problem in a few words and click **Save debug log**: a zip lands on your
      Desktop with your description, the logs, your settings and what the app sees in each open
-     game client right now. Send it to Lacrima on Discord (username *.lacrima*).
+     game client right now. Then send it in either way:
+     - **Report on GitHub** (needs a GitHub account): opens a new issue on the project's GitHub
+       page with your description filled in, and shows the zip. Drag the zip into the issue,
+       check it, and submit. Issues are public: anyone can read them.
+     - Or send the zip to Lacrima on Discord (username *.lacrima*).
 
-  Nothing is sent anywhere by the app. Your character names are in the zip; your Windows user
-  name is not. Closing the window before the end stops the logging too, and so does the app
-  closing or stopping with an error (it offers to save a zip then). Left running, it stops by
+  Nothing is sent anywhere by the app; you send it. The zip holds no names: your characters
+  are *Character 1*, *Character 2*..., party members *Party member 1*..., the same in every
+  file. Entity numbers, macca amounts and your Windows user name are taken out too. If a name
+  can't be taken out, the zip isn't saved. Closing the window before the end stops the logging
+  too, and so does the app closing or stopping with an error (it offers to save a zip then). Left running, it stops by
   itself after 30 minutes and goes on to step 3. The log files never grow past about 6 MB in
   all: the oldest part is dropped.
+- **Send suggestions or feedback**: a small window asks whether you have GitHub. **Report on
+  GitHub** opens a new issue on the project's GitHub page with its layout filled in (public).
+  **Contact Lacrima directly on Discord** opens Lacrima's profile in the Discord app (or on
+  discord.com without it), to message. **Cancel** or the window's ✕ closes it.
 
 ## In the game
 
@@ -342,9 +362,9 @@ switched on.
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
 
-**Something doesn't show, or doesn't work.** In the Settings tab, click **Create debug log**
-and follow its three steps (see [Settings tab](#settings-tab)), then send the zip from your
-Desktop to Lacrima on Discord (*.lacrima*).
+**Something doesn't show, or doesn't work.** In the Settings tab, click **Create debug dump and send it**
+and follow its three steps (see [Settings tab](#settings-tab)), then report it on GitHub, or
+send the zip from your Desktop to Lacrima on Discord (*.lacrima*).
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
 DPS history, the log). Nothing about you is sent anywhere; the only network access is the

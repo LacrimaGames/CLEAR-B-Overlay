@@ -1,11 +1,12 @@
-"""The "Create debug log" window: makes a debug zip in three steps, without settings to remember.
+"""The "Create debug dump and send it" window (Settings tab): makes a debug zip in three steps, without settings to remember.
 
 1. Pick the character the problem is about, and start: detailed logging goes on.
 2. Make the problem happen in the game, then come back and click "Done logging": it goes off.
-3. Describe the problem in a few words and save: the zip (debug.py) lands on the Desktop, with
-   the description in it, to send to Lacrima on Discord.
+3. Describe the problem in a few words and save: the zip (debug.py, anonymized) lands on the
+   Desktop, with the description in it, to send to Lacrima on Discord, or to attach to a GitHub
+   issue the window opens with the description filled in (the user submits it).
 
-Closing the window at any point turns detailed logging off again. Nothing is sent anywhere.
+Closing the window at any point turns detailed logging off again. Nothing is sent by the app.
 """
 import logging
 import os
@@ -27,10 +28,11 @@ class DebugWizard:
         self.character = None
         self.started = None
         self.path = None
+        self.about = None             # the character's alias and the description, as in the zip
         self.top = tk.Toplevel(app.root, bg=T.BG)
-        self.top.title("Create debug log")
-        self.top.geometry("560x430")
-        self.top.minsize(480, 380)
+        self.top.title("Debug dump")
+        self.top.geometry("580x500")
+        self.top.minsize(500, 440)
         self.top.protocol("WM_DELETE_WINDOW", self.close)
         T.dark_title_bar(self.top)
         self.body = tk.Frame(self.top, bg=T.BG, padx=18, pady=14)
@@ -75,7 +77,7 @@ class DebugWizard:
     def start(self):
         name = self.choice.get().replace("  (not in game)", "").strip()
         if not name:
-            messagebox.showinfo("Create debug log", "Pick a character first.", parent=self.top)
+            messagebox.showinfo("Debug dump", "Pick a character first.", parent=self.top)
             return
         self.character = name
         self.started = time.monotonic()
@@ -138,13 +140,19 @@ class DebugWizard:
     def save(self):
         text = self.description.get("1.0", "end").strip()
         if not text:
-            messagebox.showinfo("Create debug log", "Write a few words about the problem first.", parent=self.top)
+            messagebox.showinfo("Debug dump", "Write a few words about the problem first.", parent=self.top)
             return
         try:
-            self.path = debug.save_report(self.app, description=text, character=self.character)
+            self.path, self.about = debug.make_report(self.app, description=text, character=self.character)
+        except debug.NameLeft as e:
+            log.error("debug log not saved: %s", e)
+            messagebox.showerror("Debug dump", "The debug log wasn't saved: a character name could not be "
+                                 "taken out of it, and it must not hold any. Please tell Lacrima on Discord "
+                                 f"(username {DISCORD}).", parent=self.top)
+            return
         except Exception as e:
             log.exception("debug log failed")
-            messagebox.showerror("Create debug log", f"Couldn't save the debug log: {e}", parent=self.top)
+            messagebox.showerror("Debug dump", f"Couldn't save the debug log: {e}", parent=self.top)
             return
         self.step_saved()
 
@@ -153,13 +161,25 @@ class DebugWizard:
             w.destroy()
         T.label(self.body, "Saved", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w", pady=(2, 8))
         self._text(f"The debug log is on your Desktop:\n{os.path.basename(self.path)}")
-        self._text(f"Send that zip to Lacrima on Discord (username {DISCORD}), as a file in a direct "
-                   "message. It holds your description, the logs, your settings and what the app saw "
-                   "in the game; your character names are in it, your Windows user name is not.")
+        self._text("It holds your description, the logs, your settings and what the app saw in the game, "
+                   "with no names in it: your characters are Character 1, Character 2..., party members "
+                   "Party member 1...; entity numbers, macca amounts and your Windows user name are taken "
+                   "out.", fg=T.FAINT, font=T.FONT_SMALL)
+        self._text("Send it in either way:")
+        self._text("\u2022  Report on GitHub (needs a GitHub account): opens a new issue with your description "
+                   "filled in. Drag the zip into it, check it, and submit. Everything in an issue is public.\n"
+                   f"\u2022  Or send the zip to Lacrima on Discord (username {DISCORD}), as a file in a direct "
+                   "message.")
         row = self._buttons()
-        ttk.Button(row, text="Close", style="Accent.TButton", command=self.close).pack(side="right")
+        ttk.Button(row, text="Close", style="Ghost.TButton", command=self.close).pack(side="right")
         ttk.Button(row, text="Show the file", style="Ghost.TButton",
                    command=lambda: debug.show_in_folder(self.path)).pack(side="right", padx=8)
+        ttk.Button(row, text="Report on GitHub", style="Accent.TButton", command=self.report).pack(side="left")
+
+    def report(self):
+        """The new issue page in the browser, and the zip shown in its folder to drag in."""
+        debug.show_in_folder(self.path)
+        debug.open_issue(self.about or {}, self.path)
 
     # ------------------------------------------------------------
 

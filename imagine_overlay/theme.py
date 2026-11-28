@@ -16,6 +16,8 @@ ACCENT_SOFT = "#251c3d" # selected sidebar row
 PINK = "#e0457b"
 GREEN = "#28c76f"
 RED = "#e2473c"
+DISCORD = "#5865f2"     # Discord's blurple: "Found issues?" and the Discord button
+DISCORD_HI = "#7983f5"
 
 FONT = ("Segoe UI", 9)
 FONT_BOLD = ("Segoe UI Semibold", 9)
@@ -141,6 +143,9 @@ def setup(root):
     s.configure("Accent.TButton", background=ACCENT, foreground="#ffffff", font=FONT_BOLD,
                 bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(12, 5))
     s.map("Accent.TButton", background=[("active", ACCENT_HI), ("pressed", ACCENT)])
+    s.configure("Discord.TButton", background=DISCORD, foreground="#ffffff", font=FONT_BOLD,
+                bordercolor=DISCORD, lightcolor=DISCORD, darkcolor=DISCORD, padding=(12, 5))
+    s.map("Discord.TButton", background=[("active", DISCORD_HI), ("pressed", DISCORD)])
     s.configure("Ghost.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(10, 4))
     s.map("Ghost.TButton", background=[("active", CARD_HI)])

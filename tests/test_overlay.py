@@ -766,10 +766,11 @@ class DebugReport(unittest.TestCase):
             with zipfile.ZipFile(path) as z:
                 problem = z.read("problem.txt").decode("utf-8")
                 report = z.read("report.txt").decode("utf-8")
-            self.assertIn("Character: Hero", problem)
+            self.assertIn("Character: Character 1", problem)   # names are replaced (it may be posted publicly)
             self.assertIn("Buffs vanish.", problem)
             self.assertNotIn("SomeOne", problem)          # the Windows user name is taken out here too
-            self.assertIn("About the character: Hero", report)
+            self.assertIn("About the character: Character 1", report)
+            self.assertNotIn("Hero", problem + report)
         finally:
             shutil.rmtree(folder)
 
@@ -1238,8 +1239,8 @@ class GearDurability(unittest.TestCase):
         import struct
         from imagine_overlay import app as A, gear as GR
         s = dict(A.CHARACTER_DEFAULTS)
-        # low maximum (a ring of 10): 40 % of it; medium (20), upper medium (30), high (50): 8
-        self.assertEqual([GR.warn_at(m, s) for m in (10, 15, 20, 30, 50)], [4.0, 6.0, 8, 8, 8])
+        # low maximum (up to 15): 6; medium (20), upper medium (30), high (50): 8
+        self.assertEqual([GR.warn_at(m, s) for m in (10, 15, 20, 30, 50)], [6, 6, 8, 8, 8])
         gear = [GR.Gear(40, 1, "Ring", 5.9, 15), GR.Gear(41, 2, "Top", 21.9, 30), GR.Gear(42, 3, "Gun", 7.5, 50),
                 GR.Gear(43, 4, "Pants", 8.0, 20)]
         self.assertEqual([g.name for g in GR.low(gear, s)], ["Gun", "Ring", "Pants"])     # worst share first
@@ -1539,3 +1540,236 @@ class ReusingCanvas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackAndIssues(unittest.TestCase):
+    def test_the_github_mark_is_drawn(self):
+        from imagine_overlay import github_mark as G
+        c = G.coverage(16)
+        self.assertEqual((len(c), len(c[0])), (16, 16))
+        self.assertGreater(c[8][0], 0.9)          # the ring, left
+        self.assertLess(c[8][8], 0.1)             # the Octocat's face: cut out
+        self.assertLess(c[0][0], 0.1)             # outside the circle
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            img = G.image(root, 16, "#ffffff", "#3355aa")
+            self.assertEqual((img.width(), img.height()), (16, 16))
+            self.assertTrue(img.transparency_get(0, 0))
+        finally:
+            root.destroy()
+
+    def test_the_suggestion_link(self):
+        import urllib.parse
+        from imagine_overlay import feedback as F, __version__
+        url = F.suggestion_url()
+        self.assertTrue(url.startswith("https://github.com/LacrimaGames/CLEAR-B-Overlay/issues/new?"))
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        self.assertEqual(q["title"], ["Suggestion: "])
+        self.assertIn(__version__, q["body"][0])
+
+    def test_the_window_opens_github_or_discord_and_closes(self):
+        import types
+        from imagine_overlay import feedback as F
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            app = types.SimpleNamespace(root=root, feedback_window=None)
+            opened = []
+            w = F.FeedbackWindow(app, opened=opened.append)
+            w.github()
+            self.assertEqual(opened, [F.suggestion_url()])
+            self.assertFalse(w.top.winfo_exists())               # closed after
+            w = F.FeedbackWindow(app, opened=opened.append)
+            w.discord()
+            self.assertEqual(opened[-1], F.discord_url())       # the profile, nothing else: no popup
+            self.assertFalse(w.top.winfo_exists())
+            w = F.FeedbackWindow(app, opened=opened.append)
+            w.close()                                            # Cancel / the X
+            self.assertFalse(w.top.winfo_exists())
+            self.assertEqual(len(opened), 2)                     # nothing opened by cancelling
+        finally:
+            root.destroy()
+
+
+class FoundIssuesButton(unittest.TestCase):
+    def test_it_opens_settings_scrolled_to_the_section(self):
+        import types
+        from imagine_overlay import app as A, theme as T
+        root = tk.Tk()
+        root.geometry("400x200+-3000+-3000")
+        try:
+            page, content = T.scrolled(root)
+            page.pack(fill="both", expand=True)
+            for i in range(8):                                   # sections above it
+                tk.Frame(content, height=120, bg="#000000").pack(fill="x")
+            card = T.card(content, fill="x")
+            tk.Label(card, text="Problems, suggestions, feedback").pack()
+            root.update()
+            shown = []
+            app = types.SimpleNamespace(root=root, settings_page=page, feedback_card=card, _show_tab=shown.append)
+            A.App._show_feedback_section(app)
+            self.assertEqual(shown, ["settings"])
+            canvas = next(w for w in page.winfo_children() if isinstance(w, tk.Canvas))
+            self.assertGreater(canvas.yview()[0], 0.5)            # scrolled down to it
+            self.assertEqual(card.cget("highlightbackground"), T.BORDER)    # no blinking
+        finally:
+            root.destroy()
+
+class OverlayThemes(unittest.TestCase):
+    def setUp(self):
+        from imagine_overlay.overlays import look
+        self.addCleanup(look.apply, None)
+
+    def test_every_theme_changes_the_frame_and_keeps_the_warnings(self):
+        from imagine_overlay import dashboard as DB
+        from imagine_overlay.overlays import floating as F, look
+        from imagine_overlay.buffs import overlay as L
+        meaning_f = {k: v for k, v in F.COLORS.items() if k not in look.FLOATING_KEYS}
+        meaning_l = {k: v for k, v in L.COLORS.items() if k not in look.LIST_KEYS}
+        for key, theme in DB.THEMES.items():
+            look.apply(theme)
+            self.assertEqual((F.COLORS["bg"], F.COLORS["head"], L.COLORS["bg"], L.COLORS["name"]),
+                             (theme.panel, theme.accent, theme.panel, theme.text), key)
+            self.assertEqual(F.HEAD["family"], theme.head_font)
+            self.assertEqual({k: v for k, v in F.COLORS.items() if k not in look.FLOATING_KEYS}, meaning_f)
+            self.assertEqual({k: v for k, v in L.COLORS.items() if k not in look.LIST_KEYS}, meaning_l)
+            self.assertNotEqual(F.COLORS["bg"].lower(), F.KEY.lower())     # never the see-through colour
+
+    def test_off_brings_the_overlays_own_look_back(self):
+        from imagine_overlay import dashboard as DB
+        from imagine_overlay.overlays import floating as F, look
+        from imagine_overlay.buffs import overlay as L
+        before = (dict(F.COLORS), dict(L.COLORS), F.HEAD["family"])
+        look.apply(DB.THEMES["casino"])
+        self.assertNotEqual(F.COLORS["bg"], before[0]["bg"])
+        look.apply(None)
+        self.assertEqual((dict(F.COLORS), dict(L.COLORS), F.HEAD["family"]), before)
+
+    def test_the_app_follows_the_setting(self):
+        import types
+        from imagine_overlay import app as A, dashboard as DB
+        from imagine_overlay.overlays import floating as F, look
+        app = types.SimpleNamespace(settings={"dashboard_theme": "tokyo", "overlays_themed": False})
+        A.App.apply_overlay_look(app)
+        self.assertEqual(F.COLORS["bg"], look.DEFAULT_FLOATING["bg"])
+        app.settings["overlays_themed"] = True
+        A.App.apply_overlay_look(app)
+        self.assertEqual(F.COLORS["bg"], DB.THEMES["tokyo"].panel)
+
+    def test_a_themed_overlay_draws(self):
+        import types
+        from imagine_overlay import app as A, dashboard as DB, gear as GR
+        from imagine_overlay.overlays import floating as F, gear_frame as GF, look
+        root = tk.Tk()
+        root.withdraw()
+        real = F.client_origin_and_size
+        F.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)
+        try:
+            look.apply(DB.THEMES["casino"])
+            s = dict(A.CHARACTER_DEFAULTS)
+            overlay = types.SimpleNamespace(
+                app=types.SimpleNamespace(root=root), client=types.SimpleNamespace(hwnd=0), unlocked=True,
+                settings=lambda: s, watch_focus=lambda w: None, panel_is=lambda kind: False,
+                close_panel=lambda kind: None, toggle_panel=lambda *a: None, take_focus=lambda w: None,
+                give_back_focus=lambda: None)
+            f = GF.GearFrame(overlay)
+            f.items, f.waiting = [GR.Gear(40, 1, "Ring", 12.0, 15)], False
+            f.show()
+            fills = {f.canvas.itemcget(i, "fill") for i in f.canvas.find_all() if f.canvas.type(i) == "rectangle"}
+            self.assertIn(DB.THEMES["casino"].panel, fills)       # the line's background, in the theme
+            f.close()
+        finally:
+            F.client_origin_and_size = real
+            root.destroy()
+
+
+class DiscordContact(unittest.TestCase):
+    def test_the_app_link_when_installed_else_the_web(self):
+        from imagine_overlay import feedback as F
+        self.assertEqual(F.discord_url(installed=True), f"discord://-/users/{F.DISCORD_ID}")
+        self.assertEqual(F.discord_url(installed=False), f"https://discord.com/users/{F.DISCORD_ID}")
+        self.assertTrue(F.DISCORD_ID.isdigit())
+
+    def test_an_app_link_that_doesnt_open_falls_back_to_the_web(self):
+        import types
+        import tkinter.messagebox as MB
+        from imagine_overlay import feedback as F
+        root = tk.Tk()
+        root.withdraw()
+        real_installed, real_info = F.discord_installed, MB.showinfo
+        F.discord_installed = lambda: True
+        MB.showinfo = lambda *a, **k: self.fail("no popup after opening Discord")
+        try:
+            tried = []
+            w = F.FeedbackWindow(types.SimpleNamespace(root=root, feedback_window=None),
+                                 opened=lambda url: (tried.append(url), False)[1])
+            w.discord()
+            self.assertEqual(tried, [F.discord_url(True), F.discord_url(False)])
+        finally:
+            F.discord_installed, MB.showinfo = real_installed, real_info
+            root.destroy()
+
+    def test_overlay_themes_are_on_for_new_and_updating_users(self):
+        from imagine_overlay import app as A
+        self.assertTrue(A.GLOBAL_DEFAULTS["overlays_themed"])
+
+
+class OpenAnIssue(unittest.TestCase):
+    def test_the_problem_link(self):
+        import urllib.parse
+        from imagine_overlay import feedback as F, __version__
+        url = F.problem_url()
+        self.assertTrue(url.startswith("https://github.com/LacrimaGames/CLEAR-B-Overlay/issues/new?"))
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        self.assertEqual(q["title"], ["Problem: "])
+        self.assertIn(__version__, q["body"][0])
+        self.assertIn("Create debug dump and send it", q["body"][0])
+
+
+class BuffsJustOn(unittest.TestCase):
+    def draw(self, rows, split=True):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay import theme as T
+        from imagine_overlay.buffs import overlay as OV
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        s = dict(A.CHARACTER_DEFAULTS, list_split_on=split)
+        o = OV.BuffOverlay.__new__(OV.BuffOverlay)
+        o.app = types.SimpleNamespace(root=root, icon_for=lambda sid, size: "", is_debuff=lambda sid: False)
+        o.client = types.SimpleNamespace(label=lambda: "Hero", hwnd=0)
+        o.fonts, o.fitted, o.panel, o.floating, o.unlocked, o.visible = {}, {}, None, (), False, True
+        o.init_buttons()
+        o.settings = lambda: s
+        o.top = tk.Toplevel(root)
+        o.canvas = T.ReusingCanvas(o.top, width=200, height=20)
+        o.sections = [("you", "Hero", rows)]
+        o.draw()
+        lines = [i for i in o.canvas.find_all() if o.canvas.type(i) == "line"
+                 and o.canvas.itemcget(i, "state") != "hidden"]
+        return o, lines
+
+    def rows(self):
+        from imagine_overlay.buffs.status import Row
+        return [Row(1, "Doping", 200.0, 600.0, "ok"), Row(2, "Halloween Blessing", 1300.0, 1800.0, "ok"),
+                Row(3, "Affinity Release", None, None, "untimed")]
+
+    def test_a_line_above_the_buffs_just_on(self):
+        o, lines = self.draw(self.rows())
+        self.assertEqual(len(lines), 1)
+        row_h = o._dims()[2]
+        from imagine_overlay.buffs import overlay as OV
+        y = o.canvas.coords(lines[0])[1]
+        self.assertEqual(y, OV.HEAD_H + OV.PAD + 2 * row_h + OV.SPLIT_GAP // 2)   # after the two timed buffs
+        self.assertEqual(o._height(), OV.HEAD_H + 2 * OV.PAD + 3 * row_h + OV.SPLIT_GAP)
+
+    def test_off_no_line(self):
+        o, lines = self.draw(self.rows(), split=False)
+        self.assertEqual(lines, [])
+
+    def test_no_line_when_all_or_none_are_just_on(self):
+        from imagine_overlay.buffs.status import Row
+        self.assertEqual(self.draw([Row(3, "A", None, None, "untimed")])[1], [])
+        self.assertEqual(self.draw([Row(1, "B", 20.0, 60.0, "ok")])[1], [])

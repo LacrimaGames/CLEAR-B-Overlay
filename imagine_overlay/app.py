@@ -35,6 +35,9 @@ from .buffs.classes import ClassPicker
 from . import dashboard as DB
 from .dashboard import Dashboard
 from .debug_wizard import DebugWizard
+from .feedback import FeedbackWindow, open_link, problem_url
+from . import github_mark
+from .overlays import look as LOOK
 from . import portrait as PT
 from . import gear as GR
 from .buffs.icons import Icons
@@ -65,6 +68,7 @@ GLOBAL_DEFAULTS = {
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
+    "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
@@ -89,6 +93,7 @@ CHARACTER_DEFAULTS = {
     "buff_place": {},          # {"status ID": "bar" | "list"}: chosen by hand, over the rule
     "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
     "list_enabled": True,      # the buff list (long buffs)
+    "list_split_on": True,     # a line between the timed buffs and those that are just on
     # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
     "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "none",
     "buff_show_off": [],
@@ -105,10 +110,10 @@ CHARACTER_DEFAULTS = {
     "party_width": 200, "party_icon": 20, "party_text": 9,
     # the DPS meter (off until switched on); timers in seconds, like ACT's
     "dps_enabled": False, "dps_position": [], "dps_width": 280, "dps_text": 9,
-    # the equipment durability overlay, and when a piece warns (gear.warn_at): items with a
-    # maximum up to 15 at a share (%), the others at a durability left
+    # the equipment durability overlay, and when a piece warns (gear.warn_at): at a durability
+    # left, by its maximum (up to 15, 16 to 25, 26 to 39, 40 and more)
     "gear_enabled": True, "gear_position": [], "gear_width": 300, "gear_text": 9,
-    "gear_warn_low": 40, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8,
+    "gear_warn_small": 6, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8,
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
     "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
@@ -128,8 +133,15 @@ OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled"
 NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
-# The durability warnings' highest values (as the Repair tab allows): a share, a durability.
-GEAR_WARN_LIMITS = {"gear_warn_low": 100, "gear_warn_medium": 200, "gear_warn_upper": 200, "gear_warn_high": 200}
+# The durability warnings' highest values (as the Repair tab allows): at most the range's maximum.
+GEAR_WARN_LIMITS = {"gear_warn_small": 15, "gear_warn_medium": 200, "gear_warn_upper": 200, "gear_warn_high": 200}
+# Before 1.6.6 the warning for a maximum up to 15 was a share of it ("gear_warn_low", 40 %).
+OLD_SMALL_WARN = "gear_warn_low"
+
+
+def small_warn_from_share(share):
+    """The durability that the old share (%) meant for a maximum of 15 (40 % is 6)."""
+    return max(1, min(15, round(15 * share / 100)))
 # Settings picked from a list: {key: {value: what the window shows}}.
 CHOICES = {
     "dps_demon": {"separate": "Separate", "included": "Included in mine"},
@@ -221,6 +233,12 @@ def load_settings():
         settings["new_character"] = _checked(saved.get("new_character"), CHARACTER_DEFAULTS)
         characters = saved["characters"] if isinstance(saved["characters"], dict) else {}
         settings["characters"] = {str(n): _checked(c, CHARACTER_DEFAULTS) for n, c in characters.items()}
+        olds = [(settings["new_character"], saved.get("new_character"))] + \
+            [(settings["characters"][str(n)], c) for n, c in characters.items()]
+        for s, c in olds:                              # 1.6.6: the old share, as a durability, once
+            if isinstance(c, dict) and "gear_warn_small" not in c and type(c.get(OLD_SMALL_WARN)) is int \
+                    and c[OLD_SMALL_WARN] > 0:
+                s["gear_warn_small"] = small_warn_from_share(c[OLD_SMALL_WARN])
         for n, c in characters.items():               # new in 1.2: on for the support classes
             if isinstance(c, dict) and "party_debuffs" not in c:
                 s = settings["characters"][str(n)]
@@ -386,6 +404,7 @@ class App:
         self.save_settings()                     # with anything load_settings() brought up to date
         self.settings["verbose_log"] = False      # on only while a debug log is made (debug_wizard.py)
         apply_verbose(False)
+        self.apply_overlay_look()                 # before any overlay is drawn
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
@@ -478,6 +497,8 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
+        ttk.Button(bottom, text="Found issues?\nHave suggestions?", style="Discord.TButton",
+                   command=self._show_feedback_section).pack(fill="x", pady=(0, 8))
         ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
                    command=self._open_guide).pack(fill="x", pady=(0, 8))
         version = tk.Frame(bottom, bg=T.SIDEBAR)
@@ -648,10 +669,10 @@ class App:
         body.columnconfigure(0, weight=1)
         body = self._section(page, "Equipment durability",
                              "The durability overlay over the game lists every item with a durability; a "
-                             "piece warns (blinking, in red) once its durability is at or below these. "
-                             "Items with a low maximum (rings, up to 15) warn at a share of it, so earlier.")
+                             "piece warns (blinking, in red) once its durability is at or below these, "
+                             "by the piece's maximum durability.")
         self.v_gear = {}
-        for row, (key, text) in enumerate((("gear_warn_low", "Maximum up to 15: warn at (% of it)"),
+        for row, (key, text) in enumerate((("gear_warn_small", "Maximum up to 15: warn at durability"),
                                            ("gear_warn_medium", "Maximum 16 to 25: warn at durability"),
                                            ("gear_warn_upper", "Maximum 26 to 39: warn at durability"),
                                            ("gear_warn_high", "Maximum 40 and more: warn at durability")), start=2):
@@ -678,7 +699,8 @@ class App:
                         variable=self.v_updates, command=self._save_app_options).grid(row=3, column=0, sticky="w",
                                                                                       pady=2)
         body.columnconfigure(0, weight=1)
-        body = self._section(content, "Dashboard", "How the Dashboard tab looks.")
+        body = self._section(content, "Dashboard", "How the Dashboard tab looks, and, if you like, the "
+                                                   "overlays in the game.")
         row = tk.Frame(body, bg=T.CARD)
         row.grid(row=2, column=0, sticky="w", pady=3)
         T.label(row, "Theme").pack(side="left")
@@ -688,16 +710,56 @@ class App:
                                  width=22)
         theme_box.pack(side="left", padx=(12, 0))
         theme_box.bind("<<ComboboxSelected>>", lambda e: self._pick_theme())
+        self.v_overlays_themed = tk.BooleanVar(value=self.settings["overlays_themed"])
+        ttk.Checkbutton(body, text="Overlays in the game follow this theme", style="Card.TCheckbutton",
+                        variable=self.v_overlays_themed, command=self._toggle_overlays_themed).grid(
+            row=3, column=0, sticky="w", pady=(6, 0))
+        T.paragraph(body, "Their backgrounds, borders, headings and text take the theme's colours, and their "
+                          "headings its font. Warnings keep their colours in every theme: running low, critical "
+                          "and missing, HP and MP bars, debuffs.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=4, column=0, sticky="ew", pady=(2, 0))
         body.columnconfigure(0, weight=1)
-        body = self._section(content, "Something wrong?",
-                             "Create a debug log: the app records in detail what it sees and does while you "
-                             "make the problem happen, then saves it all in a zip on your Desktop, with your "
-                             "description, to send to Lacrima on Discord (.lacrima). Nothing is sent by the "
-                             "app.")
-        ttk.Button(body, text="Create debug log", style="Accent.TButton", command=self._debug_wizard).grid(
-            row=2, column=0, sticky="w", pady=(4, 0))
+        self.settings_page = page
+        body = self._section(content, "Problems, suggestions, feedback",
+                             "Open an issue: a new issue on GitHub, its layout filled in (needs a GitHub "
+                             "account; issues are public). Create debug dump and send it: the app records in "
+                             "detail what it sees and does while you make the problem happen, then saves it "
+                             "in a zip on your Desktop with your description and no names in it, to attach to "
+                             "an issue or send to Lacrima on Discord (.lacrima). Send suggestions or "
+                             "feedback: on GitHub, or to Lacrima on Discord. Nothing is sent by the app.")
+        buttons = tk.Frame(body, bg=T.CARD)
+        buttons.grid(row=2, column=0, sticky="w", pady=(4, 0))
+        try:
+            self.github_icon = github_mark.image(self.root, 16, "#ffffff", T.ACCENT)
+        except Exception:
+            log.exception("can't draw the GitHub mark")
+            self.github_icon = None
+        ttk.Button(buttons, text="Open an issue ", image=self.github_icon or "", compound="right",
+                   style="Accent.TButton", command=lambda: open_link(problem_url())).pack(side="left")
+        ttk.Button(buttons, text="Create debug dump and send it", style="Ghost.TButton",
+                   command=self._debug_wizard).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text="Send suggestions or feedback", style="Ghost.TButton",
+                   command=self._feedback).pack(side="left", padx=(8, 0))
         body.columnconfigure(0, weight=1)
+        self.feedback_card = body.master
         return page
+
+    def _show_feedback_section(self):
+        """"Found issues? Have suggestions?": the Settings tab, scrolled to its problems section."""
+        self._show_tab("settings")
+        self.root.update_idletasks()
+        card = self.feedback_card
+        canvas = next((w for w in self.settings_page.winfo_children() if isinstance(w, tk.Canvas)), None)
+        inner = card.master
+        if canvas is not None and inner.winfo_reqheight() > canvas.winfo_height() > 1:
+            top = card.winfo_y() / inner.winfo_reqheight()
+            canvas.yview_moveto(max(0.0, top - 0.02))
+
+    def _feedback(self):
+        if getattr(self, "feedback_window", None) is not None and self.feedback_window.top.winfo_exists():
+            bring_to_front(self.feedback_window.top)
+            return
+        self.feedback_window = FeedbackWindow(self)
 
     def _debug_wizard(self):
         if getattr(self, "debug_window", None) is not None and self.debug_window.top.winfo_exists():
@@ -980,7 +1042,9 @@ class App:
 
     OVERLAY_CARDS = [
         ("Buff list", "Your and your partner's longer buffs, by the edge of the game window.",
-         [("list_enabled", "check", "Show the buff list"), ("off_you", "mode", "My buffs that are off"),
+         [("list_enabled", "check", "Show the buff list"),
+          ("list_split_on", "check", "A line above the buffs that are just \"on\""),
+          ("off_you", "mode", "My buffs that are off"),
           ("off_partner", "mode", "Partner's that are off")]),
         ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
          [("bar_enabled", "check", "Show the rotation bar"), ("off_bar", "mode", "Buffs that are off"),
@@ -1521,6 +1585,17 @@ class App:
         self.settings["dashboard_theme"] = DB.theme_key(self.v_theme.get())
         self.save_settings()
         self.dashboard.refresh(force=True)
+        self.apply_overlay_look()
+
+    def _toggle_overlays_themed(self):
+        self.settings["overlays_themed"] = bool(self.v_overlays_themed.get())
+        self.save_settings()
+        self.apply_overlay_look()
+
+    def apply_overlay_look(self):
+        """The overlays in the game: the Dashboard theme's look, or their own (overlays/look.py)."""
+        theme = DB.THEMES.get(self.settings["dashboard_theme"]) if self.settings["overlays_themed"] else None
+        LOOK.apply(theme)
 
     def _portrait_saved(self, name):
         if self.portrait_asked == name:

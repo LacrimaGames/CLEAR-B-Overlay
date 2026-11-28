@@ -59,19 +59,18 @@ class Gear:
 # (bracket, settings key, what the number means): a gear piece warns once its durability is at
 # or below its bracket's number.
 BRACKETS = [
-    (15, "gear_warn_low", "percent"),     # low maximum (rings, up to 15): a share, it warns early
-    (25, "gear_warn_medium", "points"),   # medium (around 20)
-    (39, "gear_warn_upper", "points"),    # upper medium (around 30)
-    (None, "gear_warn_high", "points"),   # high (40 and more)
+    (15, "gear_warn_small"),     # low maximum (rings, up to 15)
+    (25, "gear_warn_medium"),    # medium (around 20)
+    (39, "gear_warn_upper"),     # upper medium (around 30)
+    (None, "gear_warn_high"),    # high (40 and more)
 ]
 
 
 def warn_at(most, settings):
     """The durability at or below which a piece with maximum `most` warns."""
-    for top, key, kind in BRACKETS:
+    for top, key in BRACKETS:
         if top is None or most <= top:
-            value = settings[key]
-            return most * value / 100 if kind == "percent" else value
+            return settings[key]
     return 0
 
 

@@ -73,13 +73,25 @@ class DamagedSettings(TempDir):
         self.assertEqual(c["buff_place"], {"12": "bar"})
 
     def test_durability_warnings_stay_in_range(self):
-        s = self.load({"characters": {"Hero": {"gear_warn_low": 500, "gear_warn_medium": 100000,
+        s = self.load({"characters": {"Hero": {"gear_warn_small": 500, "gear_warn_medium": 100000,
                                                "gear_warn_upper": 8, "gear_warn_high": 0}}})
         c = s["characters"]["Hero"]
-        self.assertEqual(c["gear_warn_low"], 100)        # a share: at most all of it
+        self.assertEqual(c["gear_warn_small"], 15)       # at most the range's maximum
         self.assertEqual(c["gear_warn_medium"], 200)     # a durability: at most the highest maximum
         self.assertEqual(c["gear_warn_upper"], 8)
         self.assertEqual(c["gear_warn_high"], A.CHARACTER_DEFAULTS["gear_warn_high"])   # 0: ignored
+
+    def test_the_old_share_for_small_maximums_becomes_a_durability(self):
+        # before 1.6.6: "gear_warn_low", a share (%) of a maximum up to 15
+        s = self.load({"new_character": {"gear_warn_low": 40},
+                       "characters": {"Old": {"gear_warn_low": 40}, "All": {"gear_warn_low": 100},
+                                      "Tiny": {"gear_warn_low": 1}, "Twenty": {"gear_warn_low": 20},
+                                      "New": {"gear_warn_low": 40, "gear_warn_small": 3}, "Fresh": {}}})
+        c = s["characters"]
+        self.assertEqual([c[n]["gear_warn_small"] for n in ("Old", "All", "Tiny", "Twenty", "New", "Fresh")],
+                         [6, 15, 1, 3, 3, 6])          # 40 % of 15 is 6; a new value set already is kept
+        self.assertEqual(s["new_character"]["gear_warn_small"], 6)
+        self.assertTrue(all("gear_warn_low" not in v for v in c.values()))    # the old one is gone
 
     def test_wrong_shapes_give_defaults(self):
         for saved in ([], "text", 5, None, {"characters": []}, {"characters": {"Hero": "x"}},
@@ -410,12 +422,12 @@ class UpdateSafety(TempDir):
 # ---------------------------------------------------------------- gear durability
 
 class Durability(unittest.TestCase):
-    S = {"gear_warn_low": 40, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8}
+    S = {"gear_warn_small": 6, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8}
 
     def test_bracket_edges(self):
         w = lambda most: GR.warn_at(most, self.S)
-        self.assertEqual([w(15), w(16), w(25), w(26), w(39), w(40), w(200)], [6.0, 8, 8, 8, 8, 8, 8])
-        self.assertEqual(w(1), 0.4)
+        self.assertEqual([w(1), w(10), w(15), w(16), w(25), w(26), w(39), w(40), w(200)],
+                         [6, 6, 6, 8, 8, 8, 8, 8, 8])           # a durability in every range
 
     def test_records_that_arent_durability(self):
         rec = lambda cur, most: bytes(30) + struct.pack("<HH", cur, most)
@@ -962,3 +974,101 @@ class DeletingACharacter(unittest.TestCase):
         for name in ("h2.json", "r2.json"):
             with open(os.path.join(d, name), "rb") as f:
                 self.assertEqual(f.read(), damaged)                  # untouched, still there to recover
+
+
+class AnonymousDebugReports(unittest.TestCase):
+    """A debug zip may end up public (a GitHub issue): no name may be in it, and it must still
+    read as a whole (the same alias for the same name everywhere)."""
+
+    def anon(self, own=("Hero", "Hero★Mixer", "ミロ"), others=("Friend",)):
+        from imagine_overlay import debug
+        return debug.Anonymizer(own, others)
+
+    def test_names_become_the_same_alias_everywhere(self):
+        a = self.anon()
+        log = "INFO    buffs.overlay: Hero: Fleetfoot Aura ended\nINFO overlay.app: Hero★Mixer: status table found"
+        report = "  pid 5, character 'Hero'\n   member 'Friend' HP 10/10\n   member 'ミロ' HP 1/1"
+        out = a(log) + "\n" + a(report)
+        self.assertIn("Character 1: Fleetfoot Aura ended", out)
+        self.assertIn("Character 2: status table found", out)        # the longer name whole, not "Character 1★Mixer"
+        self.assertIn("character 'Character 1'", out)
+        self.assertIn("member 'Party member 1'", out)
+        self.assertIn("member 'Character 3'", out)                    # a Japanese name
+        for name in ("Hero", "Mixer", "Friend", "ミロ"):
+            self.assertNotIn(name, out)
+
+    def test_names_in_json_and_in_any_case(self):
+        a = self.anon()
+        escaped = a(json.dumps({"characters": {"Hero★Mixer": {}, "Hero": {}}}))     # ★ written escaped
+        self.assertEqual(set(json.loads(escaped)["characters"]), {"Character 1", "Character 2"})   # still valid JSON
+        self.assertNotIn("hero", a("HERO hero Hero").lower())
+
+    def test_a_name_an_alias_contains_doesnt_break_the_aliases(self):
+        from imagine_overlay import debug
+        a = debug.Anonymizer(["Char", "Party"])
+        self.assertEqual(a("Char met Party"), "Character 1 met Character 2")
+
+    def test_entity_numbers_and_macca_amounts(self):
+        a = self.anon()
+        out = a("user entity 123456, partner entity 777\nentity 123456: cannot read\n"
+                "slot 4: repaired for 12,500 macca")
+        self.assertEqual(out, "user entity E1, partner entity E2\nentity E1: cannot read\n"
+                              "slot 4: repaired for <amount> macca")
+
+    def test_debugging_details_stay(self):
+        a = self.anon()
+        line = "2026-11-28 10:52:54,818 INFO    overlay.app: status table found: 1779 statuses (31 s); 7020 Fleetfoot Aura"
+        self.assertEqual(a(line), line)
+
+    def data_dir(self, settings, logs):
+        from imagine_overlay import debug
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        real = debug.DATA_DIR
+        debug.DATA_DIR = d
+        self.addCleanup(setattr, debug, "DATA_DIR", real)
+        with open(os.path.join(d, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump(settings, f, ensure_ascii=False)
+        for name, text in logs.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        return d
+
+    def test_the_whole_zip_holds_no_name(self):
+        from imagine_overlay import debug
+        settings = {"characters": {"Hero": {"level": 90}, "テスト": {"level": 1}}, "max_macca": 5}
+        logs = {"overlay.log": "2026-11-28 10:00:00,000 INFO    buffs.overlay: Hero: Doping ended\n",
+                "overlay.log.1": "2026-11-27 09:00:00,000 INFO    overlay.app: Deleted: status table read now\n"
+                                 "2026-11-27 09:00:01,000 INFO    repair: slot 3: repaired for 9,000 macca\n"}
+        d = self.data_dir(settings, logs)
+        path, about = debug.make_report(folder=d, description="Hero's buffs vanish when Deleted joins",
+                                        character="Hero")
+        self.assertEqual(about["character"], "Character 1")
+        self.assertEqual(about["description"], "Character 1's buffs vanish when Character 3 joins")
+        with zipfile.ZipFile(path) as z:
+            texts = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+        self.assertEqual(set(texts), {"report.txt", "problem.txt", "overlay.log", "overlay.log.1", "settings.json"})
+        everything = "\n".join(texts.values())
+        for name in ("Hero", "テスト", "Deleted", "9,000"):     # a deleted character only in the logs too
+            self.assertNotIn(name, everything)
+        self.assertIn("Character 1: Doping ended", texts["overlay.log"])
+        self.assertEqual(set(json.loads(texts["settings.json"])["characters"]), {"Character 1", "Character 2"})
+        url = debug.issue_url(about, path)
+        self.assertTrue(url.startswith("https://github.com/LacrimaGames/CLEAR-B-Overlay/issues/new?title="))
+        self.assertNotIn("Hero", __import__("urllib.parse").parse.unquote(url))
+        self.assertIn(os.path.basename(path), __import__("urllib.parse").parse.unquote(url))
+
+    def test_a_name_left_saves_nothing(self):
+        from imagine_overlay import debug
+        d = self.data_dir({"characters": {"Hero": {}}}, {})
+        real = debug.Anonymizer.__call__
+        debug.Anonymizer.__call__ = lambda self, text: (self.leftover.add("Hero"), text)[1]   # as if one got through
+        self.addCleanup(setattr, debug.Anonymizer, "__call__", real)
+        with self.assertRaises(debug.NameLeft):
+            debug.make_report(folder=d, description="x", character="Hero")
+        self.assertEqual([f for f in os.listdir(d) if f.endswith(".zip")], [])
+
+    def test_a_long_description_is_cut_in_the_link(self):
+        from imagine_overlay import debug
+        url = debug.issue_url({"character": "Character 1", "description": "word " * 2000}, "x.zip")
+        self.assertLess(len(url), 8000)                 # browsers and GitHub take links this long

@@ -153,10 +153,14 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
 
 - **Start minimized to tray** and **Check for updates at start**.
-- **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows.
-- **Create debug log**: when something is wrong, a short walk-through records it while you
-  make it happen, then saves a zip with your description on your Desktop, to send to Lacrima on
-  Discord (*.lacrima*). Nothing is sent by the app.
+- **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows. The
+  overlays in the game can follow it too (their warnings keep their colours).
+- **Open an issue**: a new issue on GitHub, its layout filled in.
+- **Create debug dump and send it**: when something is wrong, a short walk-through records it while you
+  make it happen, then saves a zip with your description on your Desktop, with no names in it.
+  Report it on GitHub (a new issue opens with your description filled in; you attach the zip),
+  or send it to Lacrima on Discord (*.lacrima*). Nothing is sent by the app.
+- **Send suggestions or feedback**: on GitHub, or to Lacrima on Discord.
 
 | Digitalize | Compendium |
 |---|---|

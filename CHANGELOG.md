@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.6
+
+- Overlay themes: the overlays in the game follow the Dashboard theme (Settings tab, on): their
+  backgrounds, borders, headings and text, and the headings' font. Warnings keep their colours in
+  every theme: running low, critical and missing, HP and MP bars, debuffs.
+- Buff list: a thin line above the buffs that are just "on" (no timer), which come last. On; in
+  the Overlays tab and the list's ⚙.
+- Problems, suggestions, feedback (Settings tab, and "Found issues? Have suggestions?" on the
+  left, which goes there):
+  - Open an issue: a new GitHub issue, its layout filled in.
+  - Create debug dump and send it: the debug log, now with no names in it. Characters become
+    Character 1, 2..., party members Party member 1..., the same in every file, so it still reads
+    as a whole; entity numbers, macca amounts and the Windows user name are taken out, and it is
+    checked for any name left before it is saved. Then Report on GitHub (a new issue with the
+    description filled in; drag the zip in) or send it on Discord.
+  - Send suggestions or feedback: a GitHub issue, or Lacrima's profile in the Discord app (on
+    discord.com without it).
+- Repair tab: the warning for items with a maximum durability up to 15 is a durability now, like
+  the other three, not a share of the maximum (6 for new characters). A share set before becomes
+  the durability it meant for a maximum of 15 (40 % is 6).
+
 ## 1.6.5
 
 - Delete a character on the left: point at it and click the ✕ on its right, or right-click it.

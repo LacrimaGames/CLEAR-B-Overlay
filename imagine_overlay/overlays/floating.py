@@ -27,6 +27,7 @@ COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
           "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0"}
+HEAD = {"family": "Segoe UI"}     # the headings' font family (look.py: a Dashboard theme's, or this)
 
 
 def seconds_text(left):
@@ -109,11 +110,15 @@ class Floating(HasButtons):
     def settings(self):
         return self.overlay.settings()
 
-    def font(self, size, bold=False):
-        key = (size, bold)
+    def font(self, size, bold=False, family="Segoe UI"):
+        key = (size, bold, family)
         if key not in self.fonts:
-            self.fonts[key] = T.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
+            self.fonts[key] = T.Font(family=family, size=size, weight="bold" if bold else "normal")
         return self.fonts[key]
+
+    def head_font(self, size=8):
+        """A heading's font: the theme's family (look.py)."""
+        return self.font(size, True, HEAD["family"])
 
     def text(self, c, x, y, text, color, font, anchor="center"):
         """Text with a dark edge, readable on anything."""
@@ -242,8 +247,8 @@ class Floating(HasButtons):
             c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
                                outline=COLORS["unlocked"] if unlocked else COLORS["border"])
             name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
-            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
-                          fill=COLORS["head"], font=self.font(8, True))
+            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), w - GEAR - 14), anchor="w",
+                          fill=COLORS["head"], font=self.head_font())
         self.zones = {}
         self.paint_buttons(c, w)
         c.finish()
@@ -279,6 +284,9 @@ class Floating(HasButtons):
         about = (status.description if status else "").replace("\n", " ").strip()
         when = "no timer" if left is None else f"{seconds_text(left)} left"
         text = (name, about, when)
+        if self.tip is not None and self.tip_bg != COLORS["bg"]:     # the look changed (look.py)
+            self.tip.destroy()
+            self.tip, self.tip_for = None, None
         if self.tip is None:
             self._make_tip()
         if self.tip_for != text:
@@ -299,6 +307,7 @@ class Floating(HasButtons):
         self.tip.lift()
 
     def _make_tip(self):
+        self.tip_bg = COLORS["bg"]
         self.tip = tk.Toplevel(self.app.root, bg=COLORS["border"])
         self.tip.title(self.title + " tooltip")
         self.tip.overrideredirect(True)

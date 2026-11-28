@@ -25,7 +25,7 @@ from . import status as B
 from . import sounds
 from .bar import RotationBar, on_bar
 from .presets import BUNDLES, in_rotation
-from ..overlays.floating import shows_off
+from ..overlays.floating import HEAD, shows_off
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..overlays.buttons import HasButtons, inside
@@ -41,7 +41,6 @@ READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
 HEAD_H, PAD = 20, 4
 GEAR = 18
-FONT_HEAD = ("Segoe UI", 8, "bold")
 ALPHA = 0.9
 DEBUFF = "#c0392b"       # the frame round a debuff's icon
 SILENT_UP_TO = 60        # seconds: buffs lasting this long or less never play a sound
@@ -62,6 +61,7 @@ def silent(row, settings):
     minute or less (wherever it shows)."""
     return on_bar(row, settings) or in_rotation(row.sid) or (row.full is not None and row.full <= SILENT_UP_TO)
 DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
+SPLIT_GAP = 7       # the space the line between timed buffs and those just on takes
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
     "ok": "#2f8fc4", "warn": "#e39b2d", "critical": "#e2473c", "untimed": "#4a7a5a",
@@ -227,13 +227,21 @@ class BuffOverlay(HasButtons):
 
     # ------------------------------------------------------------ drawing
 
+    def _split_at(self, rows):
+        """Where the line goes in `rows`: before the first buff that is just on (they come last),
+        if timed ones come before it and the setting is on; else None."""
+        if not self.settings().get("list_split_on", True):
+            return None
+        i = next((i for i, r in enumerate(rows) if r.state == "untimed"), None)
+        return i if i else None             # (not above the first row)
+
     def _height(self):
         row_h = self._dims()[2]
         h = HEAD_H + PAD
         for key, _, rows in self.sections:
             if key == "partner":
                 h += HEAD_H - 4
-            h += len(rows) * row_h
+            h += len(rows) * row_h + (SPLIT_GAP if self._split_at(rows) is not None else 0)
         return h + PAD
 
     def draw(self):
@@ -242,19 +250,27 @@ class BuffOverlay(HasButtons):
         width, _, row_h, *_ = self._dims()
         h = self._height()
         c.configure(width=width, height=h)
+        if c.cget("bg") != COLORS["bg"]:           # the look changed (overlays/look.py)
+            c.configure(bg=COLORS["bg"])
         unlocked = self.unlocked
+        head = (HEAD["family"], 8, "bold")
         c.create_rectangle(0, 0, width - 1, h - 1, outline="#5fb0e0" if unlocked else COLORS["border"],
                            dash=(4, 3) if unlocked else None)
         title = self.client.label().upper() + ("   ·   drag to move" if unlocked else "")
-        c.create_text(PAD + 4, HEAD_H // 2 + 1, text=title, anchor="w", fill=COLORS["head"], font=FONT_HEAD)
+        c.create_text(PAD + 4, HEAD_H // 2 + 1, text=title, anchor="w", fill=COLORS["head"], font=head)
         blink_off = int(time.monotonic() / BLINK_EVERY) % 2 == 1
         y = HEAD_H + PAD
         for key, title, rows in self.sections:
             if key == "partner":
                 c.create_text(PAD + 4, y + (HEAD_H - 4) // 2, text="PARTNER", anchor="w",
-                              fill=COLORS["head"], font=FONT_HEAD)
+                              fill=COLORS["head"], font=head)
                 y += HEAD_H - 4
-            for row in rows:
+            split = self._split_at(rows)
+            for i, row in enumerate(rows):
+                if i == split:                     # the buffs that are just on, below a thin line
+                    c.create_line(PAD + 4, y + SPLIT_GAP // 2, width - PAD - 4, y + SPLIT_GAP // 2,
+                                  fill=COLORS["border"])
+                    y += SPLIT_GAP
                 self._draw_row(c, row, y, blink_off)
                 y += row_h
         x, y = width - GEAR - 3, (HEAD_H - GEAR) // 2 + 1        # the ⚙, in the header on the right
@@ -593,7 +609,8 @@ SIZES = {
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
 }
 SWITCHES = {
-    "list": [("buffs_partner", "Show my partner's buffs")],
+    "list": [("buffs_partner", "Show my partner's buffs"),
+             ("list_split_on", "A line above the buffs that are just \"on\"")],
     "bar": [("bar_enabled", "Show the rotation bar")],
     "target": [("target_enabled", "Show the target frame"),
                ("target_affinities", "Reflects, drains and weaknesses")],
