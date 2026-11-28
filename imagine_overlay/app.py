@@ -38,6 +38,7 @@ from .debug_wizard import DebugWizard
 from .feedback import FeedbackWindow, open_link, problem_url
 from . import github_mark
 from .overlays import look as LOOK
+from . import switches as SW
 from . import portrait as PT
 from . import gear as GR
 from .buffs.icons import Icons
@@ -69,6 +70,7 @@ GLOBAL_DEFAULTS = {
     "skipped_version": "",     # a release the user chose to skip
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
+    "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
@@ -94,6 +96,7 @@ CHARACTER_DEFAULTS = {
     "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
     "list_enabled": True,      # the buff list (long buffs)
     "list_split_on": True,     # a line between the timed buffs and those that are just on
+    "list_switches": True,     # my switch skills that are on, as icons below them (switches.py)
     # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
     "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "none",
     "buff_show_off": [],
@@ -298,6 +301,8 @@ class Client:
             self.table_error = None       # why it couldn't be read (for the debug report)
             self._table_search = False    # looked for it (it wasn't in the usual place)
             self._table_found = None      # (records, count) where the search found it
+            self.switches = SW.Switches(pid, M.Memory(pid))   # its switch skills that are on (own handle:
+                                                              # it is looked for in the background)
             self._demons = None
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
@@ -387,7 +392,9 @@ class Client:
             if part is not None:
                 part.close()
         game = self.game
-        for close in ((lambda: game.__exit__(None, None, None)) if game else None, self.mem.close):
+        switches = getattr(self, "switches", None)
+        for close in ((lambda: game.__exit__(None, None, None)) if game else None, self.mem.close,
+                      switches.m.close if switches else None):
             try:
                 if close:
                     close()
@@ -1044,6 +1051,7 @@ class App:
         ("Buff list", "Your and your partner's longer buffs, by the edge of the game window.",
          [("list_enabled", "check", "Show the buff list"),
           ("list_split_on", "check", "A line above the buffs that are just \"on\""),
+          ("list_switches", "check", "My switch skills that are on (as icons)"),
           ("off_you", "mode", "My buffs that are off"),
           ("off_partner", "mode", "Partner's that are off")]),
         ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
@@ -1273,6 +1281,15 @@ class App:
                           "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
+        body = self._section(mouse, "Tooltips", None)
+        self.v_tooltips = tk.BooleanVar(value=self.settings["buff_tooltips"])
+        ttk.Checkbutton(body, text="Show what a buff does when pointing at it", style="Card.TCheckbutton",
+                        variable=self.v_tooltips, command=self._toggle_tooltips).grid(row=2, column=0, sticky="w")
+        T.paragraph(body, "Point at any buff or effect on an overlay (the buff list, the rotation bar, the target "
+                          "and party frames, your switch skills) for its name, what it does and how long it has "
+                          "left. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=3, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
         body = self._section(mouse, "Two monitors", "Usually a client's overlays show only while its game "
                                                     "window is in front.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
@@ -1473,6 +1490,10 @@ class App:
             return image
         return self.icons.sized(image, size, grey)
 
+    def skill_icon(self, number, size=17):
+        """The game's icon for a skill (a switch skill's), `size` pixels square (blank if unknown)."""
+        return self.icons.skill(number, size)
+
     def status_table(self):
         for client in self.clients.values():
             try:
@@ -1586,6 +1607,10 @@ class App:
         self.save_settings()
         self.dashboard.refresh(force=True)
         self.apply_overlay_look()
+
+    def _toggle_tooltips(self):
+        self.settings["buff_tooltips"] = bool(self.v_tooltips.get())
+        self.save_settings()
 
     def _toggle_overlays_themed(self):
         self.settings["overlays_themed"] = bool(self.v_overlays_themed.get())

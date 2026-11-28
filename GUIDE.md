@@ -148,7 +148,10 @@ also hides it while unlocked for dragging.
 - **Buff list**: your and your partner's longer buffs. *My buffs that are off* and *Partner's
   that are off* (Show greyed out / Hide / Only reminders). *A line above the buffs that are just
   "on"* (on; also in the list's ⚙): the buffs without a timer, which only say *on*, come last,
-  below a thin line.
+  below a thin line. *My switch skills that are on (as icons)* (on; also in the list's ⚙): the
+  switch skills you have switched on (Radiant Hands, Lord of Armor, bullet modes...) as a strip
+  of their icons at the end of your buffs. A switch isn't a buff, so the app finds them in the
+  client's skills, once per client in the background (a few seconds after logging in).
 - **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
   buffs, buffs lasting this long or less go on the bar (default 60).
 - **Target frame**: **Its reflects, drains and weaknesses** (on): chips under the HP bar, from
@@ -342,8 +345,11 @@ The app's own settings, the same for every character:
 
 Every overlay has a **⚙** in its header, on the right: its quick settings. *Unlock to drag*, switch it on or off,
 its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
-for now (*ticked off*) and their **Remind** boxes; the DPS meter's has *End fight*, *Reset* and
-its last fights. A click anywhere else closes the quick settings.
+for now (*ticked off*) and their **Remind** boxes, and the party frames' ⚙ your party buffs.
+**Drag a buff by its ≡** to change its place: the overlays show buffs in this order (the buff
+list, with the buffs that are just "on" still last; the rotation bar; the party frames). You and
+your partner each have your own order. The DPS meter's has *End fight*, *Reset* and its last
+fights. A click anywhere else closes the quick settings.
 
 ## Questions
 
@@ -361,6 +367,11 @@ switched on.
 
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
+
+**A buff's name and what it does.** Point at any buff or effect on an overlay (the buff list, the
+rotation bar, the target and party frames, your switch skills): a tooltip shows its name, what
+it does and how long it has left. Off in the Overlays tab: *Show what a buff does when pointing
+at it* (for all characters).
 
 **Something doesn't show, or doesn't work.** In the Settings tab, click **Create debug dump and send it**
 and follow its three steps (see [Settings tab](#settings-tab)), then report it on GitHub, or

@@ -62,6 +62,7 @@ def silent(row, settings):
     return on_bar(row, settings) or in_rotation(row.sid) or (row.full is not None and row.full <= SILENT_UP_TO)
 DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
 SPLIT_GAP = 7       # the space the line between timed buffs and those just on takes
+SWITCH_GAP = 4      # between the switch skills' icons
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
     "ok": "#2f8fc4", "warn": "#e39b2d", "critical": "#e2473c", "untimed": "#4a7a5a",
@@ -76,6 +77,16 @@ def dim(color, factor=0.35):
     r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     bg = [int(COLORS["bg"][i:i + 2], 16) for i in (1, 3, 5)]
     return "#%02x%02x%02x" % tuple(round(c * factor + d * (1 - factor)) for c, d in zip((r, g, b), bg))
+
+
+def move(items, index, at):
+    """Move items[index] to just before what is at `at` now (len(items): to the end), in place.
+    Returns whether the order changed."""
+    if not 0 <= index < len(items) or not 0 <= at <= len(items) or at in (index, index + 1):
+        return False
+    item = items.pop(index)
+    items.insert(at - 1 if at > index else at, item)
+    return True
 
 
 def shown_watch(settings, who):
@@ -100,6 +111,9 @@ class BuffOverlay(HasButtons):
         self.rows = {}              # {"you" | "partner": [Row]} from the last read
         self.bar_rows = []          # [(who, [Row])] for the rotation bar
         self.read_at = 0.0
+        self.switches = []          # [(skill number, name, description, icon number)] that are on
+        self.hits = []              # [(x0, y0, x1, y1, what, seconds left)] for the tooltip
+        self.tooltip = None         # overlays/tooltip.Tooltip, made when first needed
         self.visible = False
         self.drag = None
         self.talking = False           # talking to an NPC (dialogue, store) or trading: the overlays hide
@@ -183,6 +197,10 @@ class BuffOverlay(HasButtons):
             self.rows[key] = rows       # for the app window's "Watched buffs" card
             alerts += [(kind, r) for kind, r in new if not silent(r, s)]   # short buffs come and go
         self.sections, self.bar_rows = sections, bar
+        self.switches = []
+        if s["buffs_you"] and s.get("list_switches", True) and getattr(client, "switches", None):
+            sw = client.switches
+            self.switches = [(n,) + sw.skill(n) for n in sw.on()]     # (number, name, about, icon)
         if self.app.settings.get("verbose_log"):
             self._log_decisions(targets, s)
         self.app.durations.flush()
@@ -242,7 +260,45 @@ class BuffOverlay(HasButtons):
             if key == "partner":
                 h += HEAD_H - 4
             h += len(rows) * row_h + (SPLIT_GAP if self._split_at(rows) is not None else 0)
+            if key == "you":
+                h += self._switch_height(rows)
         return h + PAD
+
+    def _switch_layout(self):
+        """(icon size, icons per line, lines) of the switch skills' strip."""
+        width, icon = self._dims()[:2]
+        per_line = max(1, (width - 2 * PAD + SWITCH_GAP) // (icon + SWITCH_GAP))
+        return icon, per_line, -(-len(self.switches) // per_line)
+
+    def _switch_height(self, rows_above):
+        if not self.switches:
+            return 0
+        icon, per_line, lines = self._switch_layout()
+        return (SPLIT_GAP if rows_above else 2) + lines * (icon + SWITCH_GAP)
+
+    def _draw_switches(self, c, y, rows_above):
+        """The switch skills that are on, as their icons (name and description in the tooltip)."""
+        width = self._dims()[0]
+        icon, per_line, lines = self._switch_layout()
+        if rows_above:
+            c.create_line(PAD + 4, y + SPLIT_GAP // 2, width - PAD - 4, y + SPLIT_GAP // 2, fill=COLORS["border"])
+            y += SPLIT_GAP
+        else:
+            y += 2
+        for i, (number, name, about, icon_number) in enumerate(self.switches):
+            x = PAD + (i % per_line) * (icon + SWITCH_GAP)
+            iy = y + (i // per_line) * (icon + SWITCH_GAP)
+            c.create_rectangle(x - 1, iy - 1, x + icon, iy + icon, outline=COLORS["untimed"])
+            c.create_image(x, iy, image=self.app.skill_icon(icon_number, icon), anchor="nw")
+            self.hits.append((x - 2, iy - 2, x + icon + 2, iy + icon + 2, ("skill", name, about), None))
+        return y + lines * (icon + SWITCH_GAP)
+
+    def _follow_pointer_tip(self):
+        """The tooltip of the buff or switch under the cursor (overlays/tooltip.py)."""
+        if self.tooltip is None:
+            from ..overlays.tooltip import Tooltip
+            self.tooltip = Tooltip(self.app, "CLEAR-B Overlay: buffs")
+        self.tooltip.follow(self.top, self.hits if self.visible else [])
 
     def draw(self):
         c = self.canvas
@@ -259,6 +315,7 @@ class BuffOverlay(HasButtons):
         title = self.client.label().upper() + ("   ·   drag to move" if unlocked else "")
         c.create_text(PAD + 4, HEAD_H // 2 + 1, text=title, anchor="w", fill=COLORS["head"], font=head)
         blink_off = int(time.monotonic() / BLINK_EVERY) % 2 == 1
+        self.hits = []
         y = HEAD_H + PAD
         for key, title, rows in self.sections:
             if key == "partner":
@@ -272,7 +329,11 @@ class BuffOverlay(HasButtons):
                                   fill=COLORS["border"])
                     y += SPLIT_GAP
                 self._draw_row(c, row, y, blink_off)
+                self.hits.append((PAD, y, width - PAD, y + row_h, row.sid,
+                                  row.left if row.state not in ("missing", "untimed") else None))
                 y += row_h
+            if key == "you" and self.switches:
+                y = self._draw_switches(c, y, bool(rows))
         x, y = width - GEAR - 3, (HEAD_H - GEAR) // 2 + 1        # the ⚙, in the header on the right
         self.zones = {"gear": (x, y, x + GEAR, y + GEAR)}
         c.create_rectangle(x, y, x + GEAR - 1, y + GEAR - 1, fill=COLORS["bg"], outline="")
@@ -558,6 +619,7 @@ class BuffOverlay(HasButtons):
             if not self.drag:
                 self._place()
             self.draw()
+            self._follow_pointer_tip()
             if not self.visible:
                 self.top.deiconify()
                 self.visible, self.click_through = True, None
@@ -574,6 +636,8 @@ class BuffOverlay(HasButtons):
 
     def _hide_list(self):
         self.lose_hover()
+        if self.tooltip is not None:
+            self.tooltip.hide()
         if self.visible:
             self.top.withdraw()
             self.close_panel("list")
@@ -610,7 +674,8 @@ SIZES = {
 }
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs"),
-             ("list_split_on", "A line above the buffs that are just \"on\"")],
+             ("list_split_on", "A line above the buffs that are just \"on\""),
+             ("list_switches", "My switch skills that are on")],
     "bar": [("bar_enabled", "Show the rotation bar")],
     "target": [("target_enabled", "Show the target frame"),
                ("target_affinities", "Reflects, drains and weaknesses")],
@@ -691,6 +756,8 @@ class QuickPanel:
                     justify="left").pack(anchor="w", pady=(8, 0))
         if self.kind == "list":
             self._watched(s)
+        if self.kind == "party":
+            self._watched(s, (("party", "PARTY BUFFS"),))
         if self.kind == "dps":
             self._fights()
         if self.kind not in ("dps", "gear"):
@@ -698,35 +765,86 @@ class QuickPanel:
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
 
-    def _watched(self, s):
+    def _watched(self, s, groups=(("you", "MY BUFFS"), ("partner", "PARTNER'S BUFFS"))):
+        """The watched buffs, in their order, which the overlays follow: drag a row by its ≡ to
+        move it. For you and your partner each can be ticked off; Remind for all."""
         table = self.app.status_table()
-        for who, title in (("you", "MY BUFFS"), ("partner", "PARTNER'S BUFFS")):
+        for who, title in groups:
             watch = s[f"buff_watch_{who}"]
             if who == "partner" and not s["buffs_partner"]:
                 continue
             grid = tk.Frame(self.body, bg=T.CARD)
             grid.pack(fill="x", pady=(10, 0))
-            grid.columnconfigure(0, weight=1)
-            T.label(grid, title, fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=0, sticky="w", pady=(0, 2))
+            grid.columnconfigure(1, weight=1)
+            T.label(grid, title, fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=0, columnspan=2, sticky="w",
+                                                                     pady=(0, 2))
             if not watch:
-                T.label(grid, "None chosen", fg=T.MUTED).grid(row=1, column=0, sticky="w")
+                T.label(grid, "None chosen", fg=T.MUTED).grid(row=1, column=0, columnspan=2, sticky="w")
                 continue
-            T.label(grid, "REMIND", fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=1, padx=(12, 0))
+            T.label(grid, "REMIND", fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=2, padx=(12, 0))
+            rows = []
             for row, sid in enumerate(watch, start=1):
-                var = tk.BooleanVar(value=sid not in s[f"buff_hidden_{who}"])
                 status = table.get(sid)
-                ttk.Checkbutton(grid, text=" " + (status.name if status else f"Status {sid}"),
-                                image=self.app.icon_for(sid), compound="left",
-                                style="Card.TCheckbutton", variable=var,
-                                command=lambda w=who, i=sid, v=var: self._show(w, i, v)).grid(
-                    row=row, column=0, sticky="w", pady=1)
+                name = " " + (status.name if status else f"Status {sid}")
+                handle = T.label(grid, "≡", fg=T.FAINT, font=("Segoe UI", 11), cursor="fleur")
+                handle.grid(row=row, column=0, sticky="w", padx=(0, 4))
+                if f"buff_hidden_{who}" in s:
+                    var = tk.BooleanVar(value=sid not in s[f"buff_hidden_{who}"])
+                    item = ttk.Checkbutton(grid, text=name, image=self.app.icon_for(sid), compound="left",
+                                           style="Card.TCheckbutton", variable=var,
+                                           command=lambda w=who, i=sid, v=var: self._show(w, i, v))
+                else:
+                    item = T.label(grid, name, image=self.app.icon_for(sid), compound="left")
+                item.grid(row=row, column=1, sticky="w", pady=1)
                 remind = tk.BooleanVar(value=sid in s["buff_show_off"])
                 ttk.Checkbutton(grid, style="Card.TCheckbutton", variable=remind,
                                 command=lambda i=sid, v=remind: self._remind(i, v)).grid(
-                    row=row, column=1, padx=(12, 0))
-        T.label(self.body, "Remind: still shown, greyed out, while off (where an overlay is set to "
-                           "'Only reminders').", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
-                justify="left").pack(anchor="w", pady=(6, 0))
+                    row=row, column=2, padx=(12, 0))
+                rows.append(item)
+            for i, row in enumerate(rows):
+                handle = grid.grid_slaves(row=i + 1, column=0)[0]
+                handle.bind("<ButtonPress-1>", lambda e, w=who, n=i, g=grid, r=rows: self._drag_start(w, n, g, r))
+                handle.bind("<B1-Motion>", lambda e: self._drag_move(e.y_root))
+                handle.bind("<ButtonRelease-1>", lambda e: self._drag_end(e.y_root))
+        T.label(self.body, "Drag a buff by its ≡ to change the order the overlays show it in. Remind: still "
+                           "shown, greyed out, while off (where an overlay is set to 'Only reminders').",
+                fg=T.FAINT, font=T.FONT_SMALL, wraplength=220, justify="left").pack(anchor="w", pady=(6, 0))
+
+    # ------------------------------------------------------------ dragging a watched buff
+
+    def _drag_start(self, who, index, grid, rows):
+        self.dragging = (who, index, grid, rows)
+        self.drop_line = tk.Frame(grid, bg=T.ACCENT_HI, height=2)
+
+    def _drop_index(self, y_root):
+        """Where a buff dropped at screen height `y_root` goes: before the first row whose middle
+        is below it (or last)."""
+        who, index, grid, rows = self.dragging
+        for i, row in enumerate(rows):
+            if y_root < row.winfo_rooty() + row.winfo_height() / 2:
+                return i
+        return len(rows)
+
+    def _drag_move(self, y_root):
+        if not getattr(self, "dragging", None):
+            return
+        who, index, grid, rows = self.dragging
+        at = self._drop_index(y_root)
+        y = rows[at].winfo_y() - 1 if at < len(rows) else rows[-1].winfo_y() + rows[-1].winfo_height()
+        self.drop_line.place(x=0, y=y, relwidth=1)
+
+    def _drag_end(self, y_root):
+        if not getattr(self, "dragging", None):
+            return
+        who, index, grid, rows = self.dragging
+        at = self._drop_index(y_root)
+        self.dragging = None
+        self.drop_line.destroy()
+        watch = self.overlay.settings()[f"buff_watch_{who}"]
+        if move(watch, index, at):
+            self.app.save_settings()
+            self.app.settings_changed()
+            self.build()
 
     def _gear_list(self, s):
         """Every item with a durability, worst first; red at or below its warning."""
@@ -775,6 +893,8 @@ class QuickPanel:
             return (tuple(id(f) for f in d.meter.history), id(d.viewing))
         if self.kind == "gear_list":
             return tuple((g.slot, g.name, g.shown, g.most) for g in self.overlay.durability.items)
+        if self.kind == "party":
+            return tuple(s["buff_watch_party"])
         if self.kind != "list":
             return None
         return (s["buffs_partner"], tuple(s["buff_watch_you"]), tuple(s["buff_watch_partner"]))

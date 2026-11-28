@@ -377,8 +377,10 @@ class Tracker:
                     alerts.append(("ended", row))
             self.states[sid] = row.state
             rows.append(row)
-        order = {"missing": 0, "critical": 1, "warn": 2, "ok": 3, "untimed": 4}
-        rows.sort(key=lambda r: (order[r.state], r.left if r.left is not None else math.inf, r.name))
+        # in the watched order (the quick settings', where it can be dragged); those that are
+        # just on (no timer) last, below a line in the buff list
+        place = {sid: i for i, sid in enumerate(watch)}
+        rows.sort(key=lambda r: (r.state == "untimed", place.get(r.sid, len(place)), r.name))
         self.last = (rows, alerts)
         return rows, alerts
 

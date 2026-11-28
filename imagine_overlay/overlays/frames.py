@@ -148,7 +148,6 @@ class TargetFrame(Floating):
             stacks = (u.effects or {}).get(sid, 1) if on else 1
             if stacks > 1:           # the stack count, small, on the icon's lower right corner
                 self.text(c, x + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
-            self.hits.append((x - 2, y - 2, x + icon + 2, y + icon + 2, sid, left if on else None))
             x += icon + 6
 
 
@@ -241,7 +240,6 @@ class PartyFrames(Floating):
                     if x + icon > w - PAD:
                         x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
                     self.icon(c, sid, x, y, icon, left, on, small, glow_below=10)
-                    self.hits.append((x - 2, y - 2, x + icon + 2, y + icon + 2, sid, left if on else None))
                     x += icon + 6
                 y += icon + 4 + small.metrics("linespace")
             y += 6

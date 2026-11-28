@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.7
+
+- Switch skills that are on (Radiant Hands, Lord of Armor, bullet modes...) show in the buff list
+  as a strip of their icons, after your buffs. A switch isn't a buff: the app finds them in the
+  client's own skills, once per client in the background (a few seconds after logging in), then
+  reads them in about a millisecond. My switch skills that are on (as icons): on; in the Overlays
+  tab and the list's ⚙.
+- Tooltips everywhere: point at any buff or effect on an overlay (the buff list, the rotation
+  bar, the target and party frames, the switch skills) for its name, what it does and how long
+  it has left. Show what a buff does when pointing at it: Overlays tab, on, for all characters.
+- The order of your buffs is yours: drag a watched buff by its ≡ in the buff list's ⚙ (My
+  buffs, Partner's buffs) or the party frames' ⚙ (Party buffs, new there). The buff list, the
+  rotation bar and the party frames show them in that order (buffs that are just "on" still last
+  in the list). You and your partner each keep your own order.
+
 ## 1.6.6
 
 - Overlay themes: the overlays in the game follow the Dashboard theme (Settings tab, on): their

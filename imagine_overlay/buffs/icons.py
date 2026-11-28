@@ -17,6 +17,7 @@ import zlib
 log = logging.getLogger("icons")
 
 ICON_TABLE = os.path.join("BinaryData", "Client", "CIconData_Status.bin")
+SKILL_ICON_TABLE = os.path.join("BinaryData", "Client", "CIconData_Skill.bin")   # the same layout
 IMAGE_FOLDERS = (os.path.join("Interface", "tga"), os.path.join("Interface", "tga2"))
 
 # The buff whose icon stands for each group in the picker (by name, from the game's own table).
@@ -160,6 +161,7 @@ class Icons:
     def __init__(self, root):
         self.root = root
         self.files = {}          # icon number -> TGA path
+        self.skill_files = {}    # skill icon number -> TGA path (switch skills, switches.py)
         self.images = {}         # icon number -> tk.PhotoImage (None if it can't be read)
         self.game_dir = None
         self.blank = tk.PhotoImage(master=root, width=17, height=17)   # keeps rows aligned
@@ -190,8 +192,43 @@ class Icons:
                     files[number] = available[name]
             self.files, self.images, self.game_dir = files, {}, game_dir
             log.info("status icons: %s of %s have images", len(files), count)
+            self.skill_files = self._table(os.path.join(game_dir, SKILL_ICON_TABLE), available)
         except (OSError, ValueError, struct.error) as e:
             log.warning("can't read the status icons in %s: %s", game_dir, e)
+
+    @staticmethod
+    def _table(path, available):
+        """{icon number: image path} from an icon table (a u32 count, then records: u32 number,
+        the image's name); {} if it can't be read."""
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+            count = struct.unpack_from("<I", data, 0)[0]
+            size = (len(data) - 4) // count if count else 0
+            out = {}
+            for i in range(count if size >= 8 else 0):
+                at = 4 + i * size
+                name = data[at + 4:at + size].split(b"\x00", 1)[0].decode("ascii", "replace").lower()
+                if name in available:
+                    out[struct.unpack_from("<I", data, at)[0]] = available[name]
+            return out
+        except (OSError, ValueError, struct.error) as e:
+            log.warning("can't read the icon table %s: %s", path, e)
+            return {}
+
+    def skill(self, number, size=17):
+        """Skill icon `number` (a switch skill's), `size` pixels square, or a blank."""
+        key = f"skill:{number}"
+        if key not in self.images:
+            image, path = None, self.skill_files.get(number)
+            if path:
+                try:
+                    image = tk.PhotoImage(master=self.root, data=png(*read_tga(path)), format="png")
+                except (OSError, ValueError, IndexError, struct.error, tk.TclError) as e:
+                    log.debug("can't read skill icon %s (%s): %s", number, path, e)
+            self.images[key] = image
+        image = self.images[key] or self.blank
+        return image if size == image.width() else self.sized(image, size)
 
     def get(self, number):
         """The icon image for `number`, or a blank of the same size."""

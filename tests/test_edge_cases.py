@@ -10,6 +10,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 
@@ -1072,3 +1073,362 @@ class AnonymousDebugReports(unittest.TestCase):
         from imagine_overlay import debug
         url = debug.issue_url({"character": "Character 1", "description": "word " * 2000}, "x.zip")
         self.assertLess(len(url), 8000)                 # browsers and GitHub take links this long
+
+
+# ---------------------------------------------------------------- switch skills
+
+class FakeTreeMemory:
+    """Memory with a skill tree laid out like the client's (switches.py), and its twin."""
+
+    def __init__(self):
+        self.blocks = {}
+
+    def put(self, at, data):
+        self.blocks[at] = bytes(data)
+
+    def read(self, at, size):
+        """What the blocks hold there, zeros between them (as in a heap); an error where none is."""
+        out, touched = bytearray(size), False
+        for base, data in self.blocks.items():
+            lo, hi = max(at, base), min(at + size, base + len(data))
+            if lo < hi:
+                out[lo - at:hi - at] = data[lo - base:hi - base]
+                touched = True
+        if not touched:
+            raise OSError(f"cannot read {size} bytes at {at:#x}")
+        return bytes(out)
+
+    def close(self):
+        pass
+
+
+def msvc_string(mem, text, at_long):
+    raw = text.encode("cp932")
+    if len(raw) < 16:
+        return raw.ljust(16, b"\0") + struct.pack("<II", len(raw), 15)
+    mem.put(at_long, raw)
+    return struct.pack("<I", at_long) + bytes(12) + struct.pack("<II", len(raw), len(raw) + 16)
+
+
+def skill_tree(mem, head, skills, base, flag_value=None):
+    """A tree of `skills` [(number, name, about, icon, on)]: entries linked in a chain of right
+    children (a valid, if lopsided, tree), each with its data."""
+    from imagine_overlay import switches as SW
+    entries = [base + i * 0x40 for i in range(len(skills))]
+    for i, (number, name, about, icon, on) in enumerate(skills):
+        at = entries[i]
+        data_at = 0x900000 + number * 0x100
+        data = struct.pack("<II", number, 0) + msvc_string(mem, name, data_at + 0x80)
+        data += bytes(SW.ABOUT_AT - len(data)) + msvc_string(mem, about, 0xA00000 + number * 0x400)
+        data += bytes(SW.ICON_AT - len(data)) + struct.pack("<H", icon)
+        mem.put(data_at, data)
+        parent = entries[i - 1] if i else head
+        right = entries[i + 1] if i + 1 < len(entries) else head
+        flags = bytes([1, 1 if on else 0]) if flag_value is None else bytes([flag_value, 0])
+        mem.put(at, struct.pack("<8I", head, parent, right, number, number, 0, data_at, 0) + flags + b"\0\0")
+    mem.put(head, struct.pack("<3I", entries[0], entries[0], entries[-1]))   # left, root, right
+    # the smallest entry's left is the end marker (as in the client): entries[0]'s left is head already
+
+
+class SwitchSkills(unittest.TestCase):
+    SKILLS = [(5001, "Agi", "Fire.", 10002, False),
+              (5485, "Radiant Hands", "A switch skill that grants \nSuper Armor.\n\n[Plus Effect]\nmore", 16273, True),
+              (5538, "Lord of Armor", "A switch skill that reduces damage inflicted.", 15951, True),
+              (6000, "A very long skill name here", "x", 1, False)]
+
+    def memory(self):
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, self.SKILLS, 0x200000)
+        skill_tree(mem, 0x300000, self.SKILLS, 0x400000, flag_value=232)      # the twin: other bytes
+        return mem
+
+    def regions(self, mem):
+        """_regions() over the fake memory: the twin's entries come first, as they may."""
+        def regions(pid):
+            for base in sorted(mem.blocks, key=lambda b: b != 0x400000):
+                yield None, len(mem.blocks[base]), base, mem.blocks[base]
+        return regions
+
+    def test_the_right_tree_is_found_not_its_twin(self):
+        from imagine_overlay import gear as GR, switches as SW
+        mem = self.memory()
+        real = GR._regions
+        GR._regions = self.regions(mem)
+        self.addCleanup(setattr, GR, "_regions", real)
+        found = SW.find_tree(0, mem)
+        self.assertEqual(found, (0x100000, 4))
+
+    def reader(self):
+        from imagine_overlay import switches as SW
+        mem = self.memory()
+        s = SW.Switches(0, mem)
+        s.head, s.count = 0x100000, 4
+        s._walk()
+        return s, mem
+
+    def test_the_switches_that_are_on(self):
+        s, mem = self.reader()
+        self.assertEqual(sorted(s.on()), [5485, 5538])
+
+    def test_name_short_description_and_icon(self):
+        s, mem = self.reader()
+        self.assertEqual(s.skill(5485), ("Radiant Hands", "A switch skill that grants Super Armor.", 16273))
+        self.assertEqual(s.skill(6000)[0], "A very long skill name here")        # a name longer than 15
+        self.assertEqual(s.skill(9999), ("Skill 9999", "", 0))                   # not in the tree
+
+    def test_a_moved_table_shows_nothing_and_is_looked_for_again(self):
+        s, mem = self.reader()
+        mem.put(0x100000, struct.pack("<3I", 0, 0, 0))               # the client reloaded its skills
+        started = []
+        import threading
+        real = threading.Thread
+        class Now:
+            def __init__(self, target, **kw): self.target = target
+            def start(self): started.append(1)
+        threading.Thread = Now
+        try:
+            self.assertEqual(s.on(), [])
+            self.assertIsNone(s.head)
+            self.assertEqual(s.on(), [])                              # and a new search starts
+            self.assertEqual(started, [1])
+        finally:
+            threading.Thread = real
+
+    def test_a_long_description_is_cut(self):
+        from imagine_overlay import switches as SW
+        text = SW.first_paragraph("word " * 200)
+        self.assertLessEqual(len(text), SW.ABOUT_MOST)
+        self.assertTrue(text.endswith("…"))
+
+
+class Tooltips(unittest.TestCase):
+    def app(self, on=True):
+        import types
+        from imagine_overlay.buffs.status import Status
+        table = {7020: types.SimpleNamespace(name="Fleetfoot Aura", description="Faster.\nMuch.")}
+        return types.SimpleNamespace(settings={"buff_tooltips": on}, status_table=lambda: table)
+
+    def test_what_a_hit_says(self):
+        from imagine_overlay.overlays import tooltip as TT
+        app = self.app()
+        self.assertEqual(TT.describe(app, 7020, 125.0), ("Fleetfoot Aura", "Faster. Much.", "2:05 left"))
+        self.assertEqual(TT.describe(app, 7020, None)[2], "no timer")
+        self.assertEqual(TT.describe(app, 1, None)[0], "Status 1")
+        self.assertEqual(TT.describe(app, ("skill", "Lord of Armor", "Less damage."), None),
+                         ("Lord of Armor", "Less damage.", "switch skill · on"))
+
+    def test_the_setting_turns_them_off(self):
+        from imagine_overlay.overlays import tooltip as TT
+        self.assertTrue(TT.enabled(self.app(True)))
+        self.assertFalse(TT.enabled(self.app(False)))
+        hidden = []
+        t = TT.Tooltip(self.app(False), "x")
+        t.hide = lambda: hidden.append(1)
+        t.follow(None, [(0, 0, 10, 10, 7020, None)])
+        self.assertEqual(hidden, [1])
+
+    def test_hits_are_found_by_position(self):
+        from imagine_overlay.overlays import tooltip as TT
+        hits = [(0, 0, 10, 10, 1, None), (10, 0, 20, 10, 2, None)]
+        self.assertEqual(TT.hit_at(hits, 12, 5)[4], 2)
+        self.assertIsNone(TT.hit_at(hits, 25, 5))
+
+
+class SwitchSkillsDamaged(unittest.TestCase):
+    """The switch reader must never crash or loop on memory that isn't what it expects."""
+
+    def reader(self, skills=None):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, skills or SwitchSkills.SKILLS, 0x200000)
+        s = SW.Switches(0, mem)
+        s.head, s.count = 0x100000, len(skills or SwitchSkills.SKILLS)
+        s._walk()
+        return s, mem
+
+    def test_a_loop_in_the_tree_ends(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, SwitchSkills.SKILLS, 0x200000)
+        last = 0x200000 + 3 * 0x40
+        data = bytearray(mem.read(last, 36))
+        data[8:12] = struct.pack("<I", 0x200000)          # the last entry's right leads back to the first
+        mem.put(last, data)
+        self.assertEqual(SW.count_entries(mem, 0x100000), 4)    # each entry once, no endless walk
+        s = SW.Switches(0, mem)
+        s.head = 0x100000
+        s._walk()
+        self.assertEqual(len(s.entries), 4)
+
+    def test_end_marker_of_something_that_isnt_a_tree(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        mem.put(0x500000, struct.pack("<9I", 0x500000, 0x500000, 0x500000, 7, 7, 0, 0, 0, 0))   # points at itself
+        try:
+            SW.end_marker(mem, 0x500000)
+        except Exception as e:
+            self.fail(f"end_marker raised {e!r}")
+
+    def test_unreadable_skill_data(self):
+        s, mem = self.reader()
+        at = next(a for a, k in s.entries if k == 5538)
+        data = bytearray(mem.read(at, 36))
+        data[24:28] = struct.pack("<I", 0x7ff00000)        # its data is somewhere unreadable
+        mem.put(at, data)
+        s.skills.clear()
+        self.assertEqual(s.skill(5538), ("Skill 5538", "", 0))   # a plain name, no crash
+
+    def test_data_of_another_skill_is_not_believed(self):
+        s, mem = self.reader()
+        a5485 = next(a for a, k in s.entries if k == 5485)
+        a5538 = next(a for a, k in s.entries if k == 5538)
+        other = mem.read(a5485 + 24, 4)
+        data = bytearray(mem.read(a5538, 36))
+        data[24:28] = other                                   # 5538's entry points at 5485's data
+        mem.put(a5538, data)
+        s.skills.clear()
+        self.assertEqual(s.skill(5538)[0], "Skill 5538")
+
+    def test_japanese_names_and_empty_descriptions(self):
+        skills = [(5001, "アギ", "", 10002, True), (5538, "Lord of Armor", "", 15951, False)]
+        s, mem = self.reader(skills)
+        self.assertEqual(s.skill(5001)[:2], ("アギ", ""))
+
+    def test_a_string_with_a_bad_length_is_not_read(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        mem.put(0x600000, b"abc".ljust(16, b"\0") + struct.pack("<II", 50_000_000, 60_000_000))
+        self.assertIsNone(SW.read_string(mem, 0x600000))
+        mem.put(0x600100, b"abc".ljust(16, b"\0") + struct.pack("<II", 20, 5))      # longer than its room
+        self.assertIsNone(SW.read_string(mem, 0x600100))
+
+    def test_flags_other_than_0_or_1_are_not_switches(self):
+        s, mem = self.reader()
+        at = next(a for a, k in s.entries if k == 5485)
+        data = bytearray(mem.read(at, 36))
+        data[32] = 7                                          # not a 0/1 entry: not believed
+        mem.put(at, data)
+        self.assertEqual(s.on(), [5538])
+
+    def test_no_switches_until_found_and_one_search_at_a_time(self):
+        from imagine_overlay import switches as SW
+        import threading
+        s = SW.Switches(0, FakeTreeMemory())
+        started = []
+        real = threading.Thread
+        class Later:
+            def __init__(self, target, **kw): self.target = target
+            def start(self): started.append(1)
+        threading.Thread = Later
+        try:
+            self.assertEqual(s.on(), [])
+            self.assertEqual(s.on(), [])
+            self.assertEqual(started, [1])                     # one search, not one per refresh
+        finally:
+            threading.Thread = real
+
+    def test_not_found_waits_before_looking_again(self):
+        from imagine_overlay import gear as GR, switches as SW
+        s = SW.Switches(0, FakeTreeMemory())
+        real = GR._regions
+        GR._regions = lambda pid: iter(())
+        try:
+            s.searching = True
+            s._search()
+        finally:
+            GR._regions = real
+        self.assertIsNone(s.head)
+        self.assertGreater(s.search_at, time.monotonic() + SW.RETRY - 5)
+
+    def test_first_paragraph(self):
+        from imagine_overlay import switches as SW
+        self.assertEqual(SW.first_paragraph("A switch\nskill.\r\n\r\n[Plus]\nmore"), "A switch skill.")
+        self.assertEqual(SW.first_paragraph(None), "")
+        self.assertEqual(SW.first_paragraph("\n\nlater"), "")
+
+
+class TooltipsEverywhere(unittest.TestCase):
+    def test_every_icon_drawn_by_an_overlay_can_have_a_tooltip(self):
+        import types
+        from imagine_overlay.overlays import floating as F
+        drawn = []
+        f = types.SimpleNamespace(hits=[], app=types.SimpleNamespace(is_debuff=lambda sid: False,
+                                                                     icon_for=lambda *a, **k: ""),
+                                  blink_off=lambda: False, text=lambda *a, **k: None)
+        c = types.SimpleNamespace(create_rectangle=lambda *a, **k: drawn.append("r"),
+                                  create_image=lambda *a, **k: drawn.append("i"))
+        font = types.SimpleNamespace(metrics=lambda what: 12)
+        F.Floating.icon(f, c, 7020, 10, 20, 24, 30.0, True, font)
+        F.Floating.icon(f, c, 7021, 40, 20, 24, None, False, font)
+        self.assertEqual([h[4:] for h in f.hits], [(7020, 30.0), (7021, None)])   # off: no time left
+        self.assertEqual(f.hits[0][:4], (8, 18, 36, 46))
+
+    def test_a_skill_without_a_description(self):
+        import types
+        from imagine_overlay.overlays import tooltip as TT
+        app = types.SimpleNamespace(settings={}, status_table=lambda: {})
+        self.assertEqual(TT.describe(app, ("skill", "X", ""), None)[1], "")
+        self.assertTrue(TT.enabled(app))                       # on unless switched off
+
+
+class SwitchSettings(unittest.TestCase):
+    def test_new_settings_have_defaults_and_survive_damage(self):
+        from imagine_overlay import app as A
+        self.assertTrue(A.CHARACTER_DEFAULTS["list_switches"])
+        self.assertTrue(A.GLOBAL_DEFAULTS["buff_tooltips"])
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        path = os.path.join(d, "settings.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"buff_tooltips": "yes", "characters": {"Hero": {"list_switches": [1]}}}, f)
+        real = A.SETTINGS_PATH
+        A.SETTINGS_PATH = path
+        try:
+            s = A.load_settings()
+        finally:
+            A.SETTINGS_PATH = real
+        self.assertTrue(s["buff_tooltips"])                    # a wrong type: the default
+        self.assertTrue(s["characters"]["Hero"]["list_switches"])
+
+
+# ---------------------------------------------------------------- the order of watched buffs
+
+class WatchedOrder(unittest.TestCase):
+    def test_move(self):
+        from imagine_overlay.buffs.overlay import move
+        cases = [((0, 3), ["b", "c", "a", "d"]), ((3, 0), ["d", "a", "b", "c"]), ((1, 4), ["a", "c", "d", "b"]),
+                 ((2, 1), ["a", "c", "b", "d"])]
+        for (index, at), want in cases:
+            items = ["a", "b", "c", "d"]
+            self.assertTrue(move(items, index, at))
+            self.assertEqual(items, want, (index, at))
+        for index, at in ((1, 1), (1, 2), (5, 0), (0, 9), (-1, 0)):       # no change, or out of range
+            items = ["a", "b", "c", "d"]
+            self.assertFalse(move(items, index, at))
+            self.assertEqual(items, ["a", "b", "c", "d"])
+
+    def tracker(self):
+        class D:
+            def observe(self, *a):
+                pass
+
+            def full(self, sid):
+                return 600.0
+        return B.Tracker(D())
+
+    def test_the_buff_list_follows_the_watched_order(self):
+        t = self.tracker()
+        effects = {101: 1, 102: 1, 103: 1, 104: 1}
+        left = {101: 500.0, 102: 20.0, 103: None, 104: 300.0}       # 103: no timer (just on)
+        rows, _ = t.update(effects, left, [104, 103, 102, 101, 105], {}, 300, 60)   # 105: missing
+        self.assertEqual([r.sid for r in rows], [104, 102, 101, 105, 103])   # watched order; just on last
+        rows, _ = t.update(effects, left, [101, 102, 103, 104, 105], {}, 300, 60)
+        self.assertEqual([r.sid for r in rows], [101, 102, 104, 105, 103])
+
+    def test_you_and_your_partner_each_keep_your_own_order(self):
+        import types
+        from imagine_overlay.buffs import overlay as OV
+        s = {"buff_watch_you": [101, 102], "buff_watch_partner": [102, 101], "buff_hidden_you": [],
+             "buff_hidden_partner": []}
+        self.assertEqual(OV.shown_watch(s, "you"), [101, 102])
+        self.assertEqual(OV.shown_watch(s, "partner"), [102, 101])

@@ -1373,6 +1373,7 @@ class OneWindowPerOverlay(unittest.TestCase):
             o.fonts, o.fitted, o.sections, o.panel, o.floating, o.unlocked = {}, {}, [], None, (), False
             o.visible = True
             o.init_buttons()
+            o.switches, o.hits = [], []
             o.settings = lambda: s
             o.top = tk.Toplevel(root)
             o.canvas = T.ReusingCanvas(o.top, width=200, height=20)
@@ -1742,6 +1743,7 @@ class BuffsJustOn(unittest.TestCase):
         o.client = types.SimpleNamespace(label=lambda: "Hero", hwnd=0)
         o.fonts, o.fitted, o.panel, o.floating, o.unlocked, o.visible = {}, {}, None, (), False, True
         o.init_buttons()
+        o.switches, o.hits = [], []
         o.settings = lambda: s
         o.top = tk.Toplevel(root)
         o.canvas = T.ReusingCanvas(o.top, width=200, height=20)
@@ -1773,3 +1775,119 @@ class BuffsJustOn(unittest.TestCase):
         from imagine_overlay.buffs.status import Row
         self.assertEqual(self.draw([Row(3, "A", None, None, "untimed")])[1], [])
         self.assertEqual(self.draw([Row(1, "B", 20.0, 60.0, "ok")])[1], [])
+
+
+class SwitchStrip(unittest.TestCase):
+    def test_switches_draw_as_icons_with_tooltips(self):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay import theme as T
+        from imagine_overlay.buffs import overlay as OV
+        from imagine_overlay.buffs.status import Row
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            s = dict(A.CHARACTER_DEFAULTS)
+            o = OV.BuffOverlay.__new__(OV.BuffOverlay)
+            blank = tk.PhotoImage(master=root, width=17, height=17)
+            o.app = types.SimpleNamespace(root=root, icon_for=lambda sid, size: blank, is_debuff=lambda sid: False,
+                                          skill_icon=lambda number, size: blank)
+            o.client = types.SimpleNamespace(label=lambda: "Hero", hwnd=0)
+            o.fonts, o.fitted, o.panel, o.floating, o.unlocked, o.visible = {}, {}, None, (), False, True
+            o.init_buttons()
+            o.hits = []
+            o.settings = lambda: s
+            o.top = tk.Toplevel(root)
+            o.canvas = T.ReusingCanvas(o.top, width=200, height=20)
+            o.sections = [("you", "Hero", [Row(1, "Doping", 200.0, 600.0, "ok")])]
+            o.switches = [(5500 + i, f"Switch {i}", "Does things.", 15000 + i) for i in range(25)]
+            o.draw()
+            skills = [h for h in o.hits if isinstance(h[4], tuple)]
+            self.assertEqual(len(skills), 25)
+            self.assertEqual(skills[0][4], ("skill", "Switch 0", "Does things."))
+            icon, per_line, lines = o._switch_layout()
+            self.assertEqual(lines, -(-25 // per_line))           # wraps onto more lines
+            row_h = o._dims()[2]
+            self.assertEqual(o._height(), OV.HEAD_H + 2 * OV.PAD + row_h + OV.SPLIT_GAP
+                             + lines * (icon + OV.SWITCH_GAP))
+            self.assertTrue(any(h[4] == 1 for h in o.hits))       # the buff row has its tooltip too
+            o.switches = []
+            o.draw()
+            self.assertEqual([h for h in o.hits if isinstance(h[4], tuple)], [])
+        finally:
+            root.destroy()
+
+
+class DraggingWatchedBuffs(unittest.TestCase):
+    def panel(self, kind):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay.buffs import overlay as OV
+        root = tk.Tk()
+        root.geometry("+-3000+-3000")
+        self.addCleanup(root.destroy)
+        s = dict(A.CHARACTER_DEFAULTS, buff_watch_you=[101, 102, 103], buff_watch_partner=[201, 202],
+                 buff_watch_party=[301, 302, 303], buffs_partner=True)
+        saved = []
+        blank = tk.PhotoImage(master=root, width=17, height=17)
+        table = {n: types.SimpleNamespace(name=f"Buff {n}") for n in (101, 102, 103, 201, 202, 301, 302, 303)}
+        app = types.SimpleNamespace(root=root, status_table=lambda: table, icon_for=lambda sid, *a, **k: blank,
+                                    save_settings=lambda: saved.append(1), settings_changed=lambda: None)
+        overlay = types.SimpleNamespace(app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False,
+                                        settings=lambda: s, watch_focus=lambda w: None)
+        p = OV.QuickPanel(overlay, kind, None)
+        p.top.deiconify()
+        p.top.geometry("+-3000+-3000")
+        root.update()
+        return p, s, saved
+
+    def rows_of(self, p, title):
+        """The (handle, item) of each row under `title`."""
+        p.top.update()                                             # laid out, as on screen
+        for grid in p.body.winfo_children():
+            labels = [w for w in grid.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == title]
+            if labels:
+                out = []
+                for r in range(1, 20):
+                    h, item = grid.grid_slaves(row=r, column=0), grid.grid_slaves(row=r, column=1)
+                    if not h:
+                        break
+                    out.append((h[0], item[0]))
+                return out
+        return []
+
+    def drag(self, p, rows, index, to_row):
+        """Drag row `index` by its handle and drop it just above row `to_row` (or below the last)."""
+        handle = rows[index][0]
+        handle.event_generate("<ButtonPress-1>", x=2, y=2)
+        target = rows[to_row][1] if to_row < len(rows) else rows[-1][1]
+        y = target.winfo_rooty() + (1 if to_row < len(rows) else target.winfo_height() + 2)
+        p._drag_move(y)
+        p._drag_end(y)
+
+    def test_my_buffs_can_be_reordered(self):
+        p, s, saved = self.panel("list")
+        rows = self.rows_of(p, "MY BUFFS")
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(h.cget("text") == "≡" for h, _ in rows))
+        self.drag(p, rows, 2, 0)                                   # the last to the top
+        self.assertEqual(s["buff_watch_you"], [103, 101, 102])
+        self.assertEqual(s["buff_watch_partner"], [201, 202])     # the partner's own order untouched
+        self.assertEqual(saved, [1])
+        rows = self.rows_of(p, "PARTNER'S BUFFS")                  # the panel was rebuilt in the new order
+        self.drag(p, rows, 0, 2)                                   # the first below the last
+        self.assertEqual(s["buff_watch_partner"], [202, 201])
+
+    def test_party_buffs_can_be_reordered(self):
+        p, s, saved = self.panel("party")
+        rows = self.rows_of(p, "PARTY BUFFS")
+        self.assertEqual([item.cget("text") for _, item in rows], [" Buff 301", " Buff 302", " Buff 303"])
+        self.drag(p, rows, 0, 2)
+        self.assertEqual(s["buff_watch_party"], [302, 301, 303])
+
+    def test_a_drop_where_it_was_changes_nothing(self):
+        p, s, saved = self.panel("list")
+        rows = self.rows_of(p, "MY BUFFS")
+        self.drag(p, rows, 1, 1)
+        self.assertEqual(s["buff_watch_you"], [101, 102, 103])
+        self.assertEqual(saved, [])
