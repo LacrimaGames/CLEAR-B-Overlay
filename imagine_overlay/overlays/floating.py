@@ -7,15 +7,16 @@ name and, inside it on the right, a small gear that opens its quick settings (si
 like the buff list.
 
 Like the list, they let the mouse through to the game while locked, and take clicks (for
-dragging) while unlocked; the gear always takes clicks, taking the focus while the cursor is on
-it (BuffOverlay.watch_focus).
+dragging) while unlocked. The gear is drawn in the window itself: the window takes clicks, and
+the focus, while the cursor is on it (buttons.py).
 """
 import time
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import client_origin_and_size, overlay_style
+from ..winutil import client_origin_and_size, move_window, overlay_style
 from ..buffs.presets import BUNDLES, pick
+from .buttons import HasButtons
 
 KEY = "#010203"           # the colour Windows makes see-through
 GEAR = 18
@@ -56,7 +57,7 @@ def watched_states(effects, left, watch):
     return out
 
 
-class Floating:
+class Floating(HasButtons):
     header = True              # False: no header strip; the gear sits at the right of the first line
     first_line = HEAD_H        # without a header: the first line's height (for the gear)
     title = "CLEAR-B Overlay"
@@ -67,7 +68,9 @@ class Floating:
 
     def __init__(self, overlay):
         self.overlay, self.app = overlay, overlay.app
-        self.visible, self.click_through, self.drag = False, None, None
+        self.visible, self.drag = False, None
+        self.init_buttons()
+        self.dragged_to = None         # (x, y) the window was last dragged to
         self.fonts = {}
         self.hits = []             # [(x0, y0, x1, y1, status ID, seconds left)]: icons with a tooltip
         self.tip = None            # the tooltip window, made when first needed
@@ -80,27 +83,12 @@ class Floating:
         self.top.attributes("-transparentcolor", KEY)
         self.canvas = T.ReusingCanvas(self.top, bd=0, highlightthickness=0, bg=KEY, width=10, height=10)
         self.canvas.pack()
-        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<ButtonPress-1>", lambda e: self.press(e) or self._drag_start(e))
         self.canvas.bind("<B1-Motion>", self._drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
-        overlay.watch_focus(self.canvas)    # only reachable while unlocked
+        overlay.watch_focus(self.canvas)    # reachable while unlocked, or on its ⚙
         self.top.update_idletasks()
         self.top.withdraw()
-
-        self.gear = tk.Toplevel(self.app.root)
-        self.gear.title(self.title + " settings")
-        self.gear.overrideredirect(True)
-        self.gear.attributes("-topmost", True)
-        self.gear_canvas = tk.Canvas(self.gear, bd=0, highlightthickness=0, bg=COLORS["bg"],
-                                     width=GEAR, height=GEAR, cursor="hand2")
-        self.gear_canvas.pack()
-        self.gear_canvas.bind("<Enter>", lambda e: self._draw_gear(True))
-        self.gear_canvas.bind("<Leave>", lambda e: self._draw_gear(False))
-        self.gear_canvas.bind("<Button-1>", lambda e: overlay.toggle_panel(self.kind, self.gear))
-        overlay.watch_focus(self.gear_canvas)
-        self._draw_gear(False)
-        self.gear.update_idletasks()
-        self.gear.withdraw()
 
     # ------------------------------------------------------------ for the kinds to fill in
 
@@ -174,23 +162,26 @@ class Floating:
         (ax, ay), (dx, dy) = self.anchor, self._offset()
         return int(ox + ax * cw + dx - ax * w), int(oy + ay * ch + dy - ay * h)
 
-    def _place_gear(self, x=None, y=None, w=None):
-        """Inside the header, on the right. Given the place and width just set: the window's
-        own may not have caught up yet (a new window reports width 1)."""
-        if x is None:
-            x, y, w = self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width()
-        line = HEAD_H if self.header else self.first_line
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + w - GEAR - 3}+{y + (line - GEAR) // 2 + 1}")
-        self.gear.lift()
+    @staticmethod
+    def put(window, x, y, w=None, h=None, on_top=True):
+        """Move `window` to screen (x, y) now. Tk's own geometry only moves it once the app is
+        idle, which, while a window is dragged over the game, can be seconds away. Tk is told
+        too, so it keeps the place."""
+        window.geometry((f"{w}x{h}" if w else "") + f"+{int(x)}+{int(y)}")
+        move_window(window, x, y, on_top)
 
     def _drag_start(self, e):
         if self.overlay.unlocked:
             self.drag = (e.x_root - self.top.winfo_x(), e.y_root - self.top.winfo_y())
+            self.dragged_to = (self.top.winfo_x(), self.top.winfo_y())
 
     def _drag_move(self, e):
+        # (where it was dragged to is kept: winfo_x/winfo_y report the old place until Windows
+        # has moved the window)
         if self.drag:
-            self.top.geometry(f"+{e.x_root - self.drag[0]}+{e.y_root - self.drag[1]}")
-            self._place_gear()
+            x, y = e.x_root - self.drag[0], e.y_root - self.drag[1]
+            self.dragged_to = (x, y)
+            self.put(self.top, x, y, on_top=False)
 
     def _drag_end(self, e):
         if not self.drag:
@@ -199,17 +190,33 @@ class Floating:
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
         w, h = self.top.winfo_width(), self.top.winfo_height()
         (ax, ay) = self.anchor
-        dx = round(self.top.winfo_x() + ax * w - (ox + ax * cw))
-        dy = round(self.top.winfo_y() + ay * h - (oy + ay * ch))
+        x, y = self.dragged_to
+        dx = round(x + ax * w - (ox + ax * cw))
+        dy = round(y + ay * h - (oy + ay * ch))
         self.settings()[self.position_key] = [dx, dy]
         self.app.save_settings()
 
-    def _draw_gear(self, hover):
-        c = self.gear_canvas
-        c.delete("all")
-        on = hover or self.overlay.panel_is(self.kind)
-        c.create_text(GEAR // 2, GEAR // 2, text="⚙", fill=T.ACCENT_HI if on else COLORS["head"],
-                      font=("Segoe UI Symbol", 11))
+    # ------------------------------------------------------------ its buttons (buttons.py)
+
+    def owner(self):
+        return self.overlay
+
+    def redraw(self):
+        if self.visible:
+            self.show()
+
+    def pressed(self, name):
+        if name == "gear":
+            self.overlay.toggle_panel(self.kind, self.spot("gear"))
+
+    def paint_buttons(self, c, w):
+        """The ⚙, inside the header on the right (without a header: at the right of the first line)."""
+        line = HEAD_H if self.header else self.first_line
+        x, y = w - GEAR - 3, (line - GEAR) // 2 + 1
+        self.zones["gear"] = (x, y, x + GEAR, y + GEAR)
+        c.create_rectangle(x, y, x + GEAR - 1, y + GEAR - 1, fill=COLORS["bg"], outline="")
+        c.create_text(x + GEAR // 2, y + GEAR // 2, text="⚙", font=("Segoe UI Symbol", 11),
+                      fill=T.ACCENT_HI if self.button_colors("gear", self.kind) else COLORS["head"])
 
     # ------------------------------------------------------------ every tick
 
@@ -237,23 +244,21 @@ class Floating:
             name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
             c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.font(8, True), w - GEAR - 14), anchor="w",
                           fill=COLORS["head"], font=self.font(8, True))
+        self.zones = {}
+        self.paint_buttons(c, w)
         c.finish()
-        placed = None
         if not self.drag:
             x, y = self._xy(w, h)
-            self.top.geometry(f"{w}x{h}+{x}+{y}")
-            placed = (x, y, w)
+            self.put(self.top, x, y, w, h, on_top=False)
+        else:
+            # being dragged: where it was dragged to, not winfo_x/winfo_y, which still report the
+            # old place until Windows has moved it (the buttons would jump back there)
+            x, y = self.dragged_to
+            self.top.geometry(f"{w}x{h}")
         if not self.visible:
             self.top.deiconify()
-            self.gear.deiconify()
-            overlay_style(self.gear)
             self.visible, self.click_through = True, None
-        through = not unlocked
-        if self.click_through != through:
-            self.click_through = through
-            overlay_style(self.top, click_through=through)
-        self.top.update_idletasks()
-        self._place_gear(*(placed or ()))
+        self.mouse_style()
         self._hover()
 
     # ------------------------------------------------------------ tooltips
@@ -315,21 +320,16 @@ class Floating:
 
     def hide(self):
         self._hide_tip()
+        self.lose_hover()
         if self.visible:
             self.top.withdraw()
-            self.gear.withdraw()
             self.visible = False
             self.overlay.close_panel(self.kind)
 
-    def buttons(self):
-        """Small windows that take clicks, besides the gear (none here)."""
-        return []
-
     def windows(self):
-        return [self.top, self.gear] if self.visible else []
+        return [self.top] if self.visible else []
 
     def close(self):
         if self.tip is not None:
             self.tip.destroy()
-        self.gear.destroy()
         self.top.destroy()

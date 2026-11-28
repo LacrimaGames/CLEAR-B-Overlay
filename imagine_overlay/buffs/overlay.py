@@ -28,6 +28,7 @@ from .presets import BUNDLES, in_rotation
 from ..overlays.floating import shows_off
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
+from ..overlays.buttons import HasButtons, inside
 from ..dps.frame import DpsFrame
 from ..dps.meter import short
 from .. import theme as T
@@ -88,7 +89,7 @@ def shown_watch(settings, who):
 COVERED_HIDES = 0.25
 
 
-class BuffOverlay:
+class BuffOverlay(HasButtons):
     def __init__(self, app, client):
         self.app, self.client = app, client
         self.trackers = {"you": B.Tracker(app.durations), "partner": B.Tracker(app.durations)}
@@ -107,7 +108,7 @@ class BuffOverlay:
         self.floating = ()
         self.unlocked = False       # dragging allowed, for this client's overlays only
         self.focused = None         # (window, hwnd) made the active window while the cursor is on it
-        self.click_through = None   # the list window's mouse style, as last set
+        self.init_buttons()         # the list's ⚙, drawn in its header (buttons.py)
 
         self.top = tk.Toplevel(app.root)
         self.top.title("CLEAR-B Overlay: buffs")
@@ -116,28 +117,12 @@ class BuffOverlay:
         self.top.attributes("-alpha", ALPHA)
         self.canvas = T.ReusingCanvas(self.top, bd=0, highlightthickness=0, bg=COLORS["bg"], width=200, height=HEAD_H)
         self.canvas.pack()
-        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<ButtonPress-1>", lambda e: self.press(e) or self._drag_start(e))
         self.canvas.bind("<B1-Motion>", self._drag_move)
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
-        self.watch_focus(self.canvas)   # only reachable while unlocked (locked, the mouse goes through)
+        self.watch_focus(self.canvas)   # reachable while unlocked, or on its ⚙ (locked, the mouse goes through)
         self.top.update_idletasks()
         self.top.withdraw()
-
-        # The gear is a small window of its own on top of the list's header.
-        self.gear = tk.Toplevel(app.root)
-        self.gear.title("CLEAR-B Overlay: buff settings")
-        self.gear.overrideredirect(True)
-        self.gear.attributes("-topmost", True)
-        self.gear_canvas = tk.Canvas(self.gear, bd=0, highlightthickness=0, bg=COLORS["bg"],
-                                     width=GEAR, height=GEAR, cursor="hand2")
-        self.gear_canvas.pack()
-        self.gear_canvas.bind("<Enter>", lambda e: self._draw_gear(True))
-        self.gear_canvas.bind("<Leave>", lambda e: self._draw_gear(False))
-        self.gear_canvas.bind("<Button-1>", lambda e: self.toggle_panel("list", self.gear))
-        self.watch_focus(self.gear_canvas)
-        self._draw_gear(False)
-        self.gear.update_idletasks()
-        self.gear.withdraw()
 
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
@@ -272,6 +257,11 @@ class BuffOverlay:
             for row in rows:
                 self._draw_row(c, row, y, blink_off)
                 y += row_h
+        x, y = width - GEAR - 3, (HEAD_H - GEAR) // 2 + 1        # the ⚙, in the header on the right
+        self.zones = {"gear": (x, y, x + GEAR, y + GEAR)}
+        c.create_rectangle(x, y, x + GEAR - 1, y + GEAR - 1, fill=COLORS["bg"], outline="")
+        c.create_text(x + GEAR // 2, y + GEAR // 2, text="⚙", font=("Segoe UI Symbol", 11),
+                      fill=T.ACCENT_HI if self.button_colors("gear", "list") else COLORS["head"])
         c.finish()
 
     def _fit(self, text, width, font):
@@ -324,12 +314,27 @@ class BuffOverlay:
             c.create_text(x1 - 6, mid, text=right, anchor="e", fill=right_color,
                           font=bold if row.state in ("warn", "critical") else font)
 
-    def _draw_gear(self, hover):
-        c = self.gear_canvas
-        c.delete("all")
-        on = hover or self.panel_is("list")
-        c.create_text(GEAR // 2, GEAR // 2, text="⚙", fill=T.ACCENT_HI if on else COLORS["head"],
-                      font=("Segoe UI Symbol", 11))
+    # ------------------------------------------------------------ the list's ⚙ (buttons.py)
+
+    def owner(self):
+        return self
+
+    def redraw(self):
+        if self.visible:
+            self.draw()
+
+    def pressed(self, name):
+        if name == "gear":
+            self.toggle_panel("list", self.spot("gear"))
+
+    def follow_pointer(self, x, y):
+        """Every 30 ms (App.watch_clicks): the cursor is at screen (x, y). An overlay takes
+        clicks while it is on one of its buttons."""
+        for part in (self,) + tuple(self.floating):
+            try:
+                part.pointer_at(x, y)
+            except Exception as e:          # (closed meanwhile)
+                log.debug("%s: pointer check failed: %s", self.client.label(), e)
 
     # ------------------------------------------------------------ placing
 
@@ -345,11 +350,8 @@ class BuffOverlay:
         self._place_extras(x, y)
 
     def _place_extras(self, x, y):
-        width = self._dims()[0]
-        self.gear.geometry(f"{GEAR}x{GEAR}+{x + width - GEAR - 3}+{y + (HEAD_H - GEAR) // 2 + 1}")
-        self.gear.lift()
-        if self.panel_is("list"):
-            self.panel.place_by(self.gear)
+        if self.panel_is("list") and "gear" in self.zones:
+            self.panel.place_by(self.spot("gear"))
 
     def _drag_start(self, e):
         if self.unlocked:
@@ -399,9 +401,9 @@ class BuffOverlay:
         self.top.after(150, self.give_back_focus)
 
     def _redraw_gears(self):
-        self._draw_gear(False)
+        self.redraw()
         for f in self.floating:
-            f._draw_gear(False)
+            f.redraw()
 
     # ------------------------------------------------------------ the mouse
 
@@ -414,26 +416,22 @@ class BuffOverlay:
         self.app.unlock_changed(self)
 
     def clickable_windows(self):
-        """The windows that take clicks: the gears and quick settings, and while unlocked the
-        overlays themselves (locked, the mouse goes through them)."""
-        windows = [self.gear] if self.visible else []
-        if self.visible and self.unlocked:
-            windows.append(self.top)
+        """This client's windows that can take clicks: the overlays (on their buttons, or
+        anywhere while unlocked) and the quick settings."""
+        windows = [self.top] if self.visible else []
+        windows += [f.top for f in self.floating if f.visible]
         if self.panel and self.panel.shown:
             windows.append(self.panel.top)
-        for f in self.floating:
-            if f.visible:
-                windows += [f.gear] + f.buttons() + ([f.top] if self.unlocked else [])
         return windows
 
     def pointer_over_us(self, x, y):
-        for w in self.clickable_windows():
-            try:
-                left, top = w.winfo_rootx(), w.winfo_rooty()
-                if w.winfo_viewable() and left <= x < left + w.winfo_width() and top <= y < top + w.winfo_height():
-                    return True
-            except tk.TclError:
-                pass
+        """Whether the cursor at screen (x, y) is where we take clicks: a button, the quick
+        settings, or (unlocked) an overlay."""
+        if self.panel and self.panel.shown and inside(self.panel.top, x, y):
+            return True
+        for part in (self,) + tuple(self.floating):
+            if part.visible and (part.zone_at(x, y) or (self.unlocked and inside(part.top, x, y))):
+                return True
         return False
 
     def outside_click(self, x, y, on_game):
@@ -546,13 +544,8 @@ class BuffOverlay:
             self.draw()
             if not self.visible:
                 self.top.deiconify()
-                self.gear.deiconify()
-                overlay_style(self.gear)
                 self.visible, self.click_through = True, None
-            through = not unlocked
-            if self.click_through != through:
-                self.click_through = through
-                overlay_style(self.top, click_through=through)
+            self.mouse_style()
         else:
             self._hide_list()
         self.bar.show_rows(self.bar_rows)
@@ -564,9 +557,9 @@ class BuffOverlay:
             self.panel.refresh()
 
     def _hide_list(self):
+        self.lose_hover()
         if self.visible:
             self.top.withdraw()
-            self.gear.withdraw()
             self.close_panel("list")
             self.visible = False
 
@@ -583,7 +576,6 @@ class BuffOverlay:
             self.panel.close()
         for f in self.floating:
             f.close()
-        self.gear.destroy()
         self.top.destroy()
 
 

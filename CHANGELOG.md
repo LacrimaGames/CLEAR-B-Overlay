@@ -3,6 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.4
+
+- The equipment durability overlay works on every client: on some, the inventory records hold
+  something other than 0 after the slot number, and every piece was skipped (the overlay never
+  showed).
+- The ⚙ (and the durability overlay's ▾) are drawn inside their overlay instead of being small
+  windows of their own: they can no longer fall behind while an overlay is dragged, hide under
+  it, or snap back into place seconds later. An overlay lets the mouse through to the game
+  except while the cursor is on one of its buttons (or while it is unlocked).
+- A dragged overlay moves at once, and is saved exactly where it was dropped.
+
 ## 1.6.3
 
 - Two monitors: **Show the overlays on every client while one is in front** (Overlays tab, off;

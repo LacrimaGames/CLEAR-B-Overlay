@@ -510,9 +510,21 @@ class DurabilityTracker(unittest.TestCase):
         self.assertTrue(t.searched)
 
     def test_a_record_that_isnt_one_is_skipped(self):
-        bad = struct.pack("<IIII", 40, 1, 40, 7) + bytes(14) + struct.pack("<HH", 20000, 30) + bytes(2)   # not 0 after the slot
+        bad = struct.pack("<IIII", 40, 0, 39, 7) + bytes(14) + struct.pack("<HH", 20000, 30) + bytes(2)   # two slots differ
         t, client = self.tracker({0x1000: bad + record(41, 8, 9000, 10)}, [0x1000, 0x1024], {8: "Ring"})
         self.assertEqual([g.slot for g in t.read(client)], [41])
+
+    def test_the_field_after_the_slot_need_not_be_0(self):
+        # On some clients it holds something else (0x20, 0x94ec5): the piece still counts.
+        odd = struct.pack("<IIII", 40, 0x94EC5, 40, 7) + bytes(14) + struct.pack("<HH", 20000, 30) + bytes(2)
+        t, client = self.tracker({0x1000: odd}, [0x1000], {7: "Top"})
+        self.assertEqual([(g.slot, g.shown, g.most) for g in t.read(client)], [(40, 20, 30)])
+
+    def test_a_record_of_another_item_is_skipped(self):
+        t, client = self.tracker({0x1000: record(40, 7, 21998, 30)}, [0x1000], {7: "Top"})
+        real = t.reads.inventory
+        t.reads.inventory = lambda: {40: (8, 1)} if real() else {}     # the inventory says item 8 is there
+        self.assertEqual(t.read(client), [])
 
     def test_an_unreadable_record_is_skipped(self):
         t, client = self.tracker({0x1000: record(40, 7, 21998, 30)}, [0x1000], {7: "Top"})
@@ -690,3 +702,145 @@ class StatusRecords(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DraggingAnOverlay(unittest.TestCase):
+    """An overlay goes where it is dragged at once, and is saved where it was dropped."""
+
+    def test_moved_at_once_and_saved_where_dropped(self):
+        import types
+        from imagine_overlay.overlays import floating as FL
+
+        class Win:              # a window that, like Windows, reports a move only later
+            def __init__(self):
+                self.at, self.set = (100, 100), []
+
+            def geometry(self, g):
+                self.set.append(g)
+
+            def winfo_x(self):
+                return self.at[0]
+
+            def winfo_y(self):
+                return self.at[1]
+
+            def winfo_width(self):
+                return 300
+
+            def winfo_height(self):
+                return 24
+
+        saved = []
+        f = types.SimpleNamespace(top=Win(), drag=None, dragged_to=None, anchor=(0.5, 0.0),
+                                  position_key="gear_position",
+                                  overlay=types.SimpleNamespace(unlocked=True, client=types.SimpleNamespace(hwnd=0)))
+        settings = {}
+        f.settings = lambda: settings
+        f.app = types.SimpleNamespace(save_settings=lambda: saved.append(1))
+        f.put = FL.Floating.put
+        moved = []
+        real_move = FL.move_window
+        FL.move_window = lambda window, x, y, on_top=True: moved.append((window, x, y, on_top))
+        self.addCleanup(setattr, FL, "move_window", real_move)
+        e = types.SimpleNamespace
+        FL.Floating._drag_start(f, e(x_root=110, y_root=105))
+        FL.Floating._drag_move(f, e(x_root=160, y_root=125))
+        self.assertEqual(moved, [(f.top, 150, 120, False)])     # moved now, not when Tk is idle
+        real = FL.client_origin_and_size
+        FL.client_origin_and_size = lambda hwnd: (0, 0, 1000, 800)
+        try:
+            FL.Floating._drag_end(f, e(x_root=160, y_root=125))
+        finally:
+            FL.client_origin_and_size = real
+        self.assertEqual(settings["gear_position"], [150 + 150 - 500, 120])   # where it was dropped
+        self.assertEqual(saved, [1])
+
+
+class ButtonsInsideTheOverlay(unittest.TestCase):
+    """The ⚙ and ▾ are drawn in the overlay's own window, which lets the mouse through to the
+    game except while the cursor is on one of them (or while unlocked)."""
+
+    def part(self, unlocked=False):
+        import types
+        from imagine_overlay.overlays import buttons as BT
+
+        class Top:
+            def winfo_rootx(self):
+                return 500
+
+            def winfo_rooty(self):
+                return 300
+
+            def winfo_width(self):
+                return 300
+
+            def winfo_height(self):
+                return 24
+
+            def winfo_viewable(self):
+                return True
+
+            def after(self, ms, fn):
+                calls.append(("give back", fn))
+
+        calls, styles = [], []
+        owner = types.SimpleNamespace(unlocked=unlocked, panel_is=lambda kind: False,
+                                      take_focus=lambda w: calls.append("take"), give_back_focus=lambda: None)
+
+        class Part(BT.HasButtons):
+            def owner(self):
+                return owner
+
+            def redraw(self):
+                calls.append("redraw")
+
+            def pressed(self, name):
+                calls.append(("pressed", name))
+
+        p = Part()
+        p.init_buttons()
+        p.top, p.visible, p.drag = Top(), True, None
+        p.zones = {"gear": (279, 3, 297, 21), "arrow": (2, 3, 20, 21)}
+        real = BT.overlay_style
+        BT.overlay_style = lambda top, click_through=False: styles.append(click_through)
+        self.addCleanup(setattr, BT, "overlay_style", real)
+        return p, calls, styles, owner
+
+    def test_the_mouse_goes_through_except_on_a_button(self):
+        p, calls, styles, _ = self.part()
+        p.mouse_style()
+        self.assertEqual(styles, [True])                   # locked, off the buttons: through to the game
+        p.pointer_at(500 + 285, 300 + 10)                  # onto the ⚙
+        self.assertEqual((p.hover, styles[-1]), ("gear", False))
+        self.assertIn("take", calls)                       # the game doesn't see the click
+        p.pointer_at(500 + 150, 300 + 10)                  # off it, still on the overlay
+        self.assertEqual((p.hover, styles[-1]), (None, True))
+        self.assertTrue(any(c[0] == "give back" for c in calls if isinstance(c, tuple)))
+
+    def test_unlocked_it_takes_clicks_everywhere(self):
+        p, calls, styles, _ = self.part(unlocked=True)
+        p.mouse_style()
+        self.assertEqual(styles, [False])
+
+    def test_a_click_on_a_button_presses_it_and_starts_no_drag(self):
+        import types
+        p, calls, styles, _ = self.part(unlocked=True)
+        self.assertTrue(p.press(types.SimpleNamespace(x=5, y=10)))
+        self.assertIn(("pressed", "arrow"), calls)
+        self.assertFalse(p.press(types.SimpleNamespace(x=150, y=10)))     # elsewhere: a drag may start
+
+    def test_the_hover_redraws_only_on_a_change(self):
+        p, calls, styles, _ = self.part()
+        p.pointer_at(785, 310)
+        p.pointer_at(786, 311)
+        self.assertEqual(calls.count("redraw"), 1)
+
+    def test_a_hidden_overlay_has_no_buttons(self):
+        p, calls, styles, _ = self.part()
+        p.visible = False
+        self.assertIsNone(p.zone_at(785, 310))
+
+    def test_its_quick_panel_is_placed_by_the_button(self):
+        p, *_ = self.part()
+        spot = p.spot("arrow")
+        self.assertEqual((spot.winfo_rootx(), spot.winfo_rooty()), (502, 303))

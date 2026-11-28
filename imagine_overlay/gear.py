@@ -3,7 +3,7 @@ maximum durability and its name.
 
 What the game keeps (reading only):
 
-- Each item in the inventory has a record: inventory slot (u32), 0, the slot again, the item
+- Each item in the inventory has a record: inventory slot (u32), a u32 that is often 0 (not on every client), the slot again, the item
   number (u32), its instance number, ..., at +24 the count, at +30 the current durability in
   thousandths (u16; 21998 is 21.998, shown in game as 21), at +32 the maximum durability (u16;
   what repair kits win back). Items without durability have 0 there.
@@ -282,8 +282,8 @@ class Tracker:
                 raw = client.mem.read(address, MAX_AT + 4)
             except Exception:
                 continue
-            slot, zero, again, item = struct.unpack_from("<IIII", raw)
-            if zero or slot != again or inventory.get(slot, (None,))[0] != item:
+            slot, _, again, item = struct.unpack_from("<IIII", raw)     # (the 2nd is not always 0)
+            if slot != again or inventory.get(slot, (None,))[0] != item:
                 continue                                  # not an item record
             dur = parse(raw)
             if dur is not None:

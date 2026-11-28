@@ -1316,6 +1316,77 @@ class QuickPanels(unittest.TestCase):
             root.destroy()
 
 
+class OneWindowPerOverlay(unittest.TestCase):
+    def test_the_durability_overlay_draws_its_buttons_in_its_own_window(self):
+        import types
+        from imagine_overlay import app as A, gear as GR
+        from imagine_overlay.overlays import floating as FL, gear_frame as GF
+        root = tk.Tk()
+        root.withdraw()
+        real = FL.client_origin_and_size
+        FL.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)     # off screen
+        try:
+            s = dict(A.CHARACTER_DEFAULTS)
+            opened = []
+            app = types.SimpleNamespace(root=root)
+            overlay = types.SimpleNamespace(
+                app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False, settings=lambda: s,
+                watch_focus=lambda w: None, panel_is=lambda kind: False, close_panel=lambda kind: None,
+                toggle_panel=lambda kind, by: opened.append((kind, by.winfo_rootx() - f.top.winfo_rootx())),
+                take_focus=lambda w: None, give_back_focus=lambda: None)
+            f = GF.GearFrame(overlay)
+            f.items = [GR.Gear(40, 1, "Ring", 5.9, 15)]
+            f.waiting = False
+            f.show()
+            root.update()
+            self.assertTrue(f.visible)
+            self.assertEqual(f.windows(), [f.top])                 # no windows for the buttons
+            self.assertEqual(set(f.zones), {"gear", "arrow"})
+            texts = [f.canvas.itemcget(i, "text") for i in f.canvas.find_all()
+                     if f.canvas.type(i) == "text" and f.canvas.itemcget(i, "state") != "hidden"]
+            self.assertIn("⚙", texts)
+            self.assertIn("▾", texts)
+            self.assertTrue(f.click_through)                        # locked: the mouse goes through
+            x0, y0, x1, y1 = f.zones["arrow"]
+            f.press(types.SimpleNamespace(x=x0 + 3, y=y0 + 3))
+            self.assertEqual(opened, [("gear_list", x0)])           # its panel, by the ▾
+            f.hide()
+            self.assertFalse(f.visible)
+            f.close()
+        finally:
+            FL.client_origin_and_size = real
+            root.destroy()
+
+    def test_the_buff_list_draws_its_gear_in_its_header(self):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay import theme as T
+        from imagine_overlay.buffs import overlay as OV
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            s = dict(A.CHARACTER_DEFAULTS)
+            o = OV.BuffOverlay.__new__(OV.BuffOverlay)       # just the list: no reading, no other overlays
+            o.app = types.SimpleNamespace(root=root)
+            o.client = types.SimpleNamespace(label=lambda: "Hero", hwnd=0)
+            o.fonts, o.fitted, o.sections, o.panel, o.floating, o.unlocked = {}, {}, [], None, (), False
+            o.visible = True
+            o.init_buttons()
+            o.settings = lambda: s
+            o.top = tk.Toplevel(root)
+            o.canvas = T.ReusingCanvas(o.top, width=200, height=20)
+            o.canvas.pack()
+            o.draw()
+            x0, y0, x1, y1 = o.zones["gear"]
+            self.assertEqual(x1, s["list_width"] - 3)          # in the header, on the right
+            opened = []
+            o.toggle_panel = lambda kind, by: opened.append(kind)
+            o.press(types.SimpleNamespace(x=x0 + 2, y=y0 + 2))
+            self.assertEqual(opened, ["list"])
+        finally:
+            root.destroy()
+
+
 class DungeonRuns(unittest.TestCase):
     S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
          "dps_demon": "included"}

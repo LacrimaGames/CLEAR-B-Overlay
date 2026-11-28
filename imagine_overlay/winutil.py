@@ -178,11 +178,13 @@ def bring_to_front(toplevel):
     toplevel.focus_force()
 
 
-def move_window(toplevel, x, y):
-    """Move a Tk toplevel to screen (x, y), on top, without activating it."""
+def move_window(toplevel, x, y, on_top=True):
+    """Move a Tk toplevel to screen (x, y), on top (or, not `on_top`, where it is in the
+    order of windows), without activating it."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
-    HWND_TOPMOST, SWP_NOSIZE, SWP_NOACTIVATE = -1, 0x1, 0x10
-    user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+    HWND_TOPMOST, SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = -1, 0x1, 0x4, 0x10
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0,
+                        SWP_NOSIZE | SWP_NOACTIVATE | (0 if on_top else SWP_NOZORDER))
 
 
 def overlay_style(toplevel, click_through=False):

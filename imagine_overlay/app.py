@@ -1204,8 +1204,12 @@ class App:
         try:
             user32 = ctypes.windll.user32
             down = any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02))   # left, right
+            x, y = self.root.winfo_pointerxy()
+            if not down:          # (not mid-click or mid-drag: what takes the click stays put)
+                for client in list(self.clients.values()):
+                    if client.buffs:      # an overlay takes clicks while the cursor is on its buttons
+                        client.buffs.follow_pointer(x, y)
             if down and not self.mouse_down:
-                x, y = self.root.winfo_pointerxy()
                 under = user32.GetAncestor(user32.WindowFromPoint(ctypes.wintypes.POINT(x, y)), 2)  # GA_ROOT
                 for client in list(self.clients.values()):
                     if client.buffs:

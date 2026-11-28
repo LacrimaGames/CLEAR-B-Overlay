@@ -6,11 +6,9 @@ turns into a blinking warning, "Warning: Grid Top at 7 / 30", and the piece show
 durability is read from the client's memory (gear.py); nothing is clicked.
 """
 import time
-import tkinter as tk
 
 from .. import gear as GR
 from .. import theme as T
-from ..winutil import overlay_style
 from .floating import COLORS, GEAR, Floating
 
 PAD = 8
@@ -33,22 +31,7 @@ class GearFrame(Floating):
         self.waiting = True          # the first read hasn't come back yet
         self.read_at = 0.0
         # the ▾ at the left of the line opens and closes the list of pieces (a quick panel, like
-        # the ⚙'s; a click into the game closes it too). The overlay lets
-        # clicks through to the game, so, like the ⚙, it is a small window of its own.
-        self.arrow = tk.Toplevel(self.app.root)
-        self.arrow.title(self.title + " list")
-        self.arrow.overrideredirect(True)
-        self.arrow.attributes("-topmost", True)
-        self.arrow_canvas = tk.Canvas(self.arrow, bd=0, highlightthickness=0, bg=COLORS["bg"],
-                                      width=GEAR, height=GEAR, cursor="hand2")
-        self.arrow_canvas.pack()
-        self.arrow_canvas.bind("<Enter>", lambda e: self._draw_arrow(True))
-        self.arrow_canvas.bind("<Leave>", lambda e: self._draw_arrow(False))
-        self.arrow_canvas.bind("<Button-1>", lambda e: overlay.toggle_panel("gear_list", self.arrow))
-        overlay.watch_focus(self.arrow_canvas)
-        self._draw_arrow(False)
-        self.arrow.update_idletasks()
-        self.arrow.withdraw()
+        # the ⚙'s; a click into the game closes it too): a button drawn in the line (buttons.py)
 
     def enabled(self):
         return self.settings()["gear_enabled"]
@@ -64,51 +47,24 @@ class GearFrame(Floating):
         self.items = tracker.read(client)
         self.waiting = not self.items and (tracker.scanning or not tracker.searched)
 
-    def _draw_arrow(self, hover):
-        c = self.arrow_canvas
-        c.delete("all")
-        c.configure(bg=LOW_BG if GR.low(self.items, self.settings()) and not self.blink_off() else COLORS["bg"])
-        on = hover or self.overlay.panel_is("gear_list")
-        c.create_text(GEAR // 2, GEAR // 2, text="▾", fill=T.ACCENT_HI if on else "#c9a24a",
-                      font=("Segoe UI Symbol", 11))
+    def paint_buttons(self, c, w):
+        super().paint_buttons(c, w)
+        x, y = 2, (self.first_line - GEAR) // 2 + 1
+        self.zones["arrow"] = (x, y, x + GEAR, y + GEAR)
+        low = GR.low(self.items, self.settings()) and not self.blink_off()
+        c.create_rectangle(x, y, x + GEAR - 1, y + GEAR - 1, fill=LOW_BG if low else COLORS["bg"], outline="")
+        c.create_text(x + GEAR // 2, y + GEAR // 2, text="▾", font=("Segoe UI Symbol", 11),
+                      fill=T.ACCENT_HI if self.button_colors("arrow", "gear_list") else "#c9a24a")
 
-    def _draw_gear(self, hover):
-        super()._draw_gear(hover)
-        if hasattr(self, "arrow_canvas"):       # (the base class draws its gear before the arrow exists)
-            self._draw_arrow(False)        # (redrawn with the gears when a panel opens or closes)
-
-    def buttons(self):
-        """The small windows that take clicks, besides the ⚙."""
-        return [self.arrow]
-
-    def _place_gear(self, x=None, y=None, w=None):
-        super()._place_gear(x, y, w)
-        if x is None:
-            x, y = self.top.winfo_x(), self.top.winfo_y()
-        self.arrow.geometry(f"{GEAR}x{GEAR}+{x + 2}+{y + (self.first_line - GEAR) // 2 + 1}")
-        self.arrow.lift()
-
-    def show(self):
-        super().show()
-        if self.visible and self.arrow.state() == "withdrawn":
-            self.arrow.deiconify()
-            overlay_style(self.arrow)        # (placed by the show above, with the ⚙)
-        elif not self.visible:
-            self.arrow.withdraw()
-        if self.visible:
-            self._draw_arrow(False)
+    def pressed(self, name):
+        if name == "arrow":
+            self.overlay.toggle_panel("gear_list", self.spot("arrow"))
+        else:
+            super().pressed(name)
 
     def hide(self):
         super().hide()
-        self.arrow.withdraw()
         self.overlay.close_panel("gear_list")
-
-    def windows(self):
-        return super().windows() + ([self.arrow] if self.visible else [])
-
-    def close(self):
-        self.arrow.destroy()
-        super().close()
 
     def has_content(self):
         return bool(self.items) or self.waiting       # while the first search runs: "reading..."
