@@ -844,3 +844,121 @@ class ButtonsInsideTheOverlay(unittest.TestCase):
         p, *_ = self.part()
         spot = p.spot("arrow")
         self.assertEqual((spot.winfo_rootx(), spot.winfo_rooty()), (502, 303))
+
+
+class DeletingACharacter(unittest.TestCase):
+    """The ✕ (or right click) by a character on the left forgets it, after asking."""
+
+    def app(self, answer=True, logged_in=False):
+        import types
+        from imagine_overlay import app as A, portrait as PT
+        from imagine_overlay.dps.history import History
+        from imagine_overlay.dps.records import Records
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        real_folder, real_box = PT.FOLDER, A.messagebox
+        PT.FOLDER = d
+        asked = []
+        A.messagebox = types.SimpleNamespace(askyesno=lambda *a, **k: asked.append(a) or answer,
+                                             showinfo=lambda *a, **k: asked.append(("info",) + a))
+        self.addCleanup(setattr, PT, "FOLDER", real_folder)
+        self.addCleanup(setattr, A, "messagebox", real_box)
+        history = History(os.path.join(d, "history.json"))
+        records = Records(os.path.join(d, "records.json"), history=history)
+        app = types.SimpleNamespace(
+            settings={"characters": {"Hero": {"level": 90}, "Other": {"level": 50}}}, current="Hero",
+            root=None, dps_history=history, dps_records=records, saved=[], views=[], clients={})
+        app.save_settings = lambda: app.saved.append(1)
+        app._client_of = lambda name: object() if logged_in else None
+        app._refresh_view = lambda: app.views.append(app.current)
+        app._layout = lambda: None
+        history.data["Hero"] = [{"x": 1}]
+        records.data["Hero"] = {"enc": []}
+        with open(PT.path_of("Hero"), "wb") as f:
+            f.write(b"png")
+        return app, asked, PT
+
+    def test_everything_about_it_is_forgotten(self):
+        from imagine_overlay import app as A
+        app, asked, PT = self.app()
+        A.App._delete_character(app, "Hero")
+        self.assertEqual(list(app.settings["characters"]), ["Other"])
+        self.assertNotIn("Hero", app.dps_history.data)
+        self.assertNotIn("Hero", app.dps_records.data)
+        self.assertFalse(os.path.exists(PT.path_of("Hero")))
+        self.assertIsNone(app.current)              # the list then picks another
+        self.assertEqual(len(asked), 1)             # asked first
+
+    def test_no_keeps_everything(self):
+        from imagine_overlay import app as A
+        app, asked, PT = self.app(answer=False)
+        A.App._delete_character(app, "Hero")
+        self.assertIn("Hero", app.settings["characters"])
+        self.assertIn("Hero", app.dps_history.data)
+        self.assertTrue(os.path.exists(PT.path_of("Hero")))
+        self.assertEqual(app.saved, [])
+
+    def test_not_while_logged_in(self):
+        from imagine_overlay import app as A
+        app, asked, PT = self.app(logged_in=True)
+        A.App._delete_character(app, "Hero")
+        self.assertIn("Hero", app.settings["characters"])
+        self.assertEqual(asked[0][0], "info")       # told to log out first, not asked
+
+    def test_one_without_a_picture_or_fights(self):
+        from imagine_overlay import app as A
+        app, asked, PT = self.app()
+        A.App._delete_character(app, "Other")
+        self.assertEqual(list(app.settings["characters"]), ["Hero"])
+        self.assertEqual(app.current, "Hero")       # the one shown stays
+
+    def test_nothing_of_the_others_changes(self):
+        import copy, json
+        from imagine_overlay import app as A
+        app, asked, PT = self.app()
+        app.settings["characters"]["Other"] = {"level": 50, "buff_watch_you": [1, 2], "gear_position": [3, 4]}
+        app.dps_history.data["Other"] = [{"y": 2}]
+        app.dps_records.data["Other"] = {"Dungeon": [{"total": 1, "seconds": 2}]}
+        app.dps_history._save()
+        app.dps_records._save()
+        with open(PT.path_of("Other"), "wb") as f:
+            f.write(b"other png")
+        before = copy.deepcopy(app.settings["characters"]["Other"])
+        A.App._delete_character(app, "Hero")
+        self.assertEqual(app.settings["characters"], {"Other": before})
+        with open(app.dps_history.path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"Other": [{"y": 2}]})
+        with open(app.dps_records.path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"Other": {"Dungeon": [{"total": 1, "seconds": 2}]}})
+        with open(PT.path_of("Other"), "rb") as f:
+            self.assertEqual(f.read(), b"other png")
+
+    def test_a_picture_another_name_shares_is_kept(self):
+        from imagine_overlay import app as A
+        app, asked, PT = self.app()
+        app.settings["characters"] = {"ミロ": {}, "テスト": {}}     # both "_.png"
+        app.current = None
+        with open(PT.path_of("ミロ"), "wb") as f:
+            f.write(b"png")
+        self.assertEqual(PT.path_of("ミロ"), PT.path_of("テスト"))
+        A.App._delete_character(app, "ミロ")
+        self.assertTrue(os.path.exists(PT.path_of("テスト")))
+        A.App._delete_character(app, "テスト")     # the last one using it: gone
+        self.assertFalse(os.path.exists(PT.path_of("テスト")))
+
+    def test_files_that_could_not_be_read_are_never_overwritten(self):
+        from imagine_overlay import app as A
+        from imagine_overlay.dps.history import History
+        from imagine_overlay.dps.records import Records
+        app, asked, PT = self.app()
+        d = os.path.dirname(app.dps_history.path)
+        damaged = b'{"Other": [ broken'
+        for name in ("h2.json", "r2.json"):
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(damaged)
+        app.dps_history = History(os.path.join(d, "h2.json"))         # unreadable: starts empty
+        app.dps_records = Records(os.path.join(d, "r2.json"))
+        A.App._delete_character(app, "Hero")
+        for name in ("h2.json", "r2.json"):
+            with open(os.path.join(d, name), "rb") as f:
+                self.assertEqual(f.read(), damaged)                  # untouched, still there to recover

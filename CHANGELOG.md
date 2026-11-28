@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.5
+
+- Delete a character on the left: point at it and click the ✕ on its right, or right-click it.
+  After asking, it forgets that character's settings, picture, fights and top 3 parses, and
+  nothing of any other character. Not while it is logged in.
+- Forgetting a character's fights or top parses (DPS meter tab, and the delete above) no longer
+  saves over a dps_history.json or dps_records.json that couldn't be read at start-up.
+
 ## 1.6.4
 
 - The equipment durability overlay works on every client: on some, the inventory records hold

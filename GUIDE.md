@@ -51,6 +51,11 @@ On the left: your characters (a green dot means logged in), then the **Guide** (
 the version and **Check now**, which looks for an update right away. The app's own settings
 are in the [Settings tab](#settings-tab).
 
+**Deleting a character**: point at it on the left and click the **✕** on its right (or right-click
+it, *Delete*). After asking, this forgets everything kept about that character: its settings,
+its picture, its fights and its top 3 parses. Your other characters are not touched. Not while
+it is logged in; log out of it first. Logging in as it again starts it with new settings.
+
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
 icon, which Windows treats as closing) quits the app.
 

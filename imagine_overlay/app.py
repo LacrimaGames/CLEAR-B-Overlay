@@ -771,9 +771,20 @@ class App:
                 n.pack(anchor="w")
                 sub = T.label(text, "", bg=T.SIDEBAR, fg=T.FAINT, font=T.FONT_SMALL)
                 sub.pack(anchor="w")
+                # delete: a ✕ at the right while the cursor is on the row, and on a right click
+                bin_ = T.label(f, "", bg=T.SIDEBAR, fg=T.FAINT, font=("Segoe UI Symbol", 10), cursor="hand2")
+                bin_.pack(side="right", padx=(0, 8))
+                bin_.bind("<Button-1>", lambda e, nm=name: self._delete_character(nm))
+                bin_.bind("<Enter>", lambda e, b=bin_: b.configure(fg=T.RED))
+                bin_.bind("<Leave>", lambda e, b=bin_: b.configure(fg=T.FAINT))
                 for w in (f, bar, dot, text, n, sub):
                     w.bind("<Button-1>", lambda e, nm=name: self._select(nm))
-                self.char_rows[name] = {"frame": f, "bar": bar, "dot": dot, "parts": (f, dot, text, n, sub), "sub": sub}
+                for w in (f, bar, dot, text, n, sub, bin_):
+                    w.bind("<Button-3>", lambda e, nm=name: self._character_menu(e, nm))
+                f.bind("<Enter>", lambda e, b=bin_: b.configure(text="✕"))
+                f.bind("<Leave>", lambda e, b=bin_, row=f: self._leave_row(row, b))
+                self.char_rows[name] = {"frame": f, "bar": bar, "dot": dot, "parts": (f, dot, text, n, sub, bin_),
+                                        "sub": sub}
         if self.current not in names:
             self.current = None
             if names:
@@ -788,6 +799,58 @@ class App:
             row["bar"].configure(bg=T.ACCENT_HI if selected else T.SIDEBAR)
             row["dot"].configure(fg=T.GREEN if online else T.FAINT)
             row["sub"].configure(text="in game" if online else "offline")
+
+    def _leave_row(self, row, bin_):
+        """The ✕ hides once the cursor is off the row (not just onto one of its parts)."""
+        x, y = row.winfo_pointerxy()
+        under = row.winfo_containing(x, y)
+        while under is not None and under is not row:
+            under = under.master
+        if under is None:
+            bin_.configure(text="")
+
+    def _character_menu(self, e, name):
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=f"Delete {name}...", command=lambda: self._delete_character(name))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _delete_character(self, name):
+        """Forget a character: its settings, its picture, its fights and its top parses. Not
+        while it is logged in (its overlays would make its settings again at once)."""
+        if self._client_of(name):
+            messagebox.showinfo(APP_NAME, f"{name} is logged in. Log out of {name} first, then delete it.",
+                                parent=self.root)
+            return
+        if not messagebox.askyesno(
+                APP_NAME, f"Delete {name}?\n\nThis forgets everything CLEAR-B Overlay keeps about {name}: its "
+                          "settings (watched buffs, overlay places and sizes, repair settings, classes), its "
+                          "picture, its fights and its top 3 parses on every dungeon and boss.\n\n"
+                          "This can't be undone. If you log in as it again, it starts with new settings.",
+                icon="warning", default="no", parent=self.root):
+            return
+        self.settings["characters"].pop(name, None)
+        self.save_settings()
+        self.dps_history.clear(name)
+        self.dps_records.forget(name)
+        picture = PT.path_of(name)
+        # Picture files are named after the letters and digits of a name only, so another
+        # character can share the file ("ミロ" and "テスト" both make "_.png"): kept for it then.
+        others = set(self.settings["characters"]) | {c.name for c in self.clients.values() if c.name}
+        if not any(PT.path_of(n) == picture for n in others if n != name):
+            try:
+                os.remove(picture)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                log.warning("can't delete a deleted character's picture: %s", e)
+        log.info("character deleted")
+        if self.current == name:
+            self.current = None
+        self._refresh_view()
+        self._layout()
 
     def _refresh_view(self):
         self._refresh_sidebar()

@@ -95,8 +95,10 @@ class Records:
         return None
 
     def forget(self, name):
-        self.data.pop(name, None)
-        self._save()
+        """Forget `name`'s top parses. Saved only if it had any: a file that couldn't be read
+        at start-up (self.data empty) is never overwritten by this."""
+        if self.data.pop(name, None) is not None:
+            self._save()
 
     def _save(self):
         self.version += 1
