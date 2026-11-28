@@ -673,7 +673,7 @@ class NeverDropOrSell(unittest.TestCase):
                     code = f.read()
                 self.assertIsNone(never.search(code), path)
                 self.assertEqual(len(re.findall(r"G\.Game\(", code)),
-                                 len(re.findall(r"S\.(?:SafeGame|ReadOnlyGame)\(G\.Game\(", code)), path)
+                                 len(re.findall(r"S\.(?:SafeGame|ReadOnlyGame|MixGame)\(G\.Game\(", code)), path)
                 self.assertEqual(len(re.findall(r"I\.Input\(", code)),
                                  len(re.findall(r"SafeInput\(g, g\._input or I\.Input\(", code)), path)
 

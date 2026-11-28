@@ -1,0 +1,537 @@
+"""The Auto mixing tab: pick a recipe, Start, and the character in the list on the left mixes it
+until the ingredients run out. While it mixes, a small click-through bar over the game shows how
+far it is, and Escape (pressed anywhere: the game has the focus) stops it after the current mix.
+
+The + window learns a new recipe from ONE test mix of inventory slots 1 and 2.
+"""
+import ctypes
+import logging
+import os
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from .. import theme as T
+from ..storage import DATA_DIR, atomic_write
+from ..winutil import client_origin_and_size, move_window, overlay_style
+from . import core
+
+log = logging.getLogger("mixer")
+
+RECIPES_PATH = os.path.join(DATA_DIR, "mixer_recipes.json")
+VK_ESCAPE = 0x1B
+POLL_MS = 100
+INVENTORY_MS = 1500           # how often the "enough for" line re-reads the inventory
+
+HINTS = {
+    "Orb of Swiftness": "4 + 4 Orb of Rapidity. One stack is enough: it splits it evenly in two (with the "
+                        "inventory's Split, into the first free slot).",
+    "Hustle Drink": "7 Orb of Swiftness + 20 Taurine Drink.",
+    "Hyper Gemstone": "7 Orb of Swiftness + 3 Precious Egg. Precious Eggs cost MF: buy them yourself, it never "
+                      "does. Put the Precious Eggs and the Orbs of Swiftness in slots 1 and 2 (the first two "
+                      "slots, top left).",
+}
+
+
+def escape_pressed():
+    """True if Escape went down since the last call (anywhere: the game has the focus)."""
+    return bool(ctypes.windll.user32.GetAsyncKeyState(VK_ESCAPE) & 0x8001)
+
+
+def hint_for(name):
+    if name in HINTS:
+        return HINTS[name]
+    (a, na), (b, nb) = core.RECIPES[name][0]
+    if a == b:
+        return (f"{na} + {nb} {core.item_name(a)} (learned with +). One stack is enough: it splits it in two "
+                "(with the inventory's Split, into the first free slot).")
+    return (f"{na} {core.item_name(a)} + {nb} {core.item_name(b)} (learned with +). Put them in slots 1 and 2 "
+            "(the first two slots, top left).")
+
+
+class ProgressBar(tk.Toplevel):
+    """A small bar floating over the top of the game window while it mixes: always on top,
+    never takes the focus, and clicks go through it to the game."""
+    WIDTH, HEIGHT = 300, 54
+
+    def __init__(self, master, hwnd, title):
+        super().__init__(master)
+        self.hwnd = hwnd
+        self.overrideredirect(True)
+        self.configure(bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+        self.attributes("-alpha", 0.9)
+        self.title_label = tk.Label(self, text=title, fg=T.TEXT, bg=T.CARD, font=T.FONT_BOLD)
+        self.title_label.pack(fill="x", padx=8, pady=(5, 2))
+        self.canvas = tk.Canvas(self, height=8, bg=T.CARD_HI, highlightthickness=0)
+        self.canvas.pack(fill="x", padx=8)
+        self.fill = self.canvas.create_rectangle(0, 0, 0, 8, fill=T.ACCENT_HI, width=0)
+        tk.Label(self, text="Escape stops it after this mix", fg=T.MUTED, bg=T.CARD,
+                 font=T.FONT_SMALL).pack(fill="x", padx=8, pady=(2, 4))
+        self.attributes("-topmost", True)
+        self.geometry(f"{self.WIDTH}x{self.HEIGHT}+{self.where()[0]}+{self.where()[1]}")
+        self.update_idletasks()
+        overlay_style(self, click_through=True)
+        self.deiconify()
+        self.lift()
+        self.follow()
+
+    def where(self):
+        """Centred over the top of the game window (or the screen, if it can't be found)."""
+        try:
+            x, y, w, _ = client_origin_and_size(self.hwnd)
+            if w > 0:
+                return x + (w - self.WIDTH) // 2, y + 40
+        except Exception:
+            pass
+        return (self.winfo_screenwidth() - self.WIDTH) // 2, 40
+
+    def follow(self):
+        try:
+            move_window(self, *self.where())
+        except Exception:
+            pass
+        self.after(1000, self.follow)       # the game window may move, or cover it
+
+    def set(self, fraction, text):
+        fraction = max(0.0, min(1.0, fraction))
+        self.title_label.configure(text=text)
+        self.canvas.coords(self.fill, 0, 0, int(self.canvas.winfo_width() * fraction), 8)
+
+
+class _QueueHandler(logging.Handler):
+    def __init__(self, q):
+        super().__init__()
+        self.q = q
+
+    def emit(self, record):
+        self.q.put(("log", self.format(record)))
+
+
+class MixerPage:
+    """The Auto mixing tab of the app's window (app.App)."""
+
+    def __init__(self, app, parent):
+        self.app = app
+        self.running = None           # the Client mixing now
+        self.stop = None
+        self.bar = None
+        self.first_left = None
+        self.q = queue.Queue()
+        self.learned = core.load_recipes(RECIPES_PATH)
+        handler = _QueueHandler(self.q)
+        handler.setFormatter(logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S"))
+        logging.getLogger("mixer").addHandler(handler)
+        logging.getLogger("mixer").setLevel(logging.INFO)
+
+        s = app.settings
+        self.frame, content = T.scrolled(parent)
+        body = app._section(content, "Auto mixing",
+                            "Repeats an Item Mix recipe on this character until the ingredients run out, at "
+                            "about 0.75 s a mix: it opens PC → Item Mix, puts the two ingredients in, mixes and "
+                            "starts again. It uses your mouse in the game, so hands off while it mixes. It only "
+                            "ever clicks in the mix window, the PC menu and the Taurine Drink vendor's windows, "
+                            "never drags an item and never clicks in your inventory.")
+        T.label(body, "Recipe").grid(row=2, column=0, sticky="w", pady=3)
+        self.v_recipe = tk.StringVar()
+        self.recipe_box = ttk.Combobox(body, textvariable=self.v_recipe, state="readonly", width=30)
+        self.recipe_box.grid(row=2, column=1, sticky="w", pady=3)
+        self.recipe_box.bind("<<ComboboxSelected>>", lambda e: self.recipe_changed())
+        buttons = tk.Frame(body, bg=T.CARD)
+        buttons.grid(row=2, column=2, sticky="w", padx=(6, 0))
+        ttk.Button(buttons, text="+ Learn a recipe", style="Small.TButton", command=self.add_recipe).pack(side="left")
+        self.forget_button = ttk.Button(buttons, text="Forget it", style="Small.TButton", command=self.forget)
+        self.forget_button.pack(side="left", padx=(4, 0))
+        T.label(body, "Mixes (0 = until it runs out)").grid(row=3, column=0, sticky="w", pady=3)
+        self.v_mixes = tk.StringVar(value=str(s.get("mix_count", 0)))
+        entry = ttk.Entry(body, textvariable=self.v_mixes, width=8, justify="right")
+        entry.grid(row=3, column=1, sticky="w", pady=3)
+        entry.bind("<FocusOut>", lambda _: self.save())
+        entry.bind("<Return>", lambda _: self.save())
+        self.v_buy = tk.BooleanVar(value=s.get("mix_buy_taurine", True))
+        self.buy_box = ttk.Checkbutton(body, text="Buy the Taurine Drinks it needs first (stand next to the "
+                                                  "Taurine Drink vendor)", style="Card.TCheckbutton",
+                                       variable=self.v_buy, command=self.save)
+        self.buy_box.grid(row=4, column=0, columnspan=4, sticky="w", pady=3)
+        self.hint = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
+        self.hint.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        self.need = T.paragraph(body, "", fg=T.TEXT)
+        self.need.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        row = tk.Frame(body, bg=T.CARD)
+        row.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        self.start_button = ttk.Button(row, text="Start", style="Accent.TButton", command=self.start)
+        self.start_button.pack(side="left")
+        self.stop_button = ttk.Button(row, text="Stop", style="Ghost.TButton", command=self.request_stop,
+                                      state="disabled")
+        self.stop_button.pack(side="left", padx=6)
+        self.status = T.label(row, "", fg=T.MUTED)
+        self.status.pack(side="left", padx=8)
+        self.progress = tk.Canvas(body, height=6, bg=T.CARD_HI, highlightthickness=0)
+        self.progress.grid(row=8, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        self.progress_fill = self.progress.create_rectangle(0, 0, 0, 6, fill=T.ACCENT_HI, width=0)
+        body.columnconfigure(3, weight=1)
+
+        body = app._section(content, "Log")
+        self.log = tk.Text(body, height=12, wrap="word", state="disabled", bg=T.CARD_HI, fg=T.TEXT,
+                           relief="flat", font=("Consolas", 9), padx=8, pady=6, highlightthickness=0)
+        self.log.grid(row=1, column=0, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+
+        self.fill_recipes(s.get("mix_recipe"))
+        self.frame.after(POLL_MS, self.poll)
+        self.frame.after(INVENTORY_MS, self.watch_inventory)
+
+    # ---------------------------------------------------------------- helpers
+    def client(self):
+        """The character picked on the left, if its game client is open."""
+        return self.app._client_of(self.app.current) if self.app.current else None
+
+    def busy(self):
+        return self.running is not None
+
+    def write(self, text):
+        self.log.configure(state="normal")
+        self.log.insert("end", text + "\n")
+        lines = int(self.log.index("end-1c").split(".")[0])
+        if lines > 500:
+            self.log.delete("1.0", f"{lines - 500}.0")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def mixes(self):
+        try:
+            return max(0, int(self.v_mixes.get().replace(",", "").strip() or 0))
+        except ValueError:
+            return 0
+
+    def save(self):
+        s = self.app.settings
+        s["mix_recipe"], s["mix_count"], s["mix_buy_taurine"] = self.v_recipe.get(), self.mixes(), bool(self.v_buy.get())
+        self.v_mixes.set(str(s["mix_count"]))
+        self.app.save_settings()
+        self.show_needed()
+
+    def fill_recipes(self, pick=None):
+        names = list(core.RECIPES)
+        self.recipe_box.configure(values=names)
+        self.v_recipe.set(pick if pick in core.RECIPES else names[0])
+        self.recipe_changed(save=False)
+
+    def recipe_changed(self, save=True):
+        name = self.v_recipe.get()
+        self.hint.configure(text=hint_for(name))
+        if core.RECIPES[name] == core.BUILT_IN["Hustle Drink"]:
+            self.buy_box.grid()
+        else:
+            self.buy_box.grid_remove()
+        self.forget_button.configure(state="disabled" if name in core.BUILT_IN else "normal")
+        if save:
+            self.save()
+        else:
+            self.show_needed()
+
+    def inventory(self, client):
+        """{slot: (item, count)} of the client's inventory (reading only)."""
+        return client.reads.inventory() or {}
+
+    def show_needed(self):
+        """How many mixes the inventory allows; for Hyper Gemstone, how many Precious Eggs to buy."""
+        client = self.client()
+        if not client or not client.name:
+            self.need.configure(text="Log in with this character to mix." if self.app.current else "")
+            self.start_button.configure(state="disabled")
+            return
+        if not self.busy():
+            self.start_button.configure(state="normal")
+        try:
+            slots = self.inventory(client)
+        except Exception as e:
+            self.need.configure(text=f"Can't read the inventory: {e}")
+            return
+        name, mixes = self.v_recipe.get(), self.mixes()
+        can = core.possible(slots, name)
+        lines = [f"Enough for {can:,} mix{'es' if can != 1 else ''}." if can else "Not enough for one mix."]
+        if core.RECIPES[name] == core.BUILT_IN["Hyper Gemstone"]:
+            short = core.missing(slots, name, mixes)
+            if short.get(core.PRECIOUS_EGG):
+                lines.append(f"Buy {short[core.PRECIOUS_EGG]:,} Precious Eggs (MF) for "
+                             f"{mixes or 'all these'} mixes.")
+            if short.get(core.SWIFTNESS):
+                lines.append(f"{short[core.SWIFTNESS]:,} Orbs of Swiftness short for {mixes} mixes.")
+        self.need.configure(text=" ".join(lines))
+
+    def watch_inventory(self):
+        try:
+            if self.app.tab == "mixing" and not self.busy():
+                self.show_needed()
+        except Exception:
+            log.debug("inventory check failed", exc_info=True)
+        self.frame.after(INVENTORY_MS, self.watch_inventory)
+
+    # ---------------------------------------------------------------- learned recipes
+    def add_recipe(self):
+        client = self.client()
+        if self.busy():
+            self.write("Wait for the mixing to finish first.")
+        elif self.app.busy is not None:
+            self.write("Wait for Repair All to finish first.")
+        elif not client or not client.name:
+            self.write("Log in with this character first.")
+        else:
+            LearnWindow(self, client)
+
+    def learned_recipe(self, info):
+        """The + window's test mix worked: add (or replace) the recipe and pick it."""
+        name = info["name"]
+        if name in core.BUILT_IN:
+            name = f"{name} (learned)"
+        try:
+            core.save_recipe(RECIPES_PATH, name, info["a"], info["na"], info["b"], info["nb"], info["result"],
+                             atomic_write)
+        except OSError as e:
+            self.write(f"Couldn't save the recipe: {e}")
+            core.RECIPES[name] = (((info["a"], info["na"]), (info["b"], info["nb"])), info["result"])
+        self.fill_recipes(name)
+        self.save()
+        self.write(f"New recipe: {name} = {info['na']} {core.item_name(info['a'])} + {info['nb']} "
+                   f"{core.item_name(info['b'])} (the test mix made {info['made']}).")
+
+    def forget(self):
+        name = self.v_recipe.get()
+        if name in core.BUILT_IN or self.busy():
+            return
+        try:
+            core.forget_recipe(RECIPES_PATH, name, atomic_write)
+        except OSError as e:
+            self.write(f"Couldn't forget the recipe: {e}")
+            return
+        self.write(f"Forgot the recipe {name}.")
+        self.fill_recipes()
+        self.save()
+
+    # ---------------------------------------------------------------- running
+    def per_mix(self):
+        (a, na), (b, nb) = core.RECIPES[self.v_recipe.get()][0]
+        return na * (2 if a == b else 1)
+
+    def start(self):
+        client = self.client()
+        if self.busy():
+            return
+        if not client or not client.name:
+            self.write("Log in with this character first.")
+            return
+        if self.app.busy is not None:
+            self.write(f"Wait for Repair All on {self.app.busy.label()} to finish first.")
+            return
+        self.save()
+        recipe, mixes = self.v_recipe.get(), self.mixes()
+        buy = bool(self.v_buy.get()) and core.RECIPES[recipe] == core.BUILT_IN["Hustle Drink"]
+        self.running, self.stop, self.first_left = client, threading.Event(), None
+        self.start_button.configure(state="disabled")
+        self.stop_button.configure(state="normal")
+        self.status.configure(text=f"Mixing {recipe}, hands off...")
+        self.set_progress(0)
+        escape_pressed()                    # forget an Escape pressed before the start
+        self.show_bar(client, f"{recipe}: buying Taurine Drinks..." if buy else f"{recipe}: starting...")
+        self.write(f"Start: {recipe}, {mixes or 'until it runs out'}{' mixes' if mixes else ''}.")
+        q, stop, pid = self.q, self.stop, client.pid
+
+        def work():
+            g = None
+            try:
+                g = core.attach(pid)
+                done, why = core.run(g, recipe, mixes, stop=stop, buy=buy,
+                                     progress=lambda *p: q.put(("progress", p)),
+                                     notify=lambda text: q.put(("log", text)))
+                q.put(("done", (done, why)))
+            except core.Stop as e:
+                q.put(("done", (0, str(e))))
+            except Exception as e:
+                log.exception("auto mixing crashed")
+                q.put(("done", (None, f"{type(e).__name__}: {e}")))
+            finally:
+                if g is not None:
+                    try:
+                        g.__exit__(None, None, None)
+                    except Exception:
+                        pass
+
+        threading.Thread(target=work, name="mixer", daemon=True).start()
+
+    def request_stop(self):
+        if self.stop and not self.stop.is_set():
+            self.stop.set()
+            self.stop_button.configure(state="disabled")
+            self.status.configure(text="Stopping after this mix...")
+            if self.bar:
+                self.bar.title_label.configure(text="Stopping after this mix...")
+
+    def set_progress(self, fraction):
+        self.progress.update_idletasks()
+        self.progress.coords(self.progress_fill, 0, 0, int(self.progress.winfo_width() * max(0, min(1, fraction))), 6)
+
+    def on_progress(self, done, left, made):
+        if self.first_left is None:             # what the first ingredient was before mix 1
+            self.first_left = left + self.per_mix() * done
+        total = max(self.mixes() or self.first_left // max(self.per_mix(), 1), done, 1)
+        recipe = self.v_recipe.get()
+        (a, _), _ = core.RECIPES[recipe][0]
+        self.status.configure(text=f"Mix {done:,} of {total:,}: {left:,} {core.item_name(a)} left, hands off...")
+        self.set_progress(done / total)
+        if self.bar:
+            self.bar.set(done / total, f"{recipe}: mix {done:,} of {total:,}")
+
+    def on_done(self, done, why):
+        self.running = self.stop = None
+        self.stop_button.configure(state="disabled")
+        self.close_bar()
+        if done is None:
+            self.status.configure(text=f"Stopped: {why}")
+        else:
+            self.status.configure(text=f"{done:,} mix{'es' if done != 1 else ''}: {why}")
+        self.show_needed()
+
+    def show_bar(self, client, text):
+        """The progress bar over the game window."""
+        self.close_bar()
+        try:
+            self.bar = ProgressBar(self.app.root, client.hwnd, text)
+        except Exception:
+            log.debug("no progress bar", exc_info=True)
+            self.bar = None
+
+    def close_bar(self):
+        if self.bar:
+            try:
+                self.bar.destroy()
+            except tk.TclError:
+                pass
+            self.bar = None
+
+    def poll(self):
+        """Every 100 ms: log lines and progress from the mixing, and Escape."""
+        try:
+            while True:
+                kind, data = self.q.get_nowait()
+                if kind == "log":
+                    self.write(data)
+                elif kind == "progress":
+                    self.on_progress(*data)
+                elif kind == "done":
+                    self.on_done(*data)
+        except queue.Empty:
+            pass
+        except Exception:
+            log.exception("mixing page update failed")
+        if escape_pressed() and self.busy():
+            self.write("Escape pressed: stopping after this mix.")
+            self.request_stop()
+        self.frame.after(POLL_MS, self.poll)
+
+
+class LearnWindow(tk.Toplevel):
+    """The + window: learn a recipe from ONE test mix of inventory slots 1 and 2."""
+
+    def __init__(self, page, client):
+        super().__init__(page.app.root)
+        self.page, self.client = page, client
+        self.title("Learn a recipe")
+        self.configure(bg=T.CARD)
+        self.resizable(False, False)
+        self.transient(page.app.root)
+        T.dark_title_bar(self)
+        f = tk.Frame(self, bg=T.CARD, padx=16, pady=14)
+        f.pack(fill="both", expand=True)
+        T.label(f, "Learn a recipe", font=T.FONT_HEAD).grid(row=0, column=0, columnspan=2, sticky="w")
+        T.paragraph(f, f"1. On {client.label()}, put the two items to mix in inventory slots 1 and 2 (the first two "
+                       "slots, top left).\n2. Enter how many of each one mix takes.\n3. OK does ONE item mix with "
+                       "them to find out what they make. If that works, the recipe is added to the list.",
+                    wraplength=380).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 10))
+        self.na, self.nb = tk.StringVar(value="1"), tk.StringVar(value="1")
+        for row, (text, var) in enumerate((("Slot 1 needs", self.na), ("Slot 2 needs", self.nb)), start=2):
+            T.label(f, text).grid(row=row, column=0, sticky="w", pady=3)
+            ttk.Entry(f, textvariable=var, width=8, justify="right").grid(row=row, column=1, sticky="e", pady=3)
+        self.same = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Both are the same item (one stack in slot 1 is enough: it's split)",
+                        style="Card.TCheckbutton", variable=self.same).grid(row=4, column=0, columnspan=2,
+                                                                            sticky="w", pady=(4, 0))
+        self.slots = T.paragraph(f, "", fg=T.FAINT, font=T.FONT_SMALL, wraplength=380)
+        self.slots.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.status = T.paragraph(f, "", fg=T.TEXT, wraplength=380)
+        self.status.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        b = tk.Frame(f, bg=T.CARD)
+        b.grid(row=7, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(b, text="Cancel", style="Ghost.TButton", command=self.destroy).pack(side="right")
+        self.ok = ttk.Button(b, text="OK", style="Accent.TButton", command=self.go)
+        self.ok.pack(side="right", padx=6)
+        f.columnconfigure(0, weight=1)
+        self.show_slots()
+
+    def show_slots(self):
+        if not self.winfo_exists():
+            return
+        try:
+            inv = self.page.inventory(self.client)
+            text = "   ".join(f"Slot {i + 1}: " + (f"{inv[i][1]:,} {core.item_name(inv[i][0])}" if i in inv else "empty")
+                              for i in (0, 1))
+        except Exception as e:
+            text = f"can't read the inventory: {e}"
+        self.slots.configure(text="Now: " + text)
+        self.after(1000, self.show_slots)
+
+    def go(self):
+        try:
+            na, nb = int(self.na.get()), int(self.nb.get())
+        except ValueError:
+            self.status.configure(text="Enter whole numbers.", fg=T.RED)
+            return
+        if na < 1 or nb < 1:
+            self.status.configure(text="Both need at least 1.", fg=T.RED)
+            return
+        if self.page.busy() or self.page.app.busy is not None:
+            self.status.configure(text="Wait for the mixing or Repair All to finish first.", fg=T.RED)
+            return
+        self.ok.configure(state="disabled")
+        self.status.configure(text="Test mixing, hands off...", fg=T.TEXT)
+        self.page.running = self.client            # nothing else starts meanwhile (and the overlays hide)
+        self.page.start_button.configure(state="disabled")
+        self.page.show_bar(self.client, "Test mix, hands off...")
+        done, pid, same = queue.Queue(), self.client.pid, bool(self.same.get())
+
+        def work():
+            g = None
+            try:
+                g = core.attach(pid)
+                done.put(("ok", core.learn(g, na, nb, same=same)))
+            except Exception as e:
+                done.put(("error", str(e) or type(e).__name__))
+            finally:
+                if g is not None:
+                    try:
+                        g.__exit__(None, None, None)
+                    except Exception:
+                        pass
+
+        threading.Thread(target=work, name="mixer test", daemon=True).start()
+
+        def wait():
+            try:
+                kind, data = done.get_nowait()
+            except queue.Empty:
+                self.page.frame.after(100, wait)
+                return
+            self.page.running = None
+            self.page.close_bar()
+            self.page.show_needed()
+            if kind == "ok":
+                self.page.learned_recipe(data)
+                if self.winfo_exists():
+                    self.destroy()
+            elif self.winfo_exists():
+                self.status.configure(text=f"Didn't work: {data}", fg=T.RED)
+                self.ok.configure(state="normal")
+            else:
+                self.page.write(f"The test mix didn't work: {data}")
+
+        self.page.frame.after(100, wait)

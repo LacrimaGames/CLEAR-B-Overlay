@@ -292,7 +292,43 @@ you can answer yourself. The same goes for repair kits.
 **Never dropped, never sold.** CLEAR-B Overlay never drags an item out of your inventory (that
 drops it) and never sells anything. This is built in, not a setting: it can only click inside
 the repair window, the kit window and their confirm popups, and the only items it ever uses are
-repair kits. Anything else is refused before it reaches the game.
+repair kits. Auto mixing is held the same way (see the [Auto mixing tab](#auto-mixing-tab)). Anything else is refused before it reaches the game.
+
+### Auto mixing tab
+
+Repeats an Item Mix recipe on the character picked on the left until the ingredients run out, at
+about 0.75 s a mix: it opens PC → Item Mix, puts the two ingredients in, mixes, closes the window
+right after the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
+
+- **Recipe**: *Orb of Swiftness* (4 + 4 Orb of Rapidity), *Hustle Drink*
+  (7 Orb of Swiftness + 20 Taurine Drink) or *Hyper Gemstone* (7 Orb of Swiftness + 3 Precious
+  Egg, in inventory slots 1 and 2), and any you learned. Below it: how many mixes your inventory
+  allows; for Hyper Gemstone, how many Precious Eggs to buy (they cost MF: it never buys them).
+- **+ Learn a recipe**: put the two items in inventory slots 1 and 2, enter how many of each one
+  mix takes and press OK. It does ONE test mix, finds the new item and adds the recipe (named
+  after it, with the amounts the mix really used). For a recipe that takes the same item twice,
+  tick *Both are the same item*: one stack in slot 1 is enough. **Forget it** removes a learned one.
+- **The same item twice** (Orb of Swiftness, or a learned recipe like it): one stack is enough.
+  It splits it evenly with the inventory's **Split** (the new stack goes to the first free slot),
+  so both last the same number of mixes, and splits again when they run low.
+- **Mixes**: how many, 0 for until something runs out.
+- **Buy the Taurine Drinks it needs first** (Hustle Drink only, on): stand next to the Taurine
+  Drink vendor. Before every Buy it checks that the window shows Taurine Drink, at most 100 macca
+  each, and the amount and total; after it, that the drinks arrived and no more macca was spent.
+  Otherwise it stops.
+- **Start** / **Stop**. While it mixes, the character's other overlays hide, a small bar over
+  the game shows how far it is, and
+  **Escape** (pressed anywhere) stops it after the current mix. It also stops by itself when an
+  ingredient runs out or something unexpected shows up, and says why in the log.
+
+Hands off while it mixes: it moves the pointer like Repair All does. It never runs while Repair
+All runs, nor the other way round. Its clicks can only land in the mix window, the PC menu and
+the Taurine Drink vendor's windows (the amount window only while it shows Taurine Drink), and
+the only talk it has is the vendor's *Buy*. It never drags an item. In your inventory window it
+only selects a stack of the recipe's item and presses **Split** and **Close**, and only while
+the buttons there are exactly *Use, Collate, Split, Drop, Details, Close*: **Drop**, right next
+to Split, is never pressed. Mixing uses up the ingredients, and automation may be against your server's
+rules, so check them first.
 
 ### Settings tab
 

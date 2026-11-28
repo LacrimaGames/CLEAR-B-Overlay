@@ -2,7 +2,7 @@
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, target and party frames, a DPS meter and your gear's durability over the game,
-a dashboard for each of your characters, and a Repair All button. One window for all your open clients.
+a dashboard for each of your characters, a Repair All button and Auto mixing. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
@@ -15,6 +15,7 @@ The [guide](GUIDE.md) explains every setting in detail.
   [target frame](#target-frame), [party frames](#party-frames)
 - [DPS meter](#dps-meter)
 - [Repair](#repair)
+- [Auto mixing](#auto-mixing)
 - [Settings and themes](#settings-and-themes)
 
 ## Dashboard
@@ -148,6 +149,21 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
   left, the kits run out, or the most per run is reached. Repair Kits come first; *Repair Tool
   (Hyper)* only when ticked.
 
+## Auto mixing
+
+Repeats an Item Mix recipe on the character picked on the left until the ingredients run out,
+at about a second a mix: PC → Item Mix, the two ingredients in, Mix, and again.
+
+- **Recipes**: Orb of Swiftness, Hustle Drink and Hyper Gemstone are built in. **+ Learn a
+  recipe** adds one from a single test mix of inventory slots 1 and 2.
+- **The same item twice** (4 + 4 Orb of Rapidity): one stack is enough. It splits it evenly with
+  the inventory's **Split**.
+- **Hustle Drink** can buy the Taurine Drinks it needs first, next to the Taurine Drink vendor,
+  checking the item, the price, the amount and the total before every Buy. Hyper Gemstone says
+  how many Precious Eggs to buy; it never buys them.
+- While it mixes, a small bar over the game shows how far it is and the character's other
+  overlays hide. **Escape** stops it after the current mix.
+
 ## Settings and themes
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
@@ -205,14 +221,16 @@ Settings, learned buff durations, the DPS history and the log are kept in
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
-- **Repair All** is the one thing that acts in the game: it clicks the game's own buttons with
+- **Repair All** and **Auto mixing** are the only things that act in the game: they click the game's own buttons with
   the real mouse, like you would, and stops if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
 - **Never dropped, never sold.** It can't drag an item out of your inventory (which drops it)
   or sell anything: every action goes through `imagine_overlay/safety.py`, which only lets
-  through clicks inside the repair and repair-kit windows and using repair kits, and the tests
-  check that no other way exists.
+  through clicks inside the repair and repair-kit windows and using repair kits, and, for Auto
+  mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
+  windows, his Buy, and in the inventory only selecting a stack and pressing Split and Close
+  (never Drop). The tests check that no other way exists.
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
   SHA-256). Settings, learned durations, the DPS history and the log stay in
@@ -242,6 +260,7 @@ Code layout:
 | `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames |
 | `imagine_overlay/dps/` | DPS meter: damage log reader, fights and dungeon runs, overlay, history and its graph, top 3 records, ranks and their table, parse files |
 | `imagine_overlay/repair/` | Repair All: the bot, its button, and repair kits |
+| `imagine_overlay/mixer/` | Auto mixing: the mixing itself, and its tab |
 | `imagine_overlay/updater.py` | update check and install from GitHub releases |
 | `imagine_overlay/tray.py`, `theme.py`, `winutil.py`, `storage.py` | shared pieces |
 | `assets/` | the logo and the icon made from it |

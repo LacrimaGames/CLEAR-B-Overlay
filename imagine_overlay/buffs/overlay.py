@@ -567,6 +567,12 @@ class BuffOverlay(HasButtons):
         if user32.GetForegroundWindow() in ours:
             force_foreground(self.client.hwnd)
 
+    def mixing(self):
+        """Whether Auto mixing runs on this client: its overlays hide meanwhile (only the mixing's
+        progress bar shows, and nothing covers what it clicks)."""
+        mixer = getattr(self.app, "mixer", None)
+        return mixer is not None and mixer.running is self.client
+
     def game_shown(self):
         """Whether this client's overlays show: while its game window is in front, or, with
         "Show the overlays on every client" (for two monitors), while any of the game clients is
@@ -594,7 +600,7 @@ class BuffOverlay(HasButtons):
     def tick(self):
         client = self.client
         unlocked = self.unlocked
-        if not client.hwnd or not client.name:
+        if not client.hwnd or not client.name or self.mixing():
             self._hide()
             return
         s = self.settings()

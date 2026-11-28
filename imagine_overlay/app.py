@@ -52,6 +52,7 @@ from .dps.records import Records
 from .dps.meter import short
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
+from .mixer.page import MixerPage
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -74,6 +75,9 @@ GLOBAL_DEFAULTS = {
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "easter_egg": True,                # a falling metal pipe when your character or demon dies (easter_egg.py)
+    "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
+    "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
+    "mix_buy_taurine": True,           # Hustle Drink first
     "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
@@ -529,7 +533,7 @@ class App:
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
         for key, text in (("home", "Dashboard"), ("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"),
-                          ("repair", "Repair"), ("settings", "Settings")):
+                          ("repair", "Repair"), ("mixing", "Auto mixing"), ("settings", "Settings")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
@@ -538,7 +542,9 @@ class App:
         self.dashboard = Dashboard(self, main)
         self.pages = {"home": self.dashboard.frame, "buffs": self._build_buffs_page(main),
                       "overlays": self._build_overlays_page(main), "dps": self._build_dps_page(main),
-                      "repair": self._build_repair_page(main), "settings": self._build_settings_page(main)}
+                      "repair": self._build_repair_page(main)}
+        self.mixer = MixerPage(self, main)
+        self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
         self._show_tab("home")
@@ -1711,6 +1717,9 @@ class App:
         if self.busy is not None:
             client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
             return
+        if self.mixer.busy():
+            client.repair.say(f"Busy: mixing on {self.mixer.running.label()}", result=True)
+            return
         self.busy = client
         client.repair.say("Repairing, hands off...")
         for c in self.clients.values():
@@ -1810,6 +1819,9 @@ class App:
                 return
             if self.busy is not None:
                 client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
+                return
+            if self.mixer.busy():
+                client.repair.say(f"Busy: mixing on {self.mixer.running.label()}", result=True)
                 return
             self.busy = client
             client.repair.say("Using kits, hands off...")

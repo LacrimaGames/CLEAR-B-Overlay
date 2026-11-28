@@ -3,6 +3,25 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.7.0
+
+- Auto mixing (a new tab): repeats an Item Mix recipe on the character picked on the left until
+  the ingredients run out, at about a second a mix, with IMAGINATION's bot bundle. Recipes: Orb
+  of Swiftness, Hustle Drink, Hyper Gemstone, and any you learn with + Learn a recipe (ONE test
+  mix of inventory slots 1 and 2; Forget it removes one). For a recipe that takes the same item
+  twice, one stack is enough: it is split evenly with the inventory's Split. For Hustle Drink it
+  can buy the Taurine Drinks first (next to the Taurine Drink vendor), checking the item, the
+  price, the amount and the total before every Buy, and what arrived after it. For Hyper
+  Gemstone it says how many Precious Eggs to buy (never bought: they cost MF). While it mixes, a
+  small bar over the game shows how far it is, the character's other overlays hide, and Escape
+  stops it after the current mix.
+- Never dropped, never sold, for mixing too: its clicks can only land in the mix window, the PC
+  menu, the Split window and the Taurine Drink vendor's windows (the amount window only while it
+  shows Taurine Drink), its only talk is the vendor's Buy, and in the inventory it only selects a
+  stack of the recipe's item and presses Split and Close, only while the buttons there are Use,
+  Collate, Split, Drop, Details, Close as expected (Drop is never pressed). It never clicks a
+  stack that is already selected (that would use it). Mixing and Repair All never run at once.
+
 ## 1.6.8
 
 - Colour-blind mode (Overlays tab, off, for all characters): every buff icon on the overlays gets
