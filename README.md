@@ -155,6 +155,8 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
 - **Start minimized to tray** and **Check for updates at start**.
 - **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows. The
   overlays in the game can follow it too (their warnings keep their colours).
+- **Colour-blind mode**: letter tags on every buff icon (some of the game's icons differ only in
+  colour) and warning colours that stay apart for every kind of colour blindness.
 - **Open an issue**: a new issue on GitHub, its layout filled in.
 - **Create debug dump and send it**: when something is wrong, a short walk-through records it while you
   make it happen, then saves a zip with your description on your Desktop, with no names in it.

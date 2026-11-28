@@ -28,6 +28,76 @@ COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
           "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0"}
 HEAD = {"family": "Segoe UI"}     # the headings' font family (look.py: a Dashboard theme's, or this)
+BADGES = {"on": False}            # colour-blind mode (look.py): a letter tag on every icon
+
+
+def _words(name):
+    """A name's words, without what's in brackets ("(any version)")."""
+    return [w for w in name.split("(")[0].replace("-", " ").replace(":", " ").replace("/", " ").split()
+            if w[:1].isalnum()]
+
+
+def tag_of(name):
+    """Two letters for an icon: the first two of a one-word name ("Tetrakarn": "Te"), else the
+    first letters of its first two words ("Ability Boost": "AB")."""
+    words = _words(name)
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:2]
+    return words[0][0].upper() + words[1][0].upper()
+
+
+def tags_of(names):
+    """{name: tag} for icons shown together: tag_of(), and where two would share a tag, the
+    first letters of the word where their names differ ("Demon Smile-Strength", "-Speed": "St",
+    "Sp"); still the same, one letter more of that same word ("Makarakarn", "Demon Smile-Magic":
+    "Mak", "Mag")."""
+    names = list(dict.fromkeys(names))
+    tags = {n: tag_of(n) for n in names}
+    source = {n: (_words(n)[0] if len(_words(n)) == 1 else None) for n in names}   # the word a tag is from
+    for length in (2, 3):
+        groups = {}
+        for n in names:
+            groups.setdefault(tags[n], []).append(n)
+        for tag, same in groups.items():
+            if len(same) < 2:
+                continue
+            split = [_words(n) for n in same]
+            at = next((i for i in range(max(map(len, split)))
+                       if len({ws[i] if i < len(ws) else "" for ws in split}) > 1), None)
+            for n, ws in zip(same, split):
+                if length == 2 or source[n] is None:
+                    source[n] = ws[at] if at is not None and at < len(ws) else (ws[-1] if ws else n)
+                tags[n] = source[n][:length].capitalize()
+    groups = {}
+    for n in names:
+        groups.setdefault(tags[n], []).append(n)
+    for tag, same in groups.items():        # still the same ("Makarakarn", "Makakaja"): the first two
+        if len(same) < 2:                   # letters and the first one where their words differ
+            continue
+        words = [source[n] or n for n in same]
+        at = next((i for i in range(2, max(map(len, words)))
+                   if len({w[i:i + 1].lower() for w in words}) > 1), None)
+        for i, (n, w) in enumerate(zip(same, words)):
+            tags[n] = (w[:2] + w[at:at + 1]).capitalize() if at is not None else f"{w[:2].capitalize()}{i + 1}"
+    seen = {}
+    for n in names:                         # and numbers for whatever is left the same
+        seen.setdefault(tags[n], []).append(n)
+    for tag, same in seen.items():
+        if len(same) > 1:
+            for i, n in enumerate(same):
+                tags[n] = f"{tag[:2]}{i + 1}"
+    return tags
+
+
+def draw_tag(c, x, y, size, text):
+    """A small letter tag in an icon's upper left corner, readable on any icon."""
+    h = max(9, size // 2)
+    font = ("Segoe UI", max(6, min(9, size // 3)), "bold")
+    w = max(h, 4 + len(text) * max(5, size // 4))
+    c.create_rectangle(x, y, x + w, y + h, fill="#000000", outline="")
+    c.create_text(x + w / 2, y + h / 2, text=text, fill="#ffffff", font=font)
 
 
 def seconds_text(left):
@@ -74,6 +144,7 @@ class Floating(HasButtons):
         self.dragged_to = None         # (x, y) the window was last dragged to
         self.fonts = {}
         self.hits = []             # [(x0, y0, x1, y1, status ID, seconds left)]: icons with a tooltip
+        self.tagged = []           # [(x, y, size, name)]: icons to tag in colour-blind mode
         self.tooltip = None        # tooltip.Tooltip, made when first needed
         self.top = tk.Toplevel(self.app.root)
         self.top.title(self.title)
@@ -144,6 +215,9 @@ class Floating(HasButtons):
         if not (glow and self.blink_off()):
             c.create_rectangle(x - 1, y - 1, x + size, y + size, outline=frame, width=2 if size >= 24 else 1)
         c.create_image(x, y, image=self.app.icon_for(sid, size, grey=not on), anchor="nw")
+        if BADGES["on"]:                  # tagged once the whole overlay is drawn (tags_of)
+            status = self.app.status_table().get(sid)
+            self.tagged.append((x, y, size, status.name if status and status.name else f"Status {sid}"))
         self.hits.append((x - 2, y - 2, x + size + 2, y + size + 2, sid, left if on else None))   # (tooltip)
         if on:
             label = "on" if left is None else seconds_text(left)
@@ -235,10 +309,14 @@ class Floating(HasButtons):
         c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
-        self.hits = []
+        self.hits, self.tagged = [], []
         if unlocked:
             c.create_rectangle(1, 1, w - 2, body_h - 2, outline=COLORS["unlocked"], dash=(4, 3), fill=COLORS["bg"])
         self.paint(c, w, body_h)
+        if self.tagged:                  # colour-blind mode: letters apart from each other on this overlay
+            tags = tags_of([name for *_, name in self.tagged])
+            for x, y, size, name in self.tagged:
+                draw_tag(c, x, y, size, tags[name])
         if unlocked and not self.has_content():
             self.text(c, w // 2, body_h // 2, self.title.split(": ")[-1], COLORS["text"], self.font(9, True))
         if self.header:

@@ -1891,3 +1891,102 @@ class DraggingWatchedBuffs(unittest.TestCase):
         self.drag(p, rows, 1, 1)
         self.assertEqual(s["buff_watch_you"], [101, 102, 103])
         self.assertEqual(saved, [])
+
+
+class ColourBlindMode(unittest.TestCase):
+    def setUp(self):
+        from imagine_overlay.overlays import look
+        self.addCleanup(look.apply, None)
+
+    def test_tags_tell_look_alikes_apart(self):
+        from imagine_overlay.overlays.floating import tags_of, tag_of
+        self.assertEqual((tag_of("Tetrakarn"), tag_of("Ability Boost"), tag_of("Assault (any version)")),
+                         ("Te", "AB", "As"))
+        names = ["Tetrakarn", "Makarakarn", "Makakaja", "Demon Smile-Strength", "Demon Smile-Speed",
+                 "Demon Smile-Support", "Demon Smile-Magic", "Gracious HP Regen", "Gracious MP Regen"]
+        t = tags_of(names)
+        self.assertEqual(len(set(t.values())), len(names))                 # all apart
+        self.assertTrue(all(1 <= len(v) <= 3 for v in t.values()))
+        self.assertEqual((t["Tetrakarn"], t["Demon Smile-Strength"], t["Demon Smile-Speed"]), ("Te", "St", "Sp"))
+        self.assertEqual(tags_of(["Same", "Same"]), {"Same": "Sa"})        # one name, one tag
+        self.assertEqual(sorted(tags_of(["Ab Cd (1)", "Ab Cd (2)"]).values()), ["Cd1", "Cd2"])   # same but brackets
+
+    def test_the_meaning_colours_change_and_come_back(self):
+        from imagine_overlay import dashboard as DB
+        from imagine_overlay.overlays import floating as F, look
+        from imagine_overlay.buffs import overlay as L
+        before = (dict(F.COLORS), dict(L.COLORS))
+        look.apply(None, colorblind=True)
+        self.assertTrue(F.BADGES["on"])
+        self.assertEqual(F.COLORS["glow"], look.COLORBLIND_FLOATING["glow"])
+        self.assertEqual(L.COLORS["critical"], look.COLORBLIND_LIST["critical"])
+        self.assertEqual(F.COLORS["bg"], before[0]["bg"])                   # the frame stays the overlay's own
+        look.apply(DB.THEMES["casino"], colorblind=True)                     # with a theme: both
+        self.assertEqual(F.COLORS["bg"], DB.THEMES["casino"].panel)
+        self.assertEqual(F.COLORS["hp_low"], look.COLORBLIND_FLOATING["hp_low"])
+        look.apply(None)
+        self.assertFalse(F.BADGES["on"])
+        self.assertEqual((dict(F.COLORS), dict(L.COLORS)), before)
+
+    def test_no_meaning_is_told_by_red_against_green(self):
+        from imagine_overlay.overlays import look
+        def hue(c):
+            import colorsys
+            r, g, b = (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            return colorsys.rgb_to_hsv(r, g, b)[0] * 360
+        pairs = [("hp", "hp_low"), ("ok", "glow"), ("weak", "reflect")]
+        for a, b in pairs:
+            ha, hb = hue(look.COLORBLIND_FLOATING[a]), hue(look.COLORBLIND_FLOATING[b])
+            reds_and_greens = [h for h in (ha, hb) if h < 20 or h > 340 or 90 < h < 160]
+            self.assertLess(len(reds_and_greens), 2, (a, b))             # never a red and a green
+
+    def test_icons_get_their_tags_drawn(self):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay.overlays import floating as F, frames as FR, look
+        root = tk.Tk()
+        root.withdraw()
+        real = F.client_origin_and_size
+        F.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)
+        try:
+            look.apply(None, colorblind=True)
+            s = dict(A.CHARACTER_DEFAULTS, buff_watch_party=[101, 102], off_party="all", party_debuffs=False)
+            blank = tk.PhotoImage(master=root, width=17, height=17)
+            table = {101: types.SimpleNamespace(name="Tetrakarn"), 102: types.SimpleNamespace(name="Makarakarn")}
+            app = types.SimpleNamespace(root=root, status_table=lambda: table, icon_for=lambda *a, **k: blank,
+                                        is_debuff=lambda sid: False)
+            overlay = types.SimpleNamespace(app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False,
+                                            settings=lambda: s, watch_focus=lambda w: None,
+                                            panel_is=lambda k: False, close_panel=lambda k: None,
+                                            take_focus=lambda w: None, give_back_focus=lambda: None)
+            f = F.Floating(overlay)
+            f.position_key = "gear_position"
+            f.size = lambda: (200, 60)
+            f.has_content = lambda: True
+            def paint(c, w, h):
+                f.icon(c, 101, 10, 10, 24, 30.0, True, f.font(8))
+                f.icon(c, 102, 40, 10, 24, None, False, f.font(8))
+            f.paint = paint
+            f.show()
+            texts = {f.canvas.itemcget(i, "text") for i in f.canvas.find_all()
+                     if f.canvas.type(i) == "text" and f.canvas.itemcget(i, "state") != "hidden"}
+            self.assertIn("Te", texts)
+            self.assertIn("Ma", texts)
+            look.apply(None)
+            f.show()
+            texts = {f.canvas.itemcget(i, "text") for i in f.canvas.find_all()
+                     if f.canvas.type(i) == "text" and f.canvas.itemcget(i, "state") != "hidden"}
+            self.assertNotIn("Te", texts)                                     # off: no tags
+            f.close()
+        finally:
+            F.client_origin_and_size = real
+            root.destroy()
+
+    def test_the_setting(self):
+        import types
+        from imagine_overlay import app as A
+        from imagine_overlay.overlays import floating as F
+        self.assertFalse(A.GLOBAL_DEFAULTS["colorblind"])
+        app = types.SimpleNamespace(settings={"dashboard_theme": "tokyo", "overlays_themed": False, "colorblind": True})
+        A.App.apply_overlay_look(app)
+        self.assertTrue(F.BADGES["on"])

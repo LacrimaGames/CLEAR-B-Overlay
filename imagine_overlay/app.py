@@ -39,6 +39,7 @@ from .feedback import FeedbackWindow, open_link, problem_url
 from . import github_mark
 from .overlays import look as LOOK
 from . import switches as SW
+from . import easter_egg as EE
 from . import portrait as PT
 from . import gear as GR
 from .buffs.icons import Icons
@@ -71,6 +72,8 @@ GLOBAL_DEFAULTS = {
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
+    "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
+    "easter_egg": True,                # a falling metal pipe when your character or demon dies (easter_egg.py)
     "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
@@ -301,6 +304,7 @@ class Client:
             self.table_error = None       # why it couldn't be read (for the debug report)
             self._table_search = False    # looked for it (it wasn't in the usual place)
             self._table_found = None      # (records, count) where the search found it
+            self.deaths = EE.Deaths()                         # for the easter egg
             self.switches = SW.Switches(pid, M.Memory(pid))   # its switch skills that are on (own handle:
                                                               # it is looked for in the background)
             self._demons = None
@@ -420,6 +424,7 @@ class App:
         self.dps_history = History()             # every character's finished fights
         self.dps_records = Records(history=self.dps_history)   # their top 3 per dungeon/boss, for good
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
+        self.pipe = EE.Pipe()                    # the easter egg's sound
         self.item_names = GR.Names()             # gear names, for the durability overlay
         self.portrait_at = 0.0
         self.portrait_asked = None               # the character whose Refresh picture is waiting
@@ -502,6 +507,9 @@ class App:
         self.char_list = tk.Frame(side, bg=T.SIDEBAR)
         self.char_list.pack(fill="x", pady=(6, 0))
         self.char_rows = {}
+        self.v_easter = tk.BooleanVar(value=self.settings["easter_egg"])
+        ttk.Checkbutton(side, text="Activate easter egg", style="Side.TCheckbutton", variable=self.v_easter,
+                        command=self._toggle_easter_egg).pack(anchor="w", padx=18, pady=(8, 0))
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
         ttk.Button(bottom, text="Found issues?\nHave suggestions?", style="Discord.TButton",
@@ -1281,6 +1289,17 @@ class App:
                           "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
+        body = self._section(mouse, "Colour-blind mode", None)
+        self.v_colorblind = tk.BooleanVar(value=self.settings["colorblind"])
+        ttk.Checkbutton(body, text="Colour-blind mode", style="Card.TCheckbutton", variable=self.v_colorblind,
+                        command=self._toggle_colorblind).grid(row=2, column=0, sticky="w")
+        T.paragraph(body, "Every buff icon gets a letter tag from its name (Te for Tetrakarn, Ma for Makarakarn), "
+                          "since some of the game's icons differ only in colour. The colours that mean something "
+                          "change to ones that stay apart for every kind of colour blindness: running out orange, "
+                          "critical yellow, debuffs purple, HP blue turning orange when low. Works with every "
+                          "theme. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=3, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
         body = self._section(mouse, "Tooltips", None)
         self.v_tooltips = tk.BooleanVar(value=self.settings["buff_tooltips"])
         ttk.Checkbutton(body, text="Show what a buff does when pointing at it", style="Card.TCheckbutton",
@@ -1608,6 +1627,23 @@ class App:
         self.dashboard.refresh(force=True)
         self.apply_overlay_look()
 
+    def _toggle_easter_egg(self):
+        self.settings["easter_egg"] = bool(self.v_easter.get())
+        self.save_settings()
+        if self.settings["easter_egg"]:
+            self.pipe.play()                # a taste of what's to come
+
+    def easter_egg(self, client):
+        """Every read of `client` (BuffOverlay.tick): the pipe when its character or demon died."""
+        if self.settings.get("easter_egg") and client.deaths.died(client):
+            log.info("%s: a death: the pipe", client.label())
+            self.pipe.play()
+
+    def _toggle_colorblind(self):
+        self.settings["colorblind"] = bool(self.v_colorblind.get())
+        self.save_settings()
+        self.apply_overlay_look()
+
     def _toggle_tooltips(self):
         self.settings["buff_tooltips"] = bool(self.v_tooltips.get())
         self.save_settings()
@@ -1620,7 +1656,7 @@ class App:
     def apply_overlay_look(self):
         """The overlays in the game: the Dashboard theme's look, or their own (overlays/look.py)."""
         theme = DB.THEMES.get(self.settings["dashboard_theme"]) if self.settings["overlays_themed"] else None
-        LOOK.apply(theme)
+        LOOK.apply(theme, colorblind=self.settings.get("colorblind", False))
 
     def _portrait_saved(self, name):
         if self.portrait_asked == name:

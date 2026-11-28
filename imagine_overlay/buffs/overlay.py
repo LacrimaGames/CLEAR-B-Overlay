@@ -25,7 +25,7 @@ from . import status as B
 from . import sounds
 from .bar import RotationBar, on_bar
 from .presets import BUNDLES, in_rotation
-from ..overlays.floating import HEAD, shows_off
+from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..overlays.buttons import HasButtons, inside
@@ -285,11 +285,14 @@ class BuffOverlay(HasButtons):
             y += SPLIT_GAP
         else:
             y += 2
+        tags = tags_of([name for _, name, _, _ in self.switches]) if BADGES["on"] else {}
         for i, (number, name, about, icon_number) in enumerate(self.switches):
             x = PAD + (i % per_line) * (icon + SWITCH_GAP)
             iy = y + (i // per_line) * (icon + SWITCH_GAP)
             c.create_rectangle(x - 1, iy - 1, x + icon, iy + icon, outline=COLORS["untimed"])
             c.create_image(x, iy, image=self.app.skill_icon(icon_number, icon), anchor="nw")
+            if BADGES["on"]:
+                draw_tag(c, x, iy, icon, tags[name])
             self.hits.append((x - 2, iy - 2, x + icon + 2, iy + icon + 2, ("skill", name, about), None))
         return y + lines * (icon + SWITCH_GAP)
 
@@ -601,6 +604,10 @@ class BuffOverlay(HasButtons):
                 self.read()
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
+            try:
+                self.app.easter_egg(client)
+            except Exception as e:
+                log.debug("%s: easter egg failed: %s", client.label(), e)
             for frame in (self.target, self.party, self.dps, self.durability):
                 try:
                     frame.read()

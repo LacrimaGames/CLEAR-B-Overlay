@@ -1432,3 +1432,96 @@ class WatchedOrder(unittest.TestCase):
              "buff_hidden_partner": []}
         self.assertEqual(OV.shown_watch(s, "you"), [101, 102])
         self.assertEqual(OV.shown_watch(s, "partner"), [102, 101])
+
+
+# ---------------------------------------------------------------- the easter egg
+
+class EasterEgg(unittest.TestCase):
+    def client(self, hps, partner=7):
+        """A client whose character (entity 1) and demon (`partner`) have the HP `hps` gives, look by look."""
+        import types
+        from imagine_overlay import world
+        state = {"hp": {}}
+        reads = types.SimpleNamespace(me=lambda: 1, partner=lambda: {"demonEntity": partner} if partner else None)
+        real = world.hp_of
+        world.hp_of = lambda client, eid: state["hp"].get(eid)
+        self.addCleanup(setattr, world, "hp_of", real)
+        return types.SimpleNamespace(reads=reads), state
+
+    def test_a_death_plays_once_and_again_after_a_revive(self):
+        from imagine_overlay import easter_egg as EE
+        client, state = self.client({})
+        d = EE.Deaths()
+        seen = []
+        for me, demon in ((500, 300), (200, 300), (0, 300), (0, 300), (450, 300), (0, 300)):
+            state["hp"] = {1: me, 7: demon}
+            seen.append(d.died(client))
+        self.assertEqual(seen, [False, False, True, False, False, True])
+
+    def test_the_demon_dying_counts(self):
+        from imagine_overlay import easter_egg as EE
+        client, state = self.client({})
+        d = EE.Deaths()
+        state["hp"] = {1: 500, 7: 300}
+        d.died(client)
+        state["hp"] = {1: 500, 7: 0}
+        self.assertTrue(d.died(client))
+
+    def test_unreadable_or_unsummoned_is_not_a_death(self):
+        from imagine_overlay import easter_egg as EE
+        client, state = self.client({})
+        d = EE.Deaths()
+        state["hp"] = {1: 500, 7: 300}
+        d.died(client)
+        state["hp"] = {}                                    # a loading screen: nothing can be read
+        self.assertFalse(d.died(client))
+        state["hp"] = {1: 500, 7: 300}
+        self.assertFalse(d.died(client))
+        self.assertFalse(EE.Deaths().died(client))          # the first look: nothing to compare with
+
+    def test_no_character_logged_in(self):
+        import types
+        from imagine_overlay import easter_egg as EE
+        def broken():
+            raise OSError("no character")
+        client = types.SimpleNamespace(reads=types.SimpleNamespace(me=broken))
+        self.assertFalse(EE.Deaths().died(client))
+
+    def test_the_sound_opens_once_and_plays_from_the_start(self):
+        from imagine_overlay import easter_egg as EE
+        sent = []
+        p = EE.Pipe("x.mp3")
+        p.mci = lambda command, *a: sent.append(command) or 0
+        p.play()
+        p.play()
+        self.assertEqual(sum(c.startswith("open") for c in sent), 1)
+        self.assertEqual([c for c in sent if c.startswith("play")], [f"play {EE.ALIAS} from 0"] * 2)
+        p.close()
+        self.assertEqual(sent[-1], f"close {EE.ALIAS}")
+
+    def test_a_sound_that_cant_be_opened_plays_nothing(self):
+        from imagine_overlay import easter_egg as EE
+        sent = []
+        p = EE.Pipe("missing.mp3")
+        p.mci = lambda command, *a: sent.append(command) or 263       # MCI: the file can't be opened
+        p.play()
+        self.assertFalse(any(c.startswith("play") for c in sent))
+
+    def test_the_setting_is_on_by_default_and_gates_the_sound(self):
+        import types
+        from imagine_overlay import app as A
+        self.assertTrue(A.GLOBAL_DEFAULTS["easter_egg"])         # on by default
+        played = []
+        app = types.SimpleNamespace(settings={"easter_egg": False}, pipe=types.SimpleNamespace(play=lambda: played.append(1)))
+        client = types.SimpleNamespace(deaths=types.SimpleNamespace(died=lambda c: True), label=lambda: "Hero")
+        A.App.easter_egg(app, client)
+        self.assertEqual(played, [])
+        app.settings["easter_egg"] = True
+        A.App.easter_egg(app, client)
+        self.assertEqual(played, [1])
+
+    def test_the_sound_ships_with_the_app(self):
+        from imagine_overlay import easter_egg as EE
+        self.assertTrue(os.path.isfile(EE.SOUND))
+        with open(os.path.join(os.path.dirname(__file__), "..", "tools", "build_exe.py"), encoding="utf-8") as f:
+            self.assertIn("metal-pipe.mp3", f.read())

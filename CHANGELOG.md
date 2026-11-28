@@ -3,6 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.8
+
+- Colour-blind mode (Overlays tab, off, for all characters): every buff icon on the overlays gets
+  a small letter tag from its name (Te for Tetrakarn, Mar for Makarakarn), different from the
+  other icons on the same overlay, since some of the game's icons differ only in colour; and the
+  colours that mean something come from a palette that stays apart for every kind of colour
+  blindness: running out orange, critical yellow, debuffs purple, HP blue turning orange when
+  low. Works with every theme.
+- Activate easter egg (on), under your characters on the left: a falling metal pipe whenever your
+  character or your demon dies.
+
 ## 1.6.7
 
 - Switch skills that are on (Radiant Hands, Lord of Armor, bullet modes...) show in the buff list

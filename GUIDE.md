@@ -51,6 +51,9 @@ On the left: your characters (a green dot means logged in), then the **Guide** (
 the version and **Check now**, which looks for an update right away. The app's own settings
 are in the [Settings tab](#settings-tab).
 
+**Activate easter egg** (on), under your characters: a falling metal pipe whenever your
+character or your demon dies. Untick it for silence.
+
 **Deleting a character**: point at it on the left and click the **✕** on its right (or right-click
 it, *Delete*). After asking, this forgets everything kept about that character: its settings,
 its picture, its fights and its top 3 parses. Your other characters are not touched. Not while
@@ -367,6 +370,13 @@ switched on.
 
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
+
+**Colour-blind mode** (Overlays tab, off, for all characters). Some of the game's icons differ
+only in colour (Tetrakarn's green shield, Makarakarn's blue one). In this mode every buff icon on
+the overlays gets a small letter tag from its name (*Te*, *Mar*), different from the other icons
+on the same overlay, and the colours that mean something change to ones that stay apart for
+every kind of colour blindness: running out orange instead of red, critical yellow, debuffs
+purple, HP blue turning orange when low. Blinking stays. Works with every theme.
 
 **A buff's name and what it does.** Point at any buff or effect on an overlay (the buff list, the
 rotation bar, the target and party frames, your switch skills): a tooltip shows its name, what

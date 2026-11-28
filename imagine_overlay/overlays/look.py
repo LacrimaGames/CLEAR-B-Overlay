@@ -17,6 +17,18 @@ FLOATING_KEYS = ("bg", "border", "head", "text", "faint", "unlocked", "bar_bg")
 LIST_KEYS = ("bg", "border", "head", "name", "unknown")
 DEFAULT_FLOATING = {k: F.COLORS[k] for k in FLOATING_KEYS}
 DEFAULT_LIST = {k: L.COLORS[k] for k in LIST_KEYS}
+
+# Colour-blind mode (Settings: Overlays tab): the colours that mean something, from the
+# Okabe-Ito palette, which stays apart for every kind of colour blindness: running out orange
+# (not red), critical yellow, debuffs reddish purple, HP blue turning orange; and every icon
+# gets a letter tag (F.BADGES), since some of the game's icons differ only in colour.
+COLORBLIND_FLOATING = {"ok": "#56b4e9", "glow": "#e69f00", "hp": "#3d8fd1", "hp_low": "#e69f00",
+                       "debuff": "#cc79a7", "reflect": "#e69f00", "weak": "#56b4e9", "reflect_bg": "#a14a00",
+                       "mine": "#f0e442"}
+COLORBLIND_LIST = {"ok": "#2f8fc4", "warn": "#e69f00", "critical": "#f0e442", "missing": "#cc79a7",
+                   "untimed": "#8a8f99", "missing_bg": "#2a1a26"}
+MEANING_FLOATING = {k: F.COLORS[k] for k in COLORBLIND_FLOATING}
+MEANING_LIST = {k: L.COLORS[k] for k in COLORBLIND_LIST}
 HEAD = F.HEAD                         # the headings' font family (sizes stay)
 DEFAULT_HEAD = HEAD["family"]
 
@@ -37,14 +49,18 @@ def palette(theme):
     return floating, listed, theme.head_font
 
 
-def apply(theme=None):
-    """The overlays in `theme`'s look (a dashboard Theme), or their own with None."""
+def apply(theme=None, colorblind=False):
+    """The overlays in `theme`'s look (a dashboard Theme), or their own with None; with
+    `colorblind`, their meaning colours from the colour-blind palette and letter tags on icons."""
     if theme is None:
         floating, listed, head = DEFAULT_FLOATING, DEFAULT_LIST, DEFAULT_HEAD
     else:
         floating, listed, head = palette(theme)
     F.COLORS.update(floating)
     L.COLORS.update(listed)
+    F.COLORS.update(COLORBLIND_FLOATING if colorblind else MEANING_FLOATING)
+    L.COLORS.update(COLORBLIND_LIST if colorblind else MEANING_LIST)
+    F.BADGES["on"] = bool(colorblind)
     HEAD["family"] = head
 
 
