@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.6.3
+
+- Two monitors: **Show the overlays on every client while one is in front** (Overlays tab, off;
+  for all characters). Every client's overlays show while any of your game clients is in front,
+  not while another program is. A client's overlays hide while it is minimized or a quarter or
+  more of its game window is covered by another window (Discord, a browser, the other game).
+  Turning it on warns first: with the game windows overlapping, overlays can still cover the
+  other game.
+- A settings.json edited by hand with a list where a class name or buff belongs no longer
+  stops the app from starting; such values are dropped.
+- Saving a file from two places at once (two clients' background searches, say) no longer
+  fails now and then: each save has its own temporary file.
+- A run named after part of two dungeons' names ("Shibuya": Shibuya Quartz and Shibuya Metro)
+  no longer counts for whichever of them came last; such a name stands for neither.
+- The durability warnings in settings.json are kept within what the Repair tab allows.
+- Short numbers round properly at the edges: 999.6 is "1.0k" (not "1000"), 999,600 is "1.0m".
+- An update whose zip holds a file on another drive is refused as unsafe, like any other path
+  outside the update folder.
+- A buff timer never shows below 0:00, and a durations.json with an endless duration in it is
+  ignored there.
+
 ## 1.6.2
 
 - Equipment durability overlay: one line like the game's own, *Equipment Durability (75%)*

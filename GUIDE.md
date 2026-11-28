@@ -165,6 +165,14 @@ also hides it while unlocked for dragging.
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
   move them; a click into the game locks them again.
+- **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
+  characters). Usually a client's overlays show only while its game window is in front. With
+  this on, every client's overlays show while any of your game clients is in front, for a
+  client on each monitor. They don't show while another program is in front, on a minimized
+  client, or on a client whose game window is mostly covered by another window (Discord, a
+  browser, the other game: a quarter of it or more). Overlays are drawn above every window, so
+  if the game windows overlap a little, one client's overlays can still cover the other's
+  game: that can look odd or get in the way. Turning it on asks first.
 
 ### DPS meter tab
 

@@ -266,7 +266,7 @@ class Durations:
             with open(DURATIONS_PATH, encoding="utf-8") as f:
                 saved = json.load(f)
             self.learned = {int(k): float(v) for k, v in saved.items()
-                            if str(k).isdigit() and isinstance(v, (int, float)) and v > 0}
+                            if str(k).isdigit() and type(v) in (int, float) and 0 < v < math.inf}
         except (OSError, ValueError, AttributeError):
             pass
         self.dirty, self.saved_at = False, 0.0
@@ -385,7 +385,7 @@ class Tracker:
 
 def time_text(seconds):
     """3d 4h, 11h 34m, 33:23, 0:48."""
-    s = int(seconds)
+    s = max(int(seconds), 0)
     if s >= 86400:
         return f"{s // 86400}d {s % 86400 // 3600}h"
     if s >= 3600:

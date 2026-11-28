@@ -156,20 +156,26 @@ def place(zone, name):
 # A dungeon's rooms can be named apart from the dungeon (Mound of Masakado's last room is
 # "Masakado"), and a run is named after a room when the game's "You have entered" message
 # wasn't seen. Such a room name stands for its dungeon: built in where known, and learned
-# when a run with the game's name passes the room (zone_aliases.json).
+# when a run with the game's name passes the room (zone_aliases.json). A name seen in two
+# dungeons ("Shibuya": Shibuya Quartz, Shibuya Metro) stands for neither (kept as null).
 ALIASES_PATH = os.path.join(DATA_DIR, "zone_aliases.json")
 BUILT_IN_ALIASES = {"Masakado": "Mound of Masakado"}
 _aliases = None
+_ambiguous = set()
 
 
 def aliases():
     global _aliases
     if _aliases is None:
         _aliases = dict(BUILT_IN_ALIASES)
+        _ambiguous.clear()
         try:
             with open(ALIASES_PATH, encoding="utf-8") as f:
                 saved = json.load(f)
             _aliases.update({k: v for k, v in saved.items() if isinstance(k, str) and isinstance(v, str)})
+            _ambiguous.update(k for k, v in saved.items() if isinstance(k, str) and v is None)
+            for k in _ambiguous:
+                _aliases.pop(k, None)
         except FileNotFoundError:
             pass
         except Exception as e:
@@ -190,16 +196,23 @@ def learn_alias(room, dungeon):
     words = set(dungeon.lower().replace("(", " ").replace(")", " ").split())
     if not set(room.lower().replace("(", " ").replace(")", " ").split()) <= words:
         return False
-    if aliases().get(room) == dungeon:
+    known = aliases().get(room)
+    if known == dungeon or room in _ambiguous or room in BUILT_IN_ALIASES:
         return False
-    _aliases[room] = dungeon
+    if known is not None:                 # part of two dungeons' names: it stands for neither
+        del _aliases[room]
+        _ambiguous.add(room)
+        log.info("zone name %r is part of %r and %r: not used for either", room, known, dungeon)
+    else:
+        _aliases[room] = dungeon
+        log.info("zone name %r stands for %r", room, dungeon)
+    saved = {k: v for k, v in _aliases.items() if BUILT_IN_ALIASES.get(k) != v}
+    saved.update({k: None for k in _ambiguous})
     try:
-        atomic_write(ALIASES_PATH, json.dumps({k: v for k, v in _aliases.items() if BUILT_IN_ALIASES.get(k) != v},
-                                              ensure_ascii=False, indent=0))
+        atomic_write(ALIASES_PATH, json.dumps(saved, ensure_ascii=False, indent=0))
     except Exception as e:
         log.debug("zone_aliases.json not saved: %s", e)
-    log.info("zone name %r stands for %r", room, dungeon)
-    return True
+    return known is None
 
 
 def short(name):

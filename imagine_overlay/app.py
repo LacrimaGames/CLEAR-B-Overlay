@@ -51,7 +51,7 @@ from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
 from .tray import Tray, show_running_copy
-from .winutil import bring_to_front, game_window, process_path, single_instance
+from .winutil import bring_to_front, game_window, in_front, process_path, single_instance
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
@@ -66,6 +66,8 @@ GLOBAL_DEFAULTS = {
     "skipped_version": "",     # a release the user chose to skip
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
     "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
+    # every client's overlays show while any game client is in front (for two monitors)
+    "overlays_all_clients": False,
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -126,6 +128,8 @@ OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled"
 NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
+# The durability warnings' highest values (as the Repair tab allows): a share, a durability.
+GEAR_WARN_LIMITS = {"gear_warn_low": 100, "gear_warn_medium": 200, "gear_warn_upper": 200, "gear_warn_high": 200}
 # Settings picked from a list: {key: {value: what the window shows}}.
 CHOICES = {
     "dps_demon": {"separate": "Separate", "included": "Included in mine"},
@@ -155,7 +159,7 @@ log = logging.getLogger("overlay.app")
 def _clean(key, value):
     """`value` for `key` with anything malformed dropped."""
     if key in ("classes", "classes_demon"):
-        return list(dict.fromkeys(v for v in value if v in P.BY_KEY))
+        return list(dict.fromkeys(v for v in value if isinstance(v, str) and v in P.BY_KEY))
     if key.startswith("off_"):
         return value if value in OFF_MODES else "all"
     if key in CHOICES:
@@ -163,10 +167,12 @@ def _clean(key, value):
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_place":
-        return {str(k): v for k, v in value.items() if str(k).isdigit() and v in ("bar", "list")}
+        return {str(k): v for k, v in value.items() if str(k).isdigit() and isinstance(v, str) and v in ("bar", "list")}
     if key in SIZE_LIMITS:
         lo, hi = SIZE_LIMITS[key]
         return max(lo, min(hi, value))
+    if key in GEAR_WARN_LIMITS:
+        return min(GEAR_WARN_LIMITS[key], value)
     if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position", "gear_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
@@ -874,8 +880,7 @@ class App:
         s["close_after"] = bool(self.v_close.get())
         s["repair_only_low"] = bool(self.v_only_low.get())
         for key, var in self.v_gear.items():
-            s[key] = max(1, min(100 if key == "gear_warn_low" else 200,
-                                number(var.get(), s[key], units=False)))
+            s[key] = max(1, min(GEAR_WARN_LIMITS[key], number(var.get(), s[key], units=False)))
             var.set(str(s[key]))
         s["kits_after_repair"] = bool(self.v_kits.get())
         s["kits_use_hyper"] = bool(self.v_hyper.get())
@@ -1140,6 +1145,18 @@ class App:
                           "locks them again. The ⚙ next to each overlay has the same switches, and its "
                           "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(mouse, "Two monitors", "Usually a client's overlays show only while its game "
+                                                    "window is in front.")
+        self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
+        ttk.Checkbutton(body, text="Show the overlays on every client while one is in front",
+                        style="Card.TCheckbutton", variable=self.v_all_clients,
+                        command=self._toggle_all_clients).grid(row=2, column=0, sticky="w", pady=(6, 0))
+        T.paragraph(body, "For two monitors, a client on each. A client's overlays hide while it is minimized "
+                          "or mostly covered by another window (Discord, the other game). With the game "
+                          "windows overlapping, overlays can still cover the other game: that can look odd "
+                          "or get in the way. For all characters.", fg="#e39b2d",
+                    font=T.FONT_SMALL).grid(row=3, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(off, "Buffs that are off", None)
         T.paragraph(body, "A watched buff that is off can stay on an overlay, greyed out, so you notice it is "
@@ -1668,6 +1685,22 @@ class App:
     def _open_guide(self):
         import webbrowser
         webbrowser.open(GUIDE_URL)
+
+    def _toggle_all_clients(self):
+        on = bool(self.v_all_clients.get())
+        if on and not messagebox.askyesno(
+                APP_NAME, "Show every client's overlays while any of your game clients is in front?\n\n"
+                          "This is meant for two monitors, with one client on each. Overlays are drawn "
+                          "above every window: if the game windows overlap, one client's overlays cover "
+                          "the other game, which can look odd or get in the way.", icon="warning"):
+            self.v_all_clients.set(False)
+            return
+        self.settings["overlays_all_clients"] = on
+        self.save_settings()
+
+    def game_in_front(self):
+        """Whether one of the open game clients is the window in front."""
+        return any(in_front(c.hwnd) for c in list(self.clients.values()) if getattr(c, "hwnd", None))
 
     def _save_app_options(self):
         self.settings["start_in_tray"] = bool(self.v_tray.get())

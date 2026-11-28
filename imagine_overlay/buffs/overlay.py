@@ -16,6 +16,7 @@ and tick watched buffs on and off. Short buffs go to the rotation bar (bar.py) i
 list; the target and party frames (frames.py) come with it. Each has its own gear.
 """
 import logging
+import os
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -32,8 +33,8 @@ from ..dps.meter import short
 from .. import theme as T
 from .. import gear as GR
 from ..overlays.gear_frame import WARN
-from ..winutil import (client_origin_and_size, force_foreground, in_front, move_window, overlay_style,
-                       set_activatable, toplevel_hwnd, user32)
+from ..winutil import (client_origin_and_size, covered, force_foreground, in_front, move_window, on_screen,
+                       overlay_style, set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
 BLINK_EVERY = 0.5
@@ -80,6 +81,11 @@ def shown_watch(settings, who):
     """The buffs a character watches for `who`, without the ones ticked off in the quick panel."""
     hidden = settings[f"buff_hidden_{who}"]
     return [sid for sid in settings[f"buff_watch_{who}"] if sid not in hidden]
+
+
+# With "Show the overlays on every client": a game window not in front shows its overlays
+# only while less than this share of it is covered by other windows.
+COVERED_HIDES = 0.25
 
 
 class BuffOverlay:
@@ -483,6 +489,21 @@ class BuffOverlay:
         if user32.GetForegroundWindow() in ours:
             force_foreground(self.client.hwnd)
 
+    def game_shown(self):
+        """Whether this client's overlays show: while its game window is in front, or, with
+        "Show the overlays on every client" (for two monitors), while any of the game clients is
+        in front and this one's window isn't minimized."""
+        hwnd = self.client.hwnd
+        if in_front(hwnd):
+            return True
+        if not (self.app.settings.get("overlays_all_clients") and on_screen(hwnd) and self.app.game_in_front()):
+            return False
+        try:                       # not while other windows (Discord, the other game) cover it
+            return covered(hwnd, os.getpid()) < COVERED_HIDES
+        except Exception as e:
+            log.debug("%s: can't tell what covers the game window: %s", self.client.label(), e)
+            return True
+
     def give_back_focus(self):
         if not self.focused:
             return
@@ -516,7 +537,7 @@ class BuffOverlay:
                 log.debug("%s: conversation read failed: %s", client.label(), e)
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
-        if not (in_front(client.hwnd) or unlocked or self.focused) or (self.talking and not unlocked):
+        if not (self.game_shown() or unlocked or self.focused) or (self.talking and not unlocked):
             self._hide()
             return
         if s["list_enabled"] and (s["buffs_you"] or s["buffs_partner"] or unlocked):

@@ -33,13 +33,31 @@ def move_old_data():
         pass                # in use: whatever didn't move stays, and the app starts without it
 
 
+REPLACE_TRIES = 20          # about a second in all, while another save holds the file
+
+
 def atomic_write(path, text):
     """Write `text` to `path` through a temporary file, so a crash or power cut mid-write never
-    leaves `path` half written (the old file stays until the new one is complete)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    temp = path + ".tmp"
-    with open(temp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(temp, path)
+    leaves `path` half written (the old file stays until the new one is complete). Each write
+    has its own temporary file, so two threads saving the same file at once can't mix theirs."""
+    import tempfile
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        import time
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError:        # Windows: another save is replacing it this moment
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(0.005 * (attempt + 1))
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)

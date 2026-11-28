@@ -202,7 +202,11 @@ def _extract(zip_path, into):
             raise UpdateError("the download would unpack to far more than expected")
         for name in z.namelist():
             target = os.path.realpath(os.path.join(root, name))
-            if os.path.commonpath([root, target]) != root:
+            try:
+                inside = os.path.commonpath([root, target]) == root
+            except ValueError:              # another drive
+                inside = False
+            if not inside:
                 raise UpdateError(f"the download contains an unsafe path: {name}")
         z.extractall(root)
     entries = os.listdir(root)       # the zip may hold the program in one top folder

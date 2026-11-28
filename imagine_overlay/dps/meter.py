@@ -62,10 +62,15 @@ class Parser:
 def short(n):
     """12.4k, 1.2m, 950 (like the Repair All results)."""
     n = float(n)
+    if abs(round(n)) < 1000:
+        return f"{n:.0f}"
     for size, unit in ((1e9, "b"), (1e6, "m"), (1e3, "k")):
-        if abs(n) >= size:
-            v = n / size
-            return f"{v:.1f}{unit}" if v < 100 else f"{v:.0f}{unit}"
+        v = n / size
+        if abs(round(v, 1)) >= 1 or unit == "k":
+            if abs(round(v, 1)) < 100:
+                return f"{v:.1f}{unit}"
+            if abs(round(v)) < 1000 or unit == "b":
+                return f"{v:.0f}{unit}"
     return f"{n:.0f}"
 
 

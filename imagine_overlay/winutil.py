@@ -61,6 +61,80 @@ def in_front(hwnd):
     return bool(hwnd) and user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd)
 
 
+def on_screen(hwnd):
+    """Whether the window is shown (not hidden, not minimized), in front or not."""
+    return bool(hwnd) and bool(user32.IsWindowVisible(hwnd)) and not user32.IsIconic(hwnd)
+
+
+GW_HWNDPREV = 3                     # the next window above, in the z-order
+DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_CLOAKED = 9, 14
+COVER_GRID = (24, 14)               # points checked across the game's client area
+
+
+def _frame(hwnd):
+    """(left, top, right, bottom) of a window as drawn (without Windows 10's invisible borders)."""
+    rect = W.RECT()
+    try:
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(W.HWND(hwnd), DWMWA_EXTENDED_FRAME_BOUNDS,
+                                                       ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+            return rect.left, rect.top, rect.right, rect.bottom
+    except OSError:
+        pass
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def _cloaked(hwnd):
+    """Windows 10 keeps some apps' windows "visible" but cloaked: not drawn at all."""
+    value = ctypes.c_int(0)
+    try:
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(W.HWND(hwnd), DWMWA_CLOAKED, ctypes.byref(value),
+                                                   ctypes.sizeof(value))
+    except OSError:
+        return False
+    return value.value != 0
+
+
+def windows_above(hwnd, own_pid):
+    """The frames (l, t, r, b) of the ordinary windows above `hwnd` that are drawn: not
+    minimized, hidden, cloaked or always-on-top (the taskbar, tooltips, overlays), and not this
+    program's own."""
+    out = []
+    h = user32.GetWindow(hwnd, GW_HWNDPREV)
+    for _ in range(2000):                       # (a z-order changing meanwhile can't loop forever)
+        if not h:
+            break
+        if user32.IsWindowVisible(h) and not user32.IsIconic(h) and not _cloaked(h):
+            style = user32.GetWindowLongW(h, GWL_EXSTYLE)
+            pid = W.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if not style & WS_EX_TOPMOST and pid.value != own_pid:
+                out.append(_frame(h))
+        h = user32.GetWindow(h, GW_HWNDPREV)
+    return out
+
+
+def covered_share(area, covers, grid=COVER_GRID):
+    """The share (0 to 1) of `area` (x, y, width, height) under the rectangles `covers`."""
+    x, y, w, h = area
+    if w <= 0 or h <= 0:
+        return 0.0
+    cols, rows = grid
+    hit = 0
+    for i in range(cols):
+        px = x + (i + 0.5) * w / cols
+        for j in range(rows):
+            py = y + (j + 0.5) * h / rows
+            if any(l <= px < r and t <= py < b for l, t, r, b in covers):
+                hit += 1
+    return hit / (cols * rows)
+
+
+def covered(hwnd, own_pid):
+    """The share of the game window's picture other windows cover (0 to 1)."""
+    return covered_share(client_origin_and_size(hwnd), windows_above(hwnd, own_pid))
+
+
 def toplevel_hwnd(toplevel):
     """The Windows handle of a Tk toplevel's frame window."""
     return user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
