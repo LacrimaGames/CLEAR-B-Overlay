@@ -275,6 +275,19 @@ class Classes(unittest.TestCase):
         P.apply_classes(s, [], [])
         self.assertEqual((s["buff_watch_party"], s["buff_watch_target"]), ([], []))
 
+    def test_a_class_with_no_buffs(self):
+        other = P.BY_KEY["other"]
+        self.assertEqual(other.name, "Synther / SIer / Crafter / Other")
+        self.assertEqual((other.you, other.partner, other.party, other.target), ((), (), (), ()))
+        s = {"classes": ["vanguard"], "classes_demon": [], "party_enabled": False, "party_debuffs": False,
+             "buff_watch_you": [7122, 7121, 999], "buff_watch_partner": [], "buff_watch_party": [],
+             "buff_watch_target": []}
+        P.apply_classes(s, ["vanguard"], [])
+        P.apply_classes(s, ["other"], [])               # from a fighting class to this one
+        self.assertEqual(s["classes"], ["other"])
+        self.assertEqual(s["buff_watch_you"], [999])     # the class's buffs go, the hand-picked one stays
+        self.assertFalse(s["party_enabled"])
+
     def test_every_preset_buff_exists(self):
         table = B.load_table_cache()
         if not table:

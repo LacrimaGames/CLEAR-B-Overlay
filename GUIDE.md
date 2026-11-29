@@ -28,6 +28,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
    an update, if it has none yet), the app asks for them, and won't go on until at least one
    is ticked. Tick the ones you play and click **Apply**: the buffs those classes care about
    are watched for you. You can change this any time with **Change classes** on the Dashboard.
+   For a character that doesn't fight much, pick **Synther / SIer / Crafter / Other**: it adds
+   no buffs, and you choose your own with **Choose buffs**.
 4. Play. The overlays show over the game window while it's in front, and hide while you talk
    to an NPC, have a store open or trade, like the game's own HUD.
 

@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.9.1
+
+- A new class, **Synther / SIer / Crafter / Other**, for characters that don't fight much: it adds
+  no buffs; choose your own with Choose buffs. Switching to it from a fighting class takes that
+  class's buffs away and keeps the ones you picked by hand.
+
 ## 1.9.0
 
 - Target frame: **what it's casting**. While your target uses a skill, a bar under its HP fills

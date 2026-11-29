@@ -60,7 +60,9 @@ class ClassPicker:
             self.picked[c.key] = tk.BooleanVar(value=c.key in chosen)
             ttk.Checkbutton(body, text=c.name, style="Card.TCheckbutton", variable=self.picked[c.key],
                             command=self._sync).pack(anchor="w")
-            T.paragraph(body, self._buff_text(c), fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x")
+            text = self._buff_text(c)
+            if text:                      # (a class with no buffs has only its note)
+                T.paragraph(body, text, fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x")
             if c.demon_option:
                 self.demon[c.key] = tk.BooleanVar(value=c.key in demon)
                 box = ttk.Checkbutton(body, text="Also watch these on my demon", style="Card.TCheckbutton",

@@ -187,6 +187,9 @@ CLASSES = [
           you=(MOMENTUM, FULL_MOMENTUM, ARCANE_OVERDRIVE, 7113, 7010, ETHEREAL),
           target=(ARCANE_BURN,), note="Arcane Burn: watched on your target."),
     Class("berserker", "Berserker", you=(7032, 7030, 7031, 7059, 7236)),
+    # For characters that don't fight much: no buffs picked for them; choose your own.
+    Class("other", "Synther / SIer / Crafter / Other",
+          note="No buffs are picked in advance: choose your own with Choose buffs."),
 ]
 BY_KEY = {c.key: c for c in CLASSES}
 LISTS = ("you", "partner", "party", "target")
