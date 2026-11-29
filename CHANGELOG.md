@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.7.1
+
+- Auto mixing works on every client: it found the game's windows by fixed numbers, which differ
+  between clients (one client's mix window is 399, another's 1253), so on some it timed out
+  waiting for the menu bar with PC or the mix window. They are now found by their kind.
+- It opens Item Mix with the inventory's own Item Mix button (only while that row is Material
+  Tank, Valuables, Maps, Status, Item Mix as expected), and PC -> Item Mix only if that can't be
+  used. After splitting a stack the inventory stays open for it.
+- Learn a recipe shows your inventory as the game draws it: slots 1 and 2 with the items' own
+  icons, green when right and red when not, S where a split stack goes and + the free slot the
+  new item needs, with a line for each saying what's right or missing.
+- A mixing step whose window the game re-creates, moves while opening, or closes a moment later
+  (the PC menu, after another window closes) no longer times out: every step looks its window up
+  again. A failed test mix is written to the log too.
+
 ## 1.7.0
 
 - Auto mixing (a new tab): repeats an Item Mix recipe on the character picked on the left until

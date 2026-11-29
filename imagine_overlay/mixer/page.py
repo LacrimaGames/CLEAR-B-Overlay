@@ -128,8 +128,8 @@ class MixerPage:
         self.frame, content = T.scrolled(parent)
         body = app._section(content, "Auto mixing",
                             "Repeats an Item Mix recipe on this character until the ingredients run out, at "
-                            "about 0.75 s a mix: it opens PC → Item Mix, puts the two ingredients in, mixes and "
-                            "starts again. It uses your mouse in the game, so hands off while it mixes. It only "
+                            "about a second a mix: it opens Item Mix (from the inventory, or PC → Item Mix), puts "
+                            "the two ingredients in, mixes and starts again. It uses your mouse in the game, so hands off while it mixes. It only "
                             "ever clicks in the mix window, the PC menu and the Taurine Drink vendor's windows, "
                             "never drags an item and never clicks in your inventory.")
         T.label(body, "Recipe").grid(row=2, column=0, sticky="w", pady=3)
@@ -430,6 +430,101 @@ class MixerPage:
         self.frame.after(POLL_MS, self.poll)
 
 
+INVENTORY_SLOTS, COLUMNS = 50, 10
+
+
+def learn_plan(inv, same, na, nb, slots=INVENTORY_SLOTS):
+    """What each inventory slot does in a test mix (core.learn), for the picture:
+    {slot: (role, ok)} with role "first" (slot 1), "second" (slot 2, or the other stack of the same
+    item), "split" (the first free slot: the split stack lands there), "result" (the free slot the
+    new item lands in), and a list of [(ok, text)] lines saying what's right and what isn't."""
+    plan, lines = {}, []
+    reserved = {0} if same else {0, 1}           # slot 1 (and 2): to be filled, even while empty
+    free = [i for i in range(slots) if i not in inv and i not in reserved]
+    first = inv.get(0)
+    if same:
+        enough = bool(first) and first[1] >= na
+        others = sorted(i for i, (it, n) in inv.items() if first and i != 0 and it == first[0] and n >= nb)
+        if first and not others:
+            enough = first[1] >= na + nb
+        plan[0] = ("first", enough)
+        if not first:
+            lines.append((False, "Slot 1 is empty: put the stack to mix there."))
+        else:
+            name = core.item_name(first[0])
+            lines.append((enough, f"Slot 1: {first[1]:,} {name}" + ("" if enough else
+                          f", not enough: it takes {na + nb if not others else na}.")))
+        if others:
+            plan[others[0]] = ("second", True)
+            lines.append((True, f"Slot {others[0] + 1} holds more {core.item_name(first[0])}: no split needed."))
+        elif free:
+            plan[free.pop(0)] = ("split", bool(first) and enough)
+            lines.append((True, "S: the first free slot. The split stack lands there."))
+    else:
+        second = inv.get(1)
+        plan[0] = ("first", bool(first) and first[1] >= na)
+        plan[1] = ("second", bool(second) and second[1] >= nb)
+        for i, (held, need) in enumerate(((first, na), (second, nb))):
+            if not held:
+                lines.append((False, f"Slot {i + 1} is empty: put the {'first' if i == 0 else 'second'} item there."))
+            else:
+                ok = held[1] >= need
+                lines.append((ok, f"Slot {i + 1}: {held[1]:,} {core.item_name(held[0])}" +
+                              ("" if ok else f", not enough: it takes {need}.")))
+    if free:
+        plan[free[0]] = ("result", True)
+        lines.append((True, "+: a free slot. The new item lands there (keep one free)."))
+    else:
+        lines.append((False, "No free slot: free one for the new item" + (" and one for the split." if same else ".")))
+    return plan, lines
+
+
+class InventoryPicture(tk.Canvas):
+    """The game's inventory panel, drawn: which slots the test mix uses (learn_plan)."""
+    CELL, GAP, PAD, HEAD = 26, 3, 10, 30
+    BG, CELL_BG, CELL_LINE, HEAD_BG = "#0e1c2b", "#16293d", "#2c4862", "#1a3550"
+    TAKEN, AMBER = "#3a5470", "#f0b429"
+
+    def __init__(self, parent, icon=None):
+        self.icon = icon or (lambda item, size: None)    # item ID -> a Tk image (app.item_icon)
+        w = self.PAD * 2 + COLUMNS * self.CELL + (COLUMNS - 1) * self.GAP
+        h = self.HEAD + self.PAD * 2 + 5 * self.CELL + 4 * self.GAP
+        super().__init__(parent, width=w, height=h, bg=self.BG, highlightthickness=1,
+                         highlightbackground=self.CELL_LINE)
+        self.w = w
+
+    def draw(self, inv, plan):
+        self.delete("all")
+        self.create_rectangle(0, 0, self.w, self.HEAD, fill=self.HEAD_BG, outline="")
+        self.create_text(self.PAD, self.HEAD // 2, text="Inventory", anchor="w", fill="#ffffff",
+                         font=("Segoe UI Semibold", 10))
+        self.create_text(self.w - self.PAD, self.HEAD // 2, text=f"{len(inv)}/{INVENTORY_SLOTS}", anchor="e",
+                         fill="#c9d6e3", font=("Segoe UI", 9))
+        for slot in range(INVENTORY_SLOTS):
+            x = self.PAD + (slot % COLUMNS) * (self.CELL + self.GAP)
+            y = self.HEAD + self.PAD + (slot // COLUMNS) * (self.CELL + self.GAP)
+            role, ok = plan.get(slot, (None, True))
+            fill = self.TAKEN if slot in inv else self.CELL_BG
+            line, width, dash, mark = self.CELL_LINE, 1, None, ""
+            if role in ("first", "second"):
+                line, width, mark = (T.GREEN if ok else T.RED), 2, "1" if role == "first" else "2"
+            elif role in ("split", "result"):
+                line, width, dash, mark = self.AMBER, 2, (3, 2), "S" if role == "split" else "+"
+            self.create_rectangle(x, y, x + self.CELL, y + self.CELL, fill=fill, outline=line, width=width, dash=dash)
+            shown = inv.get(slot) or (inv.get(0) if role == "split" else None)
+            image = self.icon(shown[0], self.CELL - 4) if shown and role in ("first", "second", "split") else None
+            if image is not None:
+                self.create_image(x + 2, y + 2, image=image, anchor="nw")
+                self.create_text(x + 4, y + self.CELL - 2, text=mark, anchor="sw", fill="#ffffff",
+                                 font=("Segoe UI Semibold", 8))
+                continue
+            if slot in inv and not mark:
+                self.create_oval(x + 10, y + 10, x + 16, y + 16, fill="#7d93aa", outline="")
+            if mark:
+                self.create_text(x + self.CELL / 2, y + self.CELL / 2, text=mark, fill="#ffffff",
+                                 font=("Segoe UI Semibold", 10))
+
+
 class LearnWindow(tk.Toplevel):
     """The + window: learn a recipe from ONE test mix of inventory slots 1 and 2."""
 
@@ -444,20 +539,26 @@ class LearnWindow(tk.Toplevel):
         f = tk.Frame(self, bg=T.CARD, padx=16, pady=14)
         f.pack(fill="both", expand=True)
         T.label(f, "Learn a recipe", font=T.FONT_HEAD).grid(row=0, column=0, columnspan=2, sticky="w")
-        T.paragraph(f, f"1. On {client.label()}, put the two items to mix in inventory slots 1 and 2 (the first two "
-                       "slots, top left).\n2. Enter how many of each one mix takes.\n3. OK does ONE item mix with "
-                       "them to find out what they make. If that works, the recipe is added to the list.",
-                    wraplength=380).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 10))
+        self.steps = T.paragraph(f, "", wraplength=380)
+        self.steps.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 10))
         self.na, self.nb = tk.StringVar(value="1"), tk.StringVar(value="1")
         for row, (text, var) in enumerate((("Slot 1 needs", self.na), ("Slot 2 needs", self.nb)), start=2):
             T.label(f, text).grid(row=row, column=0, sticky="w", pady=3)
             ttk.Entry(f, textvariable=var, width=8, justify="right").grid(row=row, column=1, sticky="e", pady=3)
         self.same = tk.BooleanVar(value=False)
         ttk.Checkbutton(f, text="Both are the same item (one stack in slot 1 is enough: it's split)",
-                        style="Card.TCheckbutton", variable=self.same).grid(row=4, column=0, columnspan=2,
-                                                                            sticky="w", pady=(4, 0))
-        self.slots = T.paragraph(f, "", fg=T.FAINT, font=T.FONT_SMALL, wraplength=380)
-        self.slots.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+                        style="Card.TCheckbutton", variable=self.same, command=self.show_slots_now).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        shown = tk.Frame(f, bg=T.CARD)
+        shown.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        T.label(shown, f"{client.label()}'s inventory now", font=T.FONT_LABEL, fg=T.MUTED).pack(anchor="w")
+        self.picture = InventoryPicture(shown, getattr(page.app, "item_icon", None))
+        self.picture.pack(anchor="w", pady=(4, 6))
+        self.slots = tk.Frame(shown, bg=T.CARD)
+        self.slots.pack(fill="x")
+        self.show_steps()
+        for var in (self.na, self.nb):
+            var.trace_add("write", lambda *_: self.show_slots_now())
         self.status = T.paragraph(f, "", fg=T.TEXT, wraplength=380)
         self.status.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         b = tk.Frame(f, bg=T.CARD)
@@ -471,14 +572,54 @@ class LearnWindow(tk.Toplevel):
     def show_slots(self):
         if not self.winfo_exists():
             return
+        self.show_slots_now()
+        self.after(1000, self.show_slots)
+
+    def show_steps(self):
+        if self.same.get():
+            first = (f"1. On {self.client.label()}, put the stack to mix in inventory slot 1 (the first slot, top "
+                     "left), and keep two slots free: one for the split, one for the new item.")
+        else:
+            first = (f"1. On {self.client.label()}, put the two items to mix in inventory slots 1 and 2 (the first "
+                     "two slots, top left), and keep one slot free for the new item.")
+        self.steps.configure(text=first + "\n2. Enter how many of each one mix takes.\n3. OK does ONE item mix "
+                                          "with them to find out what they make. If that works, the recipe is "
+                                          "added to the list. The picture shows your inventory now.")
+
+    def amounts(self):
+        try:
+            return max(1, int(self.na.get())), max(1, int(self.nb.get()))
+        except ValueError:
+            return 1, 1
+
+    def show_slots_now(self):
+        """The picture and its lines, from the inventory as it is now."""
+        self.show_steps()
         try:
             inv = self.page.inventory(self.client)
-            text = "   ".join(f"Slot {i + 1}: " + (f"{inv[i][1]:,} {core.item_name(inv[i][0])}" if i in inv else "empty")
-                              for i in (0, 1))
         except Exception as e:
-            text = f"can't read the inventory: {e}"
-        self.slots.configure(text="Now: " + text)
-        self.after(1000, self.show_slots)
+            inv, lines = {}, [(False, f"Can't read the inventory: {e}")]
+        else:
+            plan, lines = learn_plan(inv, bool(self.same.get()), *self.amounts())
+            self.picture.draw(inv, plan)
+        if (lines, inv.get(0), inv.get(1)) == getattr(self, "_lines", None):
+            return
+        self._lines = (lines, inv.get(0), inv.get(1))
+        for w in self.slots.winfo_children():
+            w.destroy()
+        icons = {0: inv.get(0), 1: inv.get(1)}
+        item_icon = getattr(self.page.app, "item_icon", None)
+        for ok, text in lines:
+            row = tk.Frame(self.slots, bg=T.CARD)
+            row.pack(fill="x", pady=1)
+            T.label(row, "✓" if ok else "✗", fg=T.GREEN if ok else T.RED, font=T.FONT_BOLD, width=2).pack(side="left")
+            held = next((icons[i] for i in (0, 1) if text.startswith(f"Slot {i + 1}: ") and icons[i]), None)
+            if held and item_icon:
+                image = item_icon(held[0], 20)
+                if image is not None:
+                    T.label(row, image=image).pack(side="left", padx=(0, 4))
+            T.paragraph(row, text, fg=T.TEXT if ok else T.RED, font=T.FONT_SMALL).pack(side="left", fill="x",
+                                                                                       expand=True)
 
     def go(self):
         try:
@@ -505,6 +646,7 @@ class LearnWindow(tk.Toplevel):
                 g = core.attach(pid)
                 done.put(("ok", core.learn(g, na, nb, same=same)))
             except Exception as e:
+                log.warning("the test mix stopped: %s", str(e) or type(e).__name__)
                 done.put(("error", str(e) or type(e).__name__))
             finally:
                 if g is not None:

@@ -80,8 +80,8 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         a vendor window 300 (entry 301), an amount window 400 (key 401), and a repair window 500."""
         S = self.S
         kids = {100: [101], 101: [102], 200: [201], 300: [301], 400: [401], 500: [501]}
-        numbers = {S.MIX_WINDOW: 100, S.INVENTORY_WINDOW: 200, 56: 500}
-        classes = {300: S.VENDOR_CLASS, 400: S.AMOUNT_CLASS}
+        numbers = {7: 100, S.INVENTORY_WINDOW: 200, 56: 500}     # the mix window has some number
+        classes = {100: S.MIX_CLASSES[S.MIX_WINDOW], 300: S.VENDOR_CLASS, 400: S.AMOUNT_CLASS}
         state = {"amount item": S.TAURINE, "hovered": None}
 
         class Memory:
@@ -100,7 +100,7 @@ class MixingNeverDropsOrSells(unittest.TestCase):
 
         class Gui:
             def describe(self, o):
-                return f"control class {classes.get(o, 0x1):#x}"
+                return f"control (class {classes.get(o, 0x1):#x})"
 
             def hovered(self):
                 return state["hovered"]
@@ -177,13 +177,15 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         state["hovered"] = 102
         self.assertTrue(inp._over(102))
 
-    def _inventory_fixture(self, widths=(35, 63, 49, 42, 63, 49)):
+    def _inventory_fixture(self, widths=(35, 63, 49, 42, 63, 49), top_widths=(105, 77, 42, 56, 70)):
         """A fake inventory window 700: cells 710 (slot 0) and 711 (slot 1), its bottom row 720 with
         buttons 730... of these widths (Use, Collate, Split, Drop, Details, Close)."""
         S = self.S
         buttons = [730 + i for i in range(len(widths))]
-        kids = {700: [710, 711, 720], 720: list(reversed(buttons))}
-        classes = {720: S.INVENTORY_ROW_CLASS, **{b: S.INVENTORY_BUTTON_CLASS for b in buttons}}
+        top = [750 + i for i in range(len(top_widths))]                 # Material Tank ... Item Mix
+        kids = {700: [710, 711, 721, 720], 720: list(reversed(buttons)), 721: top}
+        classes = {720: S.INVENTORY_ROW_CLASS, 721: S.INVENTORY_ROW_CLASS, 700: S.MIX_CLASSES[S.MIX_WINDOW],
+                   **{b: S.INVENTORY_BUTTON_CLASS for b in buttons + top}}
         state = {"inventory": {0: (152, 40), 1: (799, 9)}, "greyed": set(), "close": buttons[-1]}
 
         class Reads:
@@ -197,7 +199,7 @@ class MixingNeverDropsOrSells(unittest.TestCase):
                 return 700
 
             def find_control(self, n):
-                return 700 if n == S.MIX_WINDOW else None    # as if the mix window were the inventory
+                return 700 if n == 3 else None               # as if the mix window were the inventory
 
             def inventory_cells(self):
                 return {0: 710, 1: 711, 2: 999}
@@ -208,14 +210,15 @@ class MixingNeverDropsOrSells(unittest.TestCase):
             def inventory(self):
                 return state["inventory"]
 
-        x = {b: 10 + 70 * i for i, b in enumerate(buttons)}
+        x = {**{b: 10 + 70 * i for i, b in enumerate(buttons)}, **{b: 10 + 110 * i for i, b in enumerate(top)}}
+        width = {**dict(zip(buttons, widths)), **dict(zip(top, top_widths))}
 
         class Gui:
             def describe(self, o):
-                return f"control class {classes.get(o, 0x1):#x}" + (" (greyed out)" if o in state["greyed"] else "")
+                return f"control (class {classes.get(o, 0x1):#x})" + (" (greyed out)" if o in state["greyed"] else "")
 
             def geometry(self, o):
-                return (x.get(o, 0), 0, dict(zip(buttons, widths)).get(o, 37), 17), None
+                return (x.get(o, 0), 0, width.get(o, 37), 17), None
 
         class Game:
             reads, m = Reads(), None
@@ -229,7 +232,9 @@ class MixingNeverDropsOrSells(unittest.TestCase):
             def __getattr__(self, name):
                 return lambda *a, **k: name
 
-        return S.MixInput(Game(), Inp(), gui=Gui()), state, clicked, buttons
+        inp = S.MixInput(Game(), Inp(), gui=Gui())
+        inp.top = top
+        return inp, state, clicked, buttons
 
     def test_in_the_inventory_only_select_split_and_close(self):
         S = self.S
@@ -265,6 +270,17 @@ class MixingNeverDropsOrSells(unittest.TestCase):
             S.shown = shown
         self.assertEqual(len(clicked), 4)
 
+    def test_the_inventorys_item_mix_button(self):
+        S = self.S
+        inp, state, clicked, buttons = self._inventory_fixture()
+        inp.press_item_mix()
+        self.assertEqual(clicked, [inp.top[S.ITEM_MIX_AT]])
+        for top_widths in ((105, 77, 42, 70, 56), (105, 77, 42, 56), (105, 77, 42, 56, 70, 70)):
+            inp, state, clicked, buttons = self._inventory_fixture(top_widths=top_widths)
+            with self.assertRaises(S.Forbidden, msg=top_widths):
+                inp.press_item_mix()
+            self.assertEqual(clicked, [])
+
     def test_no_inventory_button_unless_the_row_is_as_expected(self):
         S = self.S
         for widths in ((35, 63, 42, 49, 63, 49),       # Split and Drop swapped
@@ -283,6 +299,55 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         with self.assertRaises(S.Forbidden):
             inp.press_split()
         self.assertEqual(clicked, [])
+
+    def test_the_mixing_windows_are_found_by_class_on_any_client(self):
+        S = self.S
+        for bar_at in (34, 35):                          # the numbers differ between clients
+            controls = {bar_at: 1, bar_at + 1: 2, bar_at + 2: 3, 512: 4}
+            classes = {1: S.MIX_CLASSES[S.MENU_BAR], 2: S.PC_MENU_CLASS, 3: S.PC_MENU_CLASS,
+                       4: S.MIX_CLASSES[S.MIX_WINDOW]}
+
+            class Reads:
+                def find_control(self, n):
+                    return controls.get(n)
+
+            class Gui:
+                def describe(self, o):
+                    return f"{o:#x} (class {classes.get(o, 1):#x}) at (0, 0) 1x1"
+
+            g, gui, numbers = type("G", (), {"reads": Reads()})(), Gui(), {}
+            self.assertEqual(S.mix_control(g, gui, S.MENU_BAR, numbers), 1)
+            self.assertEqual(S.mix_control(g, gui, S.PC_MENU, numbers), 2)        # right after the bar
+            self.assertEqual(S.mix_control(g, gui, S.MIX_WINDOW, numbers), 4)
+            self.assertIsNone(S.mix_control(g, gui, S.MIX_INVENTORY, numbers))   # not made yet
+            classes[2] = 0x1                              # whatever follows the bar isn't a menu
+            self.assertIsNone(S.mix_control(g, gui, S.PC_MENU, numbers))
+            with self.assertRaises(S.Forbidden):
+                S.mix_control(g, gui, "inventory", numbers)
+
+    def test_windows_numbered_past_1000_are_found(self):
+        S = self.S
+        controls = {n: 100 + n for n in range(2019)}                # as on a client with many windows
+        controls.update({35: 1, 36: 2, 1253: 3, 1255: 4})
+        for n in range(1500, 1800):                                  # a short gap: still looked past
+            controls.pop(n)
+        classes = {1: S.MIX_CLASSES[S.MENU_BAR], 2: S.PC_MENU_CLASS, 3: S.MIX_CLASSES[S.MIX_WINDOW],
+                   4: S.MIX_CLASSES[S.MIX_INVENTORY]}
+
+        class Reads:
+            def find_control(self, n):
+                return controls.get(n)
+
+        class Gui:
+            def describe(self, o):
+                return f"{o:#x} (class {classes.get(o, 1):#x}) at (0, 0) 1x1"
+
+        g = type("G", (), {"reads": Reads()})()
+        found = [n for n, _ in S.controls(g)]
+        self.assertEqual((found[0], found[-1], len(found)), (0, 2018, 2019 - 300))
+        numbers = {}
+        self.assertEqual(S.mix_control(g, Gui(), S.MIX_WINDOW, numbers), 3)
+        self.assertEqual(S.mix_control(g, Gui(), S.MIX_INVENTORY, numbers), 4)
 
     def test_mix_input_needs_mixings_game(self):
         S = self.S
@@ -625,6 +690,85 @@ class MixingTab(unittest.TestCase):
         self.assertNotIn("Hustle Drink (learned)", C.RECIPES)
         self.assertIn(self.tab.v_recipe.get(), C.BUILT_IN)
         self.assertEqual(str(self.tab.forget_button.cget("state")), "disabled")
+
+    def test_the_learn_picture_two_items(self):
+        C, plan_of = self.core, self.page.learn_plan
+        inv = {0: (C.SWIFTNESS, 70), 1: (C.TAURINE, 200), 3: (C.MACCA, 5)}
+        plan, lines = plan_of(inv, False, 7, 20)
+        self.assertEqual(plan, {0: ("first", True), 1: ("second", True), 2: ("result", True)})
+        self.assertTrue(all(ok for ok, _ in lines))
+        plan, lines = plan_of({0: (C.SWIFTNESS, 3)}, False, 7, 20)          # too few; slot 2 empty
+        self.assertEqual((plan[0], plan[1], plan[2]), (("first", False), ("second", False), ("result", True)))
+        self.assertEqual([ok for ok, _ in lines], [False, False, True])
+        full = {i: (C.MACCA, 1) for i in range(50)}
+        plan, lines = plan_of(full, False, 1, 1)
+        self.assertNotIn("result", [r for r, _ in plan.values()])
+        self.assertFalse(lines[-1][0])                                      # no free slot: said so
+
+    def test_the_learn_picture_same_item(self):
+        C, plan_of = self.core, self.page.learn_plan
+        inv = {0: (C.RAPIDITY, 400), 1: (C.MACCA, 5), 3: (C.MACCA, 1)}
+        plan, lines = plan_of(inv, True, 4, 4)
+        self.assertEqual(plan, {0: ("first", True), 2: ("split", True), 4: ("result", True)})
+        plan, lines = plan_of({0: (C.RAPIDITY, 7)}, True, 4, 4)             # 7 < 4 + 4
+        self.assertEqual(plan[0], ("first", False))
+        plan, lines = plan_of({0: (C.RAPIDITY, 4), 6: (C.RAPIDITY, 9)}, True, 4, 4)   # another stack: no split
+        self.assertEqual(plan, {0: ("first", True), 6: ("second", True), 1: ("result", True)})
+        plan, lines = plan_of({}, True, 4, 4)
+        self.assertEqual(plan[0], ("first", False))
+
+    def test_the_learn_window_draws_the_inventory(self):
+        core = self.core
+        page = type("Page", (), {"app": self.app, "inventory": lambda s, c: {0: (core.RAPIDITY, 400)},
+                                 "busy": lambda s: False})()
+        w = self.page.LearnWindow(page, self.client)
+        w.same.set(True)
+        w.show_slots_now()
+        self.assertIn("slot 1", w.steps.cget("text"))
+        self.assertIn("two slots free", w.steps.cget("text"))
+        self.assertTrue(w.picture.find_all())
+        self.assertEqual(len(w.slots.winfo_children()), 3)                   # slot 1, S, +
+        w.destroy()
+
+    def test_item_icons_from_the_games_table(self):
+        import struct
+        from imagine_overlay.buffs.icons import ITEM_ICON_TABLE, ICON_TABLE, Icons
+        game = tempfile.mkdtemp()
+        os.makedirs(os.path.join(game, "BinaryData", "Client"))
+        os.makedirs(os.path.join(game, "Interface", "tga"))
+
+        def table(path, records):
+            with open(os.path.join(game, path), "wb") as f:
+                f.write(struct.pack("<I", len(records)))
+                for number, name in records:
+                    f.write(struct.pack("<HH36s", number, 0, name.encode()))
+
+        table(ICON_TABLE, [(1, "status_one")])
+        table(ITEM_ICON_TABLE, [(152, "I06_0002a"), (152, "I99_9999a"), (389, "I23_0095a"), (7, "missing")])
+        tga = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 2, 2, 32, 8) + bytes([0, 0, 255, 255] * 4)
+        for name in ("icon_I06_0002a", "icon_I23_0095a"):
+            with open(os.path.join(game, "Interface", "tga", name + ".tga"), "wb") as f:
+                f.write(tga)
+        icons = Icons(self.root)
+        icons.load(game)
+        self.assertEqual(sorted(icons.item_files), [152, 389])            # the first entry for 152 wins
+        self.assertEqual(icons.item(152, 2).width(), 2)
+        self.assertEqual(icons.item(389, 20).width(), 20)                  # scaled
+        self.assertIsNone(icons.item(7))                                   # no image
+        self.assertIsNone(icons.item(123479))                              # past the table's end
+
+    def test_the_learn_window_shows_the_items_icons(self):
+        drawn = []
+        core = self.core
+        self.app.item_icon = lambda item, size: drawn.append((item, size)) or tk.PhotoImage(width=size, height=size)
+        page = type("Page", (), {"app": self.app, "busy": lambda s: False,
+                                 "inventory": lambda s, c: {0: (core.SWIFTNESS, 70), 1: (core.TAURINE, 200)}})()
+        w = self.page.LearnWindow(page, self.client)
+        w.show_slots_now()
+        self.assertIn(core.SWIFTNESS, [i for i, _ in drawn])
+        self.assertIn(core.TAURINE, [i for i, _ in drawn])
+        self.assertIn((core.SWIFTNESS, 20), drawn)                         # in front of "Slot 1: ..."
+        w.destroy()
 
     def test_progress_and_done(self):
         self.tab.running = self.client

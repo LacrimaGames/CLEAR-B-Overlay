@@ -152,7 +152,7 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
 ## Auto mixing
 
 Repeats an Item Mix recipe on the character picked on the left until the ingredients run out,
-at about a second a mix: PC → Item Mix, the two ingredients in, Mix, and again.
+at about a second a mix: Item Mix (from the inventory, or PC → Item Mix), the two ingredients in, Mix, and again.
 
 - **Recipes**: Orb of Swiftness, Hustle Drink and Hyper Gemstone are built in. **+ Learn a
   recipe** adds one from a single test mix of inventory slots 1 and 2.
@@ -229,7 +229,7 @@ Settings, learned buff durations, the DPS history and the log are kept in
   or sell anything: every action goes through `imagine_overlay/safety.py`, which only lets
   through clicks inside the repair and repair-kit windows and using repair kits, and, for Auto
   mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
-  windows, his Buy, and in the inventory only selecting a stack and pressing Split and Close
+  windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
   (never Drop). The tests check that no other way exists.
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its

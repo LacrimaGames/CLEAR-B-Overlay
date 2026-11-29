@@ -22,7 +22,9 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 Drink. No drags, no held buttons, no keys. In the inventory window only three
                 clicks: select a stack of the recipe's item, its Split button, its Close button,
                 and only while its buttons are exactly Use | Collate | Split | Drop | Details |
-                Close (Drop is right next to Split: never clicked). A stack is never clicked
+                Close (Drop is right next to Split: never clicked), and its Item Mix button,
+                only while the row above is exactly Material Tank | Valuables | Maps | Status |
+                Item Mix. A stack is never clicked
                 while Split can be used (something is selected): clicking the selected item
                 again uses it.
 
@@ -151,9 +153,34 @@ class SafeInput:
 
 # ---------------------------------------------------------------- Auto mixing
 
-MIX_WINDOW, MIX_INVENTORY = 399, 401   # the mix window, and the inventory it shows (find_control numbers)
-MENU_BAR, PC_MENU = 34, 35             # the bar with the PC button, the menu it opens
+# The windows auto mixing clicks in. Their find_control numbers differ between clients (one
+# client's menu bar is 34, another's 35; the mix window only gets one once it was opened), so
+# they are known by their class. The PC menu shares its class with the menu bar's other menus:
+# it is the one right after the menu bar.
+MIX_WINDOW, MIX_INVENTORY, MENU_BAR, PC_MENU = "mix window", "mix inventory", "menu bar", "PC menu"
+MIX_CLASSES = {MIX_WINDOW: 0x1734294, MIX_INVENTORY: 0x17346B4, MENU_BAR: 0x170E5A4}
+PC_MENU_CLASS = 0x170E9C4
 MIX_WINDOWS = {MIX_WINDOW, MIX_INVENTORY, MENU_BAR, PC_MENU}
+# How far to look: a client with many windows numbers them past 2000 (one client's mix window is
+# 399, another's 1253); the numbers end where a long run of them is empty.
+CONTROL_NUMBERS, EMPTY_RUN = 10000, 1000
+
+
+def controls(g):
+    """(number, control) of every control the client has made, in number order."""
+    empty = 0
+    for n in range(CONTROL_NUMBERS):
+        try:
+            c = g.reads.find_control(n)
+        except Exception:
+            c = None
+        if not c:
+            empty += 1
+            if empty >= EMPTY_RUN:
+                return
+            continue
+        empty = 0
+        yield n, c
 # The Taurine Drink vendor's windows have no fixed number: known by their class.
 VENDOR_CLASS, AMOUNT_CLASS = 0x172498C, 0x17230CC
 SPLIT_CLASS = 0x173298C                # the Split window (the inventory's Split button opens it)
@@ -164,12 +191,46 @@ INVENTORY_ROW_CLASS, INVENTORY_BUTTON_CLASS = 0x174D64C, 0x174C20C
 INVENTORY_BUTTONS = 6
 INVENTORY_BUTTON_WIDTHS = {2: 49, 3: 42, 4: 63, 5: 49}
 SPLIT_AT, DROP_AT, CLOSE_AT = 2, 3, 5
+# The row above it, by width: Material Tank | Valuables | Maps | Status | Item Mix.
+INVENTORY_TOP_WIDTHS = (105, 77, 42, 56, 70)
+ITEM_MIX_AT = 4
 TAURINE = 63                           # Taurine Drink: the only item auto mixing ever buys
 AMOUNT_ITEM_AT = 0x340                 # the amount window's item ID
 TAURINE_VENDOR_NPC = 8
 # His greeting, then his menu: Buy (40001). Nothing else may ever be picked.
 TAURINE_TALK = ((41015, 0), (42015, 40001))
 MIX_GAME_READS = GAME_READS | {"inventory_slots", "find_npc", "open_inventory"}
+
+
+def _is(gui, obj, cls):
+    return bool(obj) and f"class {cls:#x})" in describe(gui, obj)
+
+
+def _numbered(g, gui, cls, numbers):
+    """(number, control) of the control of class `cls`, shown or not (numbers: a cache)."""
+    n = numbers.get(cls)
+    if n is not None:
+        c = g.reads.find_control(n)
+        if _is(gui, c, cls):
+            return n, c
+    for n, c in controls(g):
+        if _is(gui, c, cls):
+            numbers[cls] = n
+            return n, c
+    return None, None
+
+
+def mix_control(g, gui, kind, numbers):
+    """The control of one of MIX_WINDOWS, shown or not, or None (not made by the client yet)."""
+    if kind == PC_MENU:
+        n, bar = _numbered(g, gui, MIX_CLASSES[MENU_BAR], numbers)
+        if bar is None:
+            return None
+        c = g.reads.find_control(n + 1)
+        return c if _is(gui, c, PC_MENU_CLASS) else None
+    if kind not in MIX_CLASSES:
+        raise Forbidden(f"{kind!r} is not one of auto mixing's windows")
+    return _numbered(g, gui, MIX_CLASSES[kind], numbers)[1]
 
 
 class MixGame(ReadOnlyGame):
@@ -203,10 +264,11 @@ def mix_input(g, notify=None):
 class MixInput:
     """The bundle's Input, for auto mixing: single left clicks on the mix and vendor windows only.
 
-    inside: a window number from MIX_WINDOWS, or ("vendor" | "amount", the window)."""
+    inside: one of MIX_WINDOWS, or ("vendor" | "amount" | "split", the window)."""
 
     def __init__(self, g, inp, gui=None):
         self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
+        self._numbers = {}
 
     def __getattr__(self, name):
         _check_name(name, INPUT_ALLOWED, "Input")
@@ -216,10 +278,10 @@ class MixInput:
         return bool(obj) and self._g.reads.shown(obj) is True and "(hidden)" not in describe(self._gui, obj)
 
     def _root(self, inside):
-        if isinstance(inside, int):
+        if not isinstance(inside, tuple):
             if inside not in MIX_WINDOWS:
                 raise Forbidden(f"clicks into GUI window {inside} are not allowed")
-            root = self._g.reads.find_control(inside)
+            root = mix_control(self._g, self._gui, inside, self._numbers)
         else:
             kind, root = inside
             cls = MIX_WINDOW_CLASSES.get(kind)
@@ -267,6 +329,20 @@ class MixInput:
                     break
                 return buttons
         raise Forbidden("the inventory's buttons aren't Use, Collate, Split, Drop, Details, Close as "
+                        "expected: not clicking any of them")
+
+    def press_item_mix(self):
+        """The inventory's Item Mix button (it opens the mix window)."""
+        inv = self._inventory()
+        for row in self._g.reads.children(inv) or ():
+            if f"class {INVENTORY_ROW_CLASS:#x}" not in describe(self._gui, row):
+                continue
+            buttons = sorted((b for b in self._g.reads.children(row) or ()
+                              if f"class {INVENTORY_BUTTON_CLASS:#x}" in describe(self._gui, b)),
+                             key=lambda b: self._gui.geometry(b)[0][0])
+            if tuple(self._gui.geometry(b)[0][2] for b in buttons) == INVENTORY_TOP_WIDTHS:
+                return self._inp.click_control(buttons[ITEM_MIX_AT], what="Item Mix")
+        raise Forbidden("the inventory's buttons aren't Material Tank, Valuables, Maps, Status, Item Mix as "
                         "expected: not clicking any of them")
 
     def split_ready(self):

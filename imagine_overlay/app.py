@@ -1515,6 +1515,10 @@ class App:
             return image
         return self.icons.sized(image, size, grey)
 
+    def item_icon(self, number, size=17):
+        """The game's icon for an item, `size` pixels square (None if it has none)."""
+        return self.icons.item(number, size)
+
     def skill_icon(self, number, size=17):
         """The game's icon for a skill (a switch skill's), `size` pixels square (blank if unknown)."""
         return self.icons.skill(number, size)

@@ -297,8 +297,9 @@ repair kits. Auto mixing is held the same way (see the [Auto mixing tab](#auto-m
 ### Auto mixing tab
 
 Repeats an Item Mix recipe on the character picked on the left until the ingredients run out, at
-about 0.75 s a mix: it opens PC → Item Mix, puts the two ingredients in, mixes, closes the window
-right after the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
+about a second a mix: it opens Item Mix with the inventory's **Item Mix** button (or, if that
+can't be used, PC → Item Mix), puts the two ingredients in, mixes, closes the window right after
+the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
 
 - **Recipe**: *Orb of Swiftness* (4 + 4 Orb of Rapidity), *Hustle Drink*
   (7 Orb of Swiftness + 20 Taurine Drink) or *Hyper Gemstone* (7 Orb of Swiftness + 3 Precious
@@ -325,8 +326,9 @@ Hands off while it mixes: it moves the pointer like Repair All does. It never ru
 All runs, nor the other way round. Its clicks can only land in the mix window, the PC menu and
 the Taurine Drink vendor's windows (the amount window only while it shows Taurine Drink), and
 the only talk it has is the vendor's *Buy*. It never drags an item. In your inventory window it
-only selects a stack of the recipe's item and presses **Split** and **Close**, and only while
-the buttons there are exactly *Use, Collate, Split, Drop, Details, Close*: **Drop**, right next
+only selects a stack of the recipe's item and presses **Split**, **Close** and **Item Mix**, and
+only while the buttons there are exactly *Use, Collate, Split, Drop, Details, Close* and
+*Material Tank, Valuables, Maps, Status, Item Mix*: **Drop**, right next
 to Split, is never pressed. Mixing uses up the ingredients, and automation may be against your server's
 rules, so check them first.
 

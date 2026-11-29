@@ -156,7 +156,8 @@ class Mixer:
         self.notify = notify
         self.inp = None
         self.recipe = BUILT_IN["Orb of Swiftness"]
-        self._numbers = {}
+        self._numbers = {}           # auto mixing's windows: {class: control number}
+        self._shown_numbers = {}     # the vendor's and the Split window: {class: number}
 
     # -------------------------------------------------------------- reading the GUI
     def describe(self, obj):
@@ -172,8 +173,9 @@ class Mixer:
     def visible(self, obj):
         return bool(obj) and self.g.reads.shown(obj) is True and "(hidden)" not in self.describe(obj)
 
-    def shown(self, number):
-        c = self.g.reads.find_control(number)
+    def shown(self, kind):
+        """One of auto mixing's windows (safety.MIX_WINDOWS), if it is on screen."""
+        c = S.mix_control(self.g, self.gui, kind, self._numbers)
         return c if self.visible(c) else None
 
     def descendants(self, obj, depth=3):
@@ -199,18 +201,14 @@ class Mixer:
 
     def window(self, cls):
         """A shown window of this class (control numbers differ between clients)."""
-        n = self._numbers.get(cls)
+        n = self._shown_numbers.get(cls)
         if n is not None:
-            c = self.shown(n)
-            if c and f"class {cls:#x}" in self.describe(c):
-                return c
-        for n in range(1000):
-            try:
-                c = self.g.reads.find_control(n)
-            except Exception:
-                continue
+            c = self.g.reads.find_control(n)
             if c and f"class {cls:#x}" in self.describe(c) and self.visible(c):
-                self._numbers[cls] = n
+                return c
+        for n, c in S.controls(self.g):
+            if f"class {cls:#x}" in self.describe(c) and self.visible(c):
+                self._shown_numbers[cls] = n
                 return c
         return None
 
@@ -290,8 +288,24 @@ class Mixer:
             self.input().click_point(x + 16, y + 16, found, what=f"slot {slot + 1}", inside=MIX_INVENTORY)
 
     def open_mix(self):
-        """The mix window, opened with PC -> Item Mix if it isn't open. A PC menu that closes by
-        itself meanwhile is opened again (a few times)."""
+        """The mix window, opened with the inventory's Item Mix button if it isn't open; if that
+        can't be used, with PC -> Item Mix."""
+        if self.shown(MIX_WINDOW):
+            return self.shown(MIX_WINDOW)
+        try:
+            if not self.visible(self.g.reads.inventory_control()):
+                self.g.open_inventory()
+                self.until(lambda: self.visible(self.g.reads.inventory_control()), "the inventory to open")
+            log.debug("clicking the inventory's Item Mix")
+            self.input().press_item_mix()
+            return self.until(lambda: self.shown(MIX_WINDOW), "the mix window")
+        except Stop as e:                     # Forbidden too: refused before anything was clicked
+            log.info("the inventory's Item Mix didn't open the mix window (%s): trying PC -> Item Mix", e)
+        return self.open_mix_from_pc()
+
+    def open_mix_from_pc(self):
+        """The mix window, opened with PC -> Item Mix. A PC menu that closes by itself meanwhile
+        is opened again (a few times)."""
         for attempt in range(3):
             if self.shown(MIX_WINDOW):
                 return self.shown(MIX_WINDOW)
@@ -299,6 +313,7 @@ class Mixer:
             if not self.shown(PC_MENU):
                 pc = self.until(lambda: min(self.kids(self.shown(MENU_BAR) or bar, MENU_ITEM_CLASS),
                                             key=lambda o: self.pos(o)[0], default=None), "the PC button")
+                log.debug("clicking PC at %s on the menu bar (%s)", self.rect(pc), self._numbers)
                 self.input().click_control(pc, what="PC", inside=MENU_BAR)
                 self.until(lambda: self.shown(PC_MENU), "the PC menu")
             time.sleep(0.15)                     # it may still close by itself (another window closing)
@@ -314,6 +329,8 @@ class Mixer:
             if not self.shown(PC_MENU):
                 log.info("the PC menu closed by itself: opening it again")
                 continue
+            log.debug("clicking Item Mix at %s, the PC menu's bottom row of %d", self.rect(row),
+                      len(self.kids(self.shown(PC_MENU), MENU_ITEM_CLASS)))
             self.input().click_control(row, what="Item Mix", inside=PC_MENU)
             try:
                 return self.until(lambda: self.shown(MIX_WINDOW), "the mix window")
@@ -425,8 +442,7 @@ class Mixer:
 
         self.until(split_done, "the split stack")
         self.until(lambda: not self.window(SPLIT_CLASS), "the Split window to close", 3.0)
-        self.input().close_inventory()
-        self.until(lambda: not self.visible(self.g.reads.inventory_control()), "the inventory to close")
+        # The inventory stays open: its Item Mix button opens the mix window next.
 
     def _open_split(self):
         self.input().press_split()

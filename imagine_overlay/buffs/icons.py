@@ -18,6 +18,9 @@ log = logging.getLogger("icons")
 
 ICON_TABLE = os.path.join("BinaryData", "Client", "CIconData_Status.bin")
 SKILL_ICON_TABLE = os.path.join("BinaryData", "Client", "CIconData_Skill.bin")   # the same layout
+# Items too; an item's icon number is its item ID (Interface\tga\icon_<name>.tga). Items with IDs
+# past the table's end (it ends at about 55000) have none.
+ITEM_ICON_TABLE = os.path.join("BinaryData", "Client", "CIconData_Item.bin")
 IMAGE_FOLDERS = (os.path.join("Interface", "tga"), os.path.join("Interface", "tga2"))
 
 # The buff whose icon stands for each group in the picker (by name, from the game's own table).
@@ -162,6 +165,7 @@ class Icons:
         self.root = root
         self.files = {}          # icon number -> TGA path
         self.skill_files = {}    # skill icon number -> TGA path (switch skills, switches.py)
+        self.item_files = {}     # item ID -> TGA path (auto mixing)
         self.images = {}         # icon number -> tk.PhotoImage (None if it can't be read)
         self.game_dir = None
         self.blank = tk.PhotoImage(master=root, width=17, height=17)   # keeps rows aligned
@@ -193,6 +197,7 @@ class Icons:
             self.files, self.images, self.game_dir = files, {}, game_dir
             log.info("status icons: %s of %s have images", len(files), count)
             self.skill_files = self._table(os.path.join(game_dir, SKILL_ICON_TABLE), available)
+            self.item_files = self._table(os.path.join(game_dir, ITEM_ICON_TABLE), available)
         except (OSError, ValueError, struct.error) as e:
             log.warning("can't read the status icons in %s: %s", game_dir, e)
 
@@ -209,8 +214,10 @@ class Icons:
             for i in range(count if size >= 8 else 0):
                 at = 4 + i * size
                 name = data[at + 4:at + size].split(b"\x00", 1)[0].decode("ascii", "replace").lower()
-                if name in available:
-                    out[struct.unpack_from("<I", data, at)[0]] = available[name]
+                path = available.get(name) or available.get("icon_" + name)     # item icons: icon_<name>
+                number = struct.unpack_from("<I", data, at)[0]
+                if path and number not in out:
+                    out[number] = path
             return out
         except (OSError, ValueError, struct.error) as e:
             log.warning("can't read the icon table %s: %s", path, e)
@@ -228,6 +235,22 @@ class Icons:
                     log.debug("can't read skill icon %s (%s): %s", number, path, e)
             self.images[key] = image
         image = self.images[key] or self.blank
+        return image if size == image.width() else self.sized(image, size)
+
+    def item(self, number, size=17):
+        """Item `number`'s icon, `size` pixels square, or None (no icon for it)."""
+        key = f"item:{number}"
+        if key not in self.images:
+            image, path = None, self.item_files.get(number)
+            if path:
+                try:
+                    image = tk.PhotoImage(master=self.root, data=png(*read_tga(path)), format="png")
+                except (OSError, ValueError, IndexError, struct.error, tk.TclError) as e:
+                    log.debug("can't read item icon %s (%s): %s", number, path, e)
+            self.images[key] = image
+        image = self.images[key]
+        if image is None:
+            return None
         return image if size == image.width() else self.sized(image, size)
 
     def get(self, number):
