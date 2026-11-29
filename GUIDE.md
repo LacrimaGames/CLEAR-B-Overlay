@@ -10,7 +10,6 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [Buffs tab](#buffs-tab)
   - [Choose buffs](#choose-buffs)
   - [Overlays tab](#overlays-tab)
-  - [DPS meter tab](#dps-meter-tab)
   - [Repair tab](#repair-tab)
   - [Auto mixing tab](#auto-mixing-tab)
   - [Teleport tab](#teleport-tab)
@@ -60,7 +59,7 @@ character or your demon dies. Untick it for silence.
 
 **Deleting a character**: point at it on the left and click the **✕** on its right (or right-click
 it, *Delete*). After asking, this forgets everything kept about that character: its settings,
-its picture, its fights and its top 3 parses. Your other characters are not touched. Not while
+its picture, and what enemy skills did to it. Your other characters are not touched. Not while
 it is logged in; log out of it first. Logging in as it again starts it with new settings.
 
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
@@ -68,9 +67,8 @@ icon, which Windows treats as closing) quits the app.
 
 ### Dashboard tab
 
-The character at a glance: a banner with its picture, name, level and classes; its **top 3
-parses** on each dungeon and boss (with their ranks, see the DPS meter tab); and its **watched
-buffs**, split into those on the rotation bar and the long ones in the buff list.
+The character at a glance: a banner with its picture, name, level and classes, and its
+**watched buffs**, split into those on the rotation bar and the long ones in the buff list.
 
 - **Dashboard theme** (in the Settings tab): how the dashboard looks:
   *Digitalize* (the game's DIGITALIZE SYSTEM window), *Compendium* (the Demonic Compendium's
@@ -84,19 +82,6 @@ buffs**, split into those on the rotation bar and the long ones in the buff list
   backdrop taken out, and keeps it. It does this every time you open that window on the VA
   Costume tab; turn the character with the mouse first if you like. The app never clicks or
   types anything for this; it only copies what the game window shows.
-- **Top 3 parses**: first a podium: your three best parses, each from a different dungeon or
-  boss, with the game's gold, silver and bronze boxes. Then every dungeon and boss, one row
-  each: its #1, with #2 and #3 in short under its name. Click a row to open it to all three
-  (click again to close it). **Sort** switches the list between best DPS, name and the
-  latest parse. A new parse that beats one of a dungeon's three takes its place (the slowest
-  drops out); one that doesn't is ignored. **Forget top 3** clears them all. Each parse shows:
-  - **DPS**: by the fight clock (how hard you hit while fighting), with its rank; the top 3
-    are ordered by it.
-  - **Biggest hit**: the biggest single hit in it.
-  - **Biggest hit total**: the biggest attack with its extras added up: the hit and its
-    Technical Attack and Pursuit (*–* for fights from before version 1.6.1).
-  - **Clear time**: how long it took by the clock: a dungeon from your first hit to the boss
-    boxes, walks included; a boss fight from your first hit to your last.
 - **Change classes** (next to the class names): pick this character's classes again, for
   instance after switching builds. Buffs the old classes added go, the new classes' buffs
   come, buffs you picked by hand stay.
@@ -164,6 +149,15 @@ also hides it while unlocked for dragging.
   client's skills, once per client in the background (a few seconds after logging in).
 - **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
   buffs, buffs lasting this long or less go on the bar (default 60).
+- **Target frame**: **What it's casting** (on): a bar under the HP while the target uses a skill:
+  its name, element and damage modifier (*×405*), filling until it lands. Red and *→ you* when
+  it's aimed at you, blue otherwise. The game's data names enemy skills in Japanese: the
+  well-known spells (Agi, Bufu, Zio, Zan, Hama, Mudo, Megido, the breaths...) show in English
+  with their element; the others keep the game's name, and their element isn't guessed. How long
+  a skill takes to land isn't in the data: the first time it's seen, the bar has no fill; after
+  that it fills over the time it took. The same goes for its damage: when a cast aimed at you
+  lands, the HP you lose is noted for that character and skill, and later casts show about how
+  much it did (*~3,210*). Both are kept in `enemy_casts.json`.
 - **Target frame**: **Its reflects, drains and weaknesses** (on): chips under the HP bar, from
   the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
   drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
@@ -193,63 +187,6 @@ also hides it while unlocked for dragging.
   browser, the other game: a quarter of it or more). Overlays are drawn above every window, so
   if the game windows overlap a little, one client's overlays can still cover the other's
   game: that can look odd or get in the way. Turning it on asks first.
-
-### DPS meter tab
-
-The DPS meter counts **your own damage and your demon's**, read from the game's damage log.
-**It will never measure your party members' DPS.** That is on purpose: a meter that shows everyone's numbers breeds conflict and toxic behaviour in groups. This one is a tool for you: to measure yourself, to improve, and to compete, if you like that sort of thing, with parses you choose to share.
-
-DPS is your damage over the **fight clock**, counted like FFXIV's ACT: the clock runs while
-damage comes in, stops after a few seconds without any, and goes on with the next hit. So
-pauses and walks don't pull your DPS down.
-
-- **Show the DPS meter**: off until you switch it on.
-- **Your demon's damage**:
-  - *Separate*: your DPS is yours alone; the demon has its own line with its own DPS, and its
-    own green line in the graph. If only your demon has done damage, the big number shows its
-    DPS, marked *demon*.
-  - *Included in mine*: your DPS covers both; the demon is a green part of your bar.
-- **Fight clock stops after (s)**: this many seconds without damage stop the clock (default 5).
-- **New fight after (s)**: this many seconds without damage end the fight; the next hit starts a new one (default 30).
-- **End the fight on a zone change** / **once its enemies are dead**: end it early. The fight
-  ends once no enemy you hit in it is left alive nearby (and you've stopped hitting for 2
-  seconds), so a boss's adds dying don't cut the boss fight up, and a lone boss's death ends it.
-- **Dungeons: one fight until the boss boxes** (on by default): inside a dungeon the whole run
-  is one fight, from your first hit until the boss's loot boxes appear, through all the
-  dungeon's areas; it ends when you leave the dungeon. Its DPS is over the fight clock, so
-  the walks between pulls don't count. The
-  meter's header shows the run's time by the clock (like the game's dungeon timer) and the
-  dungeon, e.g. *2:48 Shibuya (!) cleared*; the line under it shows the time in combat. In a
-  boss rush (Unknown dungeons) the next room's first hit goes on with the run, without the
-  wait. The history lists it under the dungeon's name (*Shibuya Quartz (!)*) with the run's
-  time, and its top 3 are per dungeon. The program reads the dungeon names from
-  the game once and keeps them in `zone_names.json`.
-- **Fights in the overlay's list**: how many recent fights the meter's ⚙ lets you show again.
-- **Hide it after a fight** / **after (seconds)**: hide the meter a while after a fight ends.
-- **Top 3**: your three best parses on each dungeon (a whole run) and each boss (the enemy that
-  took the most damage in a fight), with or without your demon as the settings say, are on the Dashboard; in
-  the history, *#1* to *#3* next to a rank marks them. They stay, even when you clear the fight
-  history, until a better parse beats one. **Forget top 3** (on the Dashboard) clears them.
-- **Ranks**: once the program comes with a table of shared parses, each parse gets a rank like
-  on FFLogs: the share of the shared parses on the same dungeon or boss it beats, in FFLogs'
-  colours (grey under 25, green, blue from 50, purple from 75, orange from 95, pink 99, gold
-  100). *Rough* means the table has fewer than 10 parses there. Ranks are worked out whenever
-  they're shown, so when an update brings a newer table, all your parses are ranked anew. The
-  meter shows the current fight's rank at its foot, next to your best on it.
-- **Share parse**: pick a fight in the history and click it to save it as a `.clearb-parse` file
-  on your Desktop, to send for the rank table. It holds the fight's numbers, the dungeon or
-  boss, your classes and the date; not your character's name.
-- **Fight history**: every finished fight, kept across restarts. Click one to see its parts
-  (Hits, Technical Attack, Pursuit, Demon), its targets and its graph: the DPS over the fight
-  (your demon's in green when it is separate), the fight's average as a dashed line, and the
-  DPS at any moment when you hover over it. Fights from before version 1.4 have no graph.
-  **Clear** empties it.
-
-On the meter: the big number is your DPS, then the fight clock (blue while the fight runs;
-for a dungeon run, the run's time and the dungeon), total,
-hits and biggest hit; one bar for your damage split by colour (blue Hits, red Technical
-Attack, orange Pursuit); a DPS curve; the enemies you hit; your best on the main target and
-this session's DPS.
 
 ### Repair tab
 
@@ -432,20 +369,20 @@ The app's own settings, the same for every character:
   when low, red and blinking near the end, *missing* when off (as your settings say).
 - **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in
   the last 3 seconds; greyed while off.
-- **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, and
-  every effect on the target. Hover an effect for
+- **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, what
+  it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
   want, every debuff on them. Hover an icon for what it is.
-- **DPS meter** (right): see [DPS meter tab](#dps-meter-tab).
+- **Teleport hotbar** (bottom middle, once it has places): see [Teleport tab](#teleport-tab).
 
 Every overlay has a **⚙** in its header, on the right: its quick settings. *Unlock to drag*, switch it on or off,
 its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
 for now (*ticked off*) and their **Remind** boxes, and the party frames' ⚙ your party buffs.
 **Drag a buff by its ≡** to change its place: the overlays show buffs in this order (the buff
 list, with the buffs that are just "on" still last; the rotation bar; the party frames). You and
-your partner each have your own order. The DPS meter's has *End fight*, *Reset* and its last
-fights. A click anywhere else closes the quick settings.
+your partner each have your own order. The teleport hotbar's sets its picture size and how many
+per row. A click anywhere else closes the quick settings.
 
 ## Questions
 
@@ -458,8 +395,12 @@ CLEAR-B Overlay again.
 
 **A buff has no bar.** Its length isn't learned yet: put it on (or refresh it) once while the app runs.
 
-**The DPS meter stays at "Waiting for damage."** It starts with your first hit after it was
-switched on.
+**The target frame shows a skill in Japanese, or without its element.** The game's data names
+enemy skills in Japanese; only the well-known spell families are put into English, and an
+element is shown only where the name makes it certain.
+
+**The cast bar has no fill.** That skill hasn't been seen landing yet: the next time it's cast,
+the bar fills over the time it took.
 
 **The app closed when I double-clicked its title-bar icon.** That's Windows' shortcut for
 closing a window; closing CLEAR-B Overlay's window quits it.
@@ -491,5 +432,5 @@ and follow its three steps (see [Settings tab](#settings-tab)), then report it o
 send the zip from your Desktop to Lacrima on Discord (*.lacrima*).
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
-DPS history, the log). Nothing about you is sent anywhere; the only network access is the
+what enemy skills did to you, the log). Nothing about you is sent anywhere; the only network access is the
 update check on GitHub.

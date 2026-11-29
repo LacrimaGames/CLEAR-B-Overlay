@@ -1,8 +1,7 @@
 """The Dashboard tab: one character at a glance, in a theme of the player's choice.
 
 A banner with the character's picture (portrait.py: taken when the player opens the game's
-Information window on the VA Costume tab), name, level and classes; below it the character's
-top 3 parses on each dungeon and boss (dps/records.py, with their ranks) and its watched buffs,
+Information window on the VA Costume tab), name, level and classes; below it its watched buffs,
 split into those on the rotation bar and the long ones in the buff list.
 
 Everything is drawn on one canvas in the theme's colours, and drawn again only when something
@@ -20,9 +19,6 @@ from . import theme as T
 from .buffs import presets as P
 from .buffs import status as B
 from .buffs.bar import on_bar
-from .dps import ranking
-from .dps.history import biggest_total, clear_seconds, fight_dps
-from .dps.meter import short
 
 log = logging.getLogger("dashboard")
 
@@ -69,8 +65,6 @@ DEFAULT_THEME = "digitalize"
 BANNER_H = 250
 PORTRAIT_H = 246                     # rows of the picture shown (head to about the knees)
 PAD = 18
-SORTS = {"dps": "DPS", "name": "name", "latest": "latest"}       # how the dungeons are listed
-MEDALS = {1: ("#e5c158", "#fff1b0"), 2: ("#c0c6cc", "#eef2f5"), 3: ("#c8834a", "#f0c49a")}   # fill, rim
 
 
 def theme_names():
@@ -90,10 +84,6 @@ class Dashboard:
         self.width = 0
         self.canvas.bind("<Configure>", self._resized)
         self.key = None
-        self.opened = {}                  # character -> the dungeons opened in the top parses (▾)
-        self.rows = []                    # (top, bottom, dungeon) of the rows drawn, for clicks
-        self.canvas.bind("<Button-1>", self._click)
-        self.canvas.bind("<Motion>", self._hover)
         self.images = []                  # keep Tk images alive while drawn
         self.picture = None               # (path, mtime, PhotoImage)
         self.buttons = {}
@@ -111,19 +101,6 @@ class Dashboard:
     def _data(self, name):
         app = self.app
         s = app.char_settings(name)
-        demon = s["dps_demon"] == "included"
-        tops = []
-        for enc in app.dps_records.encounters(name):
-            top = app.dps_records.top(name, enc, demon)
-            if top:
-                tops.append((enc, top))
-        order = self.app.settings.get("dashboard_sort", "dps")
-        if order == "name":
-            tops.sort(key=lambda t: t[0].lower())
-        elif order == "latest":
-            tops.sort(key=lambda t: -max(p.get("when", 0) for p in t[1]))
-        else:
-            tops.sort(key=lambda t: -fight_dps(t[1][0], demon))
         bar, long_ = [], []
         for who in ("you", "partner"):
             if who == "partner" and not s["buffs_partner"]:
@@ -139,8 +116,7 @@ class Dashboard:
         except OSError:
             shot = None
         return {"name": name, "level": s.get("level"), "classes": [P.BY_KEY[k].name for k in s["classes"] if k in P.BY_KEY],
-                "tops": tops, "order": order, "open": sorted(self.opened.get(name, ())),
-                "demon": demon, "bar": bar, "long": long_, "picture": (path, shot) if shot else None,
+                "bar": bar, "long": long_, "picture": (path, shot) if shot else None,
                 "table": len(app.status_table()), "waiting": app.portrait_asked == name,
                 "missed": getattr(app, "portrait_missed", None) == name}
 
@@ -149,9 +125,7 @@ class Dashboard:
         if not name or not self.frame.winfo_ismapped() or self.width < 2:
             return
         data = self._data(name)
-        key = (self.theme().name, self.width, repr({k: v for k, v in data.items() if k != "tops"}),
-               tuple((enc, tuple((p.get("when"), p.get("total")) for p in top)) for enc, top in data["tops"]),
-               self.app.dps_records.version)
+        key = (self.theme().name, self.width, repr(data))
         if key == self.key and not force:
             return
         self.key = key
@@ -191,32 +165,6 @@ class Dashboard:
                 x += dx
             y += dy
             row += 1
-
-    def _row_at(self, y):
-        return next((enc for top, bottom, enc in self.rows if top <= y < bottom), None)
-
-    def _click(self, e):
-        enc = self._row_at(self.canvas.canvasy(e.y))
-        if enc is not None:
-            self._toggle(enc)
-
-    def _hover(self, e):
-        self.canvas.configure(cursor="hand2" if self._row_at(self.canvas.canvasy(e.y)) else "")
-
-    def _toggle(self, enc):
-        """Open a dungeon's row to its #1 to #3, or close it again."""
-        opened = self.opened.setdefault(self.app.current, set())
-        opened.symmetric_difference_update({enc})
-        self.refresh(force=True)
-
-    def _next_sort(self):
-        keys = list(SORTS)
-        now = self.app.settings.get("dashboard_sort", "dps")
-        self.app.settings["dashboard_sort"] = keys[(keys.index(now) + 1) % len(keys)] if now in keys else keys[0]
-        save = getattr(self.app, "save_settings", None)
-        if save:
-            save()
-        self.refresh(force=True)
 
     def _decorate(self, c, t, w):
         """The theme's banner: its backdrop and decorations."""
@@ -268,7 +216,6 @@ class Dashboard:
     def _draw(self, d):
         c, t = self.canvas, self.theme()
         c.delete("all")
-        self.rows = []
         for b in self.buttons.values():
             b.destroy()
         self.buttons = {}
@@ -326,9 +273,8 @@ class Dashboard:
         self.buttons["refresh"] = button
         c.create_window(x, 192, window=button, anchor="w")
 
-        # below: the top 3 across the whole width, then the buffs: long ones left, the rotation bar right
-        y = self._tops(c, t, d, w, BANNER_H + PAD)
-        bottom = self._buffs(c, t, d, w, y + PAD)
+        # below: the buffs: long ones left, the rotation bar right
+        bottom = self._buffs(c, t, d, w, BANNER_H + PAD)
         c.configure(height=bottom + PAD)
         fit = getattr(self.frame, "fit", None)       # the page's scrollbar only when it is needed
         if fit:
@@ -338,147 +284,6 @@ class Dashboard:
         """A panel's backdrop and frame, under what was drawn on it."""
         c.create_rectangle(x0, y0, x1, y1, outline=t.line)
         c.tag_lower(c.create_rectangle(x0, y0, x1, y1, fill=t.panel, outline=""))
-
-    def _medal(self, c, x, y, place, r=8):
-        """The game's gold, silver or bronze box for the place, centred at (x, y) and 2.4 r
-        wide; a disc with the place on it until the game folder is known."""
-        image = self.app.icons.medal(place, round(r * 2.4)) if hasattr(self.app, "icons") else None
-        if image is not None:
-            self.images.append(image)
-            c.create_image(x, y, image=image)
-            return
-        fill, rim = MEDALS[place]
-        c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=rim, width=2)
-        c.create_text(x, y, text=str(place), fill="#1a1408", font=("Segoe UI", max(7, r - 1), "bold"))
-
-    @staticmethod
-    def _top_columns(x0, x1):
-        """Right edges of the top parses' columns, from the right: date, clear time, biggest
-        hit total, biggest hit, DPS (its rank right after it); the name fills what is left."""
-        cols = {"date": x1 - 14}
-        cols["clear"] = cols["date"] - 80
-        cols["total"] = cols["clear"] - 90
-        cols["max"] = cols["total"] - 110
-        cols["dps"] = cols["max"] - 130
-        cols["name_end"] = cols["dps"] - 50
-        return cols
-
-    def _fit_text(self, text, width, size, t):
-        """`text` shortened with "…" to fit `width` pixels in the theme's heading font."""
-        from tkinter import font as tkfont
-        f = tkfont.Font(family=t.head_font, size=size)
-        if f.measure(text) <= width:
-            return text
-        while text and f.measure(text + "…") > width:
-            text = text[:-1]
-        return text.rstrip() + "…"
-
-    def _tops(self, c, t, d, w, y0):
-        """The top parses: the podium (the three best, from three different dungeons or bosses),
-        then each dungeon and boss with its own #1 to #3 on one line."""
-        x0, x1 = PAD, w - PAD
-        y = self._panel(c, t, x0, y0, x1, "Top 3 parses")
-        if d["tops"]:
-            button = tk.Button(c, text="Forget top 3", command=self.app._forget_bests, relief="flat",
-                               bg=t.pill, fg=t.pill_text, activebackground=t.line, activeforeground=t.text,
-                               font=(t.head_font, 8), cursor="hand2", padx=8, pady=1, bd=0)
-            self.buttons["forget"] = button
-            c.create_window(x1 - 10, y0 + 15, window=button, anchor="e")
-        if not d["tops"]:
-            c.create_text(x0 + 14, y + 10, text="No fights yet. Your three best on each dungeon and boss show here.",
-                          anchor="nw", fill=t.muted, font=(t.head_font, 9))
-            y += 44
-            y += 8
-            self._box(c, t, x0, y0, x1, y)
-            return y
-
-        cols = self._top_columns(x0, x1)
-
-        def row(p, mid, place, medal_x, big=False, medal_r=12):
-            """One parse in the columns: DPS (with its rank), biggest hit, biggest hit total,
-            clear time, date."""
-            r = ranking.rank(p, d["demon"])
-            self._medal(c, medal_x, mid, place, r=medal_r)
-            size = 11 if big else 9
-            c.create_text(cols["dps"], mid, text=short(fight_dps(p, d["demon"])), anchor="e", fill=t.text,
-                          font=(t.head_font, size, "bold"))
-            if r:
-                c.create_text(cols["dps"] + 6, mid, text=ranking.label(r), anchor="w", fill=r[1], font=(t.head_font, 8))
-            secs = int(clear_seconds(p))
-            total = biggest_total(p)
-            for key, text in (("max", short(p.get("max", 0))), ("total", short(total) if total else "–"),
-                              ("clear", f"{secs // 60}:{secs % 60:02d}")):
-                c.create_text(cols[key], mid, text=text, anchor="e", fill=t.text, font=(t.head_font, size))
-            c.create_text(cols["date"], mid, text=time.strftime("%d.%m.%y", time.localtime(p.get("when", 0))),
-                          anchor="e", fill=t.muted, font=(t.head_font, 8))
-
-        def heads(y):
-            for key, text in (("dps", "DPS"), ("max", "Biggest hit"), ("total", "Biggest hit total"),
-                              ("clear", "Clear time"), ("date", "Date")):
-                c.create_text(cols[key], y, text=self._head(t, text), anchor="e", fill=t.muted, font=(t.head_font, 7))
-
-        # the podium: each dungeon's best, the three best of those
-        best = sorted(((top[0], enc) for enc, top in d["tops"]), key=lambda pe: -fight_dps(pe[0], d["demon"]))[:3]
-        heads(y + 8)
-        y += 18
-        for place, (p, enc) in enumerate(best, 1):
-            big = place == 1
-            mid = y + (26 if big else 20)
-            c.create_text(x0 + 66, mid, text=self._fit_text(enc, cols["name_end"] - x0 - 70, 12 if big else 10, t),
-                          anchor="w", fill=t.text, font=(t.head_font, 12 if big else 10))
-            row(p, mid, place, x0 + 36, big, medal_r=20 if big else 15)
-            y += 54 if big else 42
-
-        # every dungeon and boss: one row with its #1 (and a word on #2 and #3); a click opens
-        # it to all three
-        y += 6
-        c.create_line(x0 + 14, y, x1 - 14, y, fill=t.line)
-        y += 8
-        c.create_text(x0 + 14, y + 10, text=self._head(t, "Per dungeon / boss"), anchor="w", fill=t.accent,
-                      font=(t.head_font, 9))
-        sort = tk.Label(c, text=f"Sort: {SORTS[d['order']]} ▾", bg=t.panel, fg=t.accent, cursor="hand2",
-                        font=(t.head_font, 8))
-        sort.bind("<Button-1>", lambda e: self._next_sort())
-        self.buttons["sort"] = sort
-        c.create_window(x0 + 170, y + 10, window=sort, anchor="w")
-        heads(y + 10)
-        y += 26
-        opened = set(d["open"])
-        for i, (enc, top) in enumerate(d["tops"]):
-            is_open = enc in opened
-            tag = ()
-            top_y = y
-            mid = y + 18
-            c.create_text(x0 + 14, mid, text="▾" if is_open else "▸", anchor="w", fill=t.accent,
-                          font=("Segoe UI Symbol", 13), tags=tag)
-            name_w = cols["name_end"] - x0 - 106
-            name = self._fit_text(enc, name_w, 10, t)
-
-            def label(place, at):
-                """ "#1" by the box, and the dungeon's name: on each of its rows."""
-                c.create_text(x0 + 66, at, text=f"#{place}", anchor="w", fill=t.text,
-                              font=(t.head_font, 10, "bold"), tags=tag)
-                c.create_text(x0 + 96, at, text=name, anchor="w", fill=t.text, font=(t.head_font, 10), tags=tag)
-
-            summary = not is_open and len(top) > 1
-            label(1, mid - (7 if summary else 0))
-            if summary:
-                rest = "  ·  ".join(f"#{n} {short(fight_dps(p, d['demon']))}" for n, p in enumerate(top[1:], 2))
-                c.create_text(x0 + 96, mid + 8, text=rest, anchor="w", fill=t.muted, font=(t.head_font, 8), tags=tag)
-            row(top[0], mid, 1, x0 + 44, medal_r=12)
-            y += 38
-            if is_open:
-                for place, p in enumerate(top[1:], 2):
-                    label(place, y + 16)
-                    row(p, y + 16, place, x0 + 44, medal_r=12)
-                    y += 33
-                y += 4
-            self.rows.append((top_y, y, enc))      # the whole row takes the click (_click)
-            if i < len(d["tops"]) - 1:
-                c.create_line(x0 + 24, y, x1 - 24, y, fill=t.line, dash=(1, 3))
-        y += 8
-        self._box(c, t, x0, y0, x1, y)
-        return y
 
     def _buffs(self, c, t, d, w, y0):
         """The watched buffs: the long ones left, those on the rotation bar right, a line between."""

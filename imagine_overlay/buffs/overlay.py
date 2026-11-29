@@ -30,8 +30,6 @@ from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..overlays.buttons import HasButtons, inside
-from ..dps.frame import DpsFrame
-from ..dps.meter import short
 from .. import popups
 from .. import theme as T
 from .. import gear as GR
@@ -143,10 +141,9 @@ class BuffOverlay(HasButtons):
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
         self.party = PartyFrames(self)
-        self.dps = DpsFrame(self)
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
-        self.floating = (self.bar, self.target, self.party, self.dps, self.durability, self.hotbar)
+        self.floating = (self.bar, self.target, self.party, self.durability, self.hotbar)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -619,7 +616,7 @@ class BuffOverlay(HasButtons):
                 self.app.easter_egg(client)
             except Exception as e:
                 log.debug("%s: easter egg failed: %s", client.label(), e)
-            for frame in (self.target, self.party, self.dps, self.durability):
+            for frame in (self.target, self.party, self.durability):
                 try:
                     frame.read()
                 except Exception as e:
@@ -647,7 +644,6 @@ class BuffOverlay(HasButtons):
         self.bar.show_rows(self.bar_rows)
         self.target.show()
         self.party.show()
-        self.dps.show()
         self.durability.show()
         self.hotbar.show()
         if self.panel:
@@ -688,7 +684,6 @@ SIZES = {
                ("target_text", "Text", 7, 24, 1)],
     "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
               ("party_text", "Text", 7, 20, 1)],
-    "dps": [("dps_width", "Width", 200, 600, 10), ("dps_text", "Text", 7, 20, 1)],
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
     "teleport": [("teleport_icon", "Pictures", 24, 96, 4), ("teleport_per_row", "Per row", 1, 20, 1)],
 }
@@ -698,21 +693,20 @@ SWITCHES = {
              ("list_switches", "My switch skills that are on")],
     "bar": [("bar_enabled", "Show the rotation bar")],
     "target": [("target_enabled", "Show the target frame"),
-               ("target_affinities", "Reflects, drains and weaknesses")],
+               ("target_affinities", "Reflects, drains and weaknesses"),
+               ("target_casts", "What it's casting (skill, cast bar, damage)")],
     "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons"),
               ("party_debuffs", "Also every debuff on them")],
-    "dps": [("dps_enabled", "Show the DPS meter")],
     "gear": [("gear_enabled", "Show the equipment durability")],
     "teleport": [("teleport_enabled", "Show the teleport hotbar")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
-          "dps": "DPS meter", "gear": "Equipment durability", "gear_list": "Equipment durability",
+          "gear": "Equipment durability", "gear_list": "Equipment durability",
           "teleport": "Teleport hotbar"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
-    "dps": "Timers and when fights end: the Overlays tab.",
     "gear": "When a piece warns: the Repair tab.",
     "teleport": "Which places, and the Ariadne skill: the Teleport tab.",
 }
@@ -782,9 +776,7 @@ class QuickPanel:
             self._watched(s)
         if self.kind == "party":
             self._watched(s, (("party", "PARTY BUFFS"),))
-        if self.kind == "dps":
-            self._fights()
-        if self.kind not in ("dps", "gear"):
+        if self.kind not in ("gear", "teleport"):
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
@@ -886,35 +878,8 @@ class QuickPanel:
         T.label(self.body, "When a piece warns: the Repair tab.", fg=T.FAINT, font=T.FONT_SMALL,
                 wraplength=220, justify="left").pack(anchor="w", pady=(8, 0))
 
-    def _fights(self):
-        """Buttons to end or forget fights, and the last fights, each one to show."""
-        meter, frame = self.overlay.dps.meter, self.overlay.dps
-        row = tk.Frame(self.body, bg=T.CARD)
-        row.pack(fill="x", pady=(10, 0))
-        ttk.Button(row, text="End fight", style="Small.TButton", command=frame.end_fight).pack(side="left")
-        ttk.Button(row, text="Reset", style="Small.TButton", command=frame.reset).pack(side="left", padx=4)
-        if frame.viewing:
-            ttk.Button(row, text="Show latest", style="Small.TButton",
-                       command=lambda: setattr(frame, "viewing", None)).pack(side="left")
-        T.label(self.body, "LAST FIGHTS", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
-        if not meter.history:
-            T.label(self.body, "None yet", fg=T.MUTED).pack(anchor="w")
-        for i, f in enumerate(meter.history):
-            line = tk.Frame(self.body, bg=T.CARD)
-            line.pack(fill="x", pady=1)
-            included = meter.demon_included()
-            secs = int(f.duration())
-            T.label(line, f"{short(f.dps(include_demon=included))} DPS  ·  {secs // 60}:{secs % 60:02d}  ·  "
-                          f"{f.top_target()}",
-                    fg=T.TEXT if f is frame.viewing else T.MUTED, font=T.FONT_SMALL).pack(side="left")
-            ttk.Button(line, text="Show", style="Small.TButton",
-                       command=lambda fight=f: setattr(frame, "viewing", fight)).pack(side="right")
-
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""
-        if self.kind == "dps":
-            d = self.overlay.dps
-            return (tuple(id(f) for f in d.meter.history), id(d.viewing))
         if self.kind == "gear_list":
             return tuple((g.slot, g.name, g.shown, g.most) for g in self.overlay.durability.items)
         if self.kind == "party":

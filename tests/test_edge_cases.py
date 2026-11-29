@@ -19,7 +19,6 @@ sys.path.insert(0, ROOT)
 
 from imagine_overlay import gear as GR, updater                     # noqa: E402
 from imagine_overlay.buffs import status as B                       # noqa: E402
-from imagine_overlay.dps import history as H, meter as MT, records as R   # noqa: E402
 
 
 def app_module():
@@ -104,9 +103,9 @@ class DamagedSettings(TempDir):
 
     def test_positions_must_be_two_whole_numbers(self):
         s = self.load({"characters": {"Hero": {"buff_position": [1.5, 2], "bar_position": [1, 2, 3],
-                                               "dps_position": [True, 4], "gear_position": [-30, 40]}}})
+                                               "teleport_position": [True, 4], "gear_position": [-30, 40]}}})
         c = s["characters"]["Hero"]
-        self.assertEqual((c["buff_position"], c["bar_position"], c["dps_position"], c["gear_position"]),
+        self.assertEqual((c["buff_position"], c["bar_position"], c["teleport_position"], c["gear_position"]),
                          ([], [], [], [-30, 40]))
 
 
@@ -126,256 +125,6 @@ class TypedNumbers(unittest.TestCase):
         self.assertEqual(A.number("5k", 9, units=False), 9)
         self.assertEqual(A.number("12", 9, units=False), 12)
 
-
-# ---------------------------------------------------------------- the DPS meter
-
-class DamageLog(unittest.TestCase):
-    def test_lines_that_arent_damage(self):
-        p = MT.Parser("Hero")
-        for line in ("", "Hero dealt damage to Slime", "Hero dealt -5 damage to Slime",
-                     "Also dealt 5 damage with Pursuit",        # no main line before it
-                     "Hero: dealt 5 damage to Slime?",
-                     "Hero healed 500 HP"):
-            if line.startswith("Hero: "):
-                continue
-            self.assertEqual(p.hits(line), [], line)
-
-    def test_names_with_odd_characters(self):
-        p = MT.Parser("Mr. (Hero)+")
-        [h] = p.hits("Mr. (Hero)+ dealt 120 damage to Slime (Boss)")
-        self.assertEqual((h.source, h.amount, h.target), ("you", 120, "Slime (Boss)"))
-        extras = p.hits("Also dealt 10 damage with Technical Attack and 5 damage with Pursuit")
-        self.assertEqual([(e.part, e.amount, e.main) for e in extras],
-                         [("Technical Attack", 10, False), ("Pursuit", 5, False)])
-
-    def test_a_target_named_like_a_damage_line(self):
-        p = MT.Parser("Hero")
-        [h] = p.hits("Hero dealt 9 damage to Slime dealt 5 damage to Bat")
-        self.assertEqual((h.amount, h.target), (9, "Slime dealt 5 damage to Bat"))
-
-    def test_trailing_spaces_and_huge_numbers(self):
-        [h] = MT.Parser("Hero").hits("Hero dealt 123456789012 damage to Slime   ")
-        self.assertEqual((h.amount, h.target), (123456789012, "Slime"))
-
-
-class ShortNumbers(unittest.TestCase):
-    def test_rounding_at_the_edges(self):
-        self.assertEqual(MT.short(0), "0")
-        self.assertEqual(MT.short(950), "950")
-        self.assertEqual(MT.short(999.6), "1.0k")       # not "1000"
-        self.assertEqual(MT.short(99_960), "100k")      # not "100.0k"
-        self.assertEqual(MT.short(999_600), "1.0m")     # not "1000k"
-        self.assertEqual(MT.short(12_400), "12.4k")
-        self.assertEqual(MT.short(1_200_000), "1.2m")
-        self.assertEqual(MT.short(-1500), "-1.5k")
-
-
-class FightClock(unittest.TestCase):
-    S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 3, "dps_demon": "included"}
-
-    def hit(self, amount=100, source="you", main=True):
-        return MT.Hit(source, "Hits" if source == "you" else "Demon", amount, "Slime", main)
-
-    def test_a_single_hit_lasts_a_second(self):
-        f = MT.Fight(10.0, 5.0)
-        f.add(self.hit(500), 10.0)
-        self.assertEqual(f.duration(), 1.0)
-        self.assertEqual(f.dps(), 500)
-        self.assertEqual(f.length(), 1)
-
-    def test_hits_arriving_out_of_order(self):
-        f = MT.Fight(10.0, 5.0)
-        f.add(self.hit(), 12.0)
-        f.add(self.hit(), 11.0)              # read a moment late
-        self.assertEqual(f.clock, 2.0)
-        self.assertEqual(f.last, 12.0)
-        self.assertGreaterEqual(min(f.seconds["you"]), 0)
-
-    def test_long_pauses_are_cut(self):
-        f = MT.Fight(0.0, 5.0)
-        f.add(self.hit(), 0.0)
-        f.add(self.hit(), 100.0)             # 100 s later: only `pause` counts
-        self.assertEqual(f.clock, 5.0)
-
-    def test_an_extra_without_its_hit_still_counts(self):
-        f = MT.Fight(0.0, 5.0)
-        f.add(self.hit(30, main=False), 0.0)
-        self.assertEqual((f.total, f.biggest_total), (30, 30))
-
-    def test_biggest_total_adds_extras_per_source(self):
-        f = MT.Fight(0.0, 5.0)
-        f.add(self.hit(100), 0.0)
-        f.add(self.hit(50, "demon"), 0.1)            # the demon's hit in between
-        f.add(self.hit(40, main=False), 0.2)        # your extra: belongs to your 100
-        self.assertEqual(f.biggest_total, 140)
-
-    def test_history_keeps_the_newest_few(self):
-        m = MT.Meter(lambda: self.S)
-        for i in range(5):
-            m.add([self.hit(i + 1)], i * 100.0)     # each 100 s apart: a new fight each
-        m.end(1000.0)
-        self.assertEqual([f.total for f in m.history], [5, 4, 3])
-
-    def test_a_dungeon_run_ignores_the_new_fight_timer(self):
-        m = MT.Meter(lambda: self.S)
-        m.add([self.hit()], 0.0, run="d1")
-        self.assertIsNone(m.tick(500.0))
-        m.add([self.hit()], 500.0, run="d1")
-        self.assertEqual(len(m.history), 0)
-        m.add([self.hit()], 501.0, run=None)         # left the dungeon
-        self.assertEqual(len(m.history), 1)
-        self.assertEqual(m.history[0].total, 200)
-
-    def test_session_dps_without_fights(self):
-        self.assertEqual(MT.Meter(lambda: self.S).session_dps(0.0), 0.0)
-
-    def test_curves_of_nothing(self):
-        self.assertEqual(MT.curve_of({}), [])
-        self.assertEqual(MT.curve_of([]), [])
-        self.assertEqual(MT.curve_of([10, 0, 0], window=2), [10.0, 5.0, 0.0])
-
-
-# ---------------------------------------------------------------- history and top 3
-
-def entry(when, total, seconds=10.0, you=None, target="Slime", run=False, place=""):
-    return {"when": when, "seconds": seconds, "dps": round(total / max(seconds, 1)), "total": total,
-            "you": total if you is None else you, "hits": 1, "max": total, "max_part": "Hits",
-            "target": target, "parts": {"Hits": total}, "targets": {target: total}, "run": run,
-            "place": place}
-
-
-class DamagedHistory(TempDir):
-    def test_bad_entries_are_dropped(self):
-        good = entry(1, 100)
-        path = self.write("h.json", json.dumps({"Hero": [good, {"when": "x"}, 5, None,
-                                                         dict(good, total=True), dict(good, parts=[])],
-                                                "Bad": "text"}))
-        h = H.History(path)
-        self.assertEqual(h.fights("Hero"), [good])
-        self.assertEqual(h.fights("Bad"), [])
-
-    def test_not_json(self):
-        self.assertEqual(H.History(self.write("h.json", "{nope")).data, {})
-
-    def test_a_zero_second_fight_has_a_dps(self):
-        self.assertEqual(H.fight_dps(entry(1, 500, seconds=0), True), 500)
-
-    def test_damage_without_the_demon_in_old_entries(self):
-        e = entry(1, 300)
-        del e["you"]
-        e["parts"] = {"Hits": 200, "Demon": 100}
-        self.assertEqual(H.damage_of(e, False), 200)
-
-    def test_odd_curves(self):
-        self.assertEqual(H.curve_lists({"curve": "x"}), {})
-        self.assertEqual(H.curve_lists({"curve": {"you": [1, "a", None, 2.5], "demon": []}}),
-                         {"you": [1, 0, 0, 2.5]})
-
-
-class TopThree(TempDir):
-    def records(self):
-        return R.Records(os.path.join(self.tmp, "r.json"))
-
-    def test_only_the_best_three_stay(self):
-        r = self.records()
-        for when, total in enumerate((100, 500, 300, 200, 400)):
-            r.add("Hero", entry(when, total))
-        self.assertEqual([p["total"] for p in r.top("Hero", "Slime", True)], [500, 400, 300])
-
-    def test_a_worse_parse_isnt_kept(self):
-        r = self.records()
-        for when, total in enumerate((500, 400, 300)):
-            r.add("Hero", entry(when, total))
-        self.assertFalse(r.add("Hero", entry(9, 100)))
-
-    def test_the_same_parse_twice(self):
-        r = self.records()
-        self.assertTrue(r.add("Hero", entry(1, 100)))
-        self.assertFalse(r.add("Hero", entry(1, 100)))
-        self.assertEqual(len(r.top("Hero", "Slime", True)), 1)
-
-    def test_with_and_without_the_demon_each_keep_their_best(self):
-        r = self.records()
-        r.add("Hero", entry(1, 1000, you=100))      # mostly the demon's
-        for when in (2, 3, 4):
-            r.add("Hero", entry(when, 500, you=500 - when))
-        self.assertEqual(r.top("Hero", "Slime", True)[0]["when"], 1)
-        self.assertNotIn(1, [p["when"] for p in r.top("Hero", "Slime", False)])
-        self.assertEqual(len(r.data["Hero"]["Slime"]), 4)   # the demon-heavy one stays for "included"
-
-    def test_nothing_to_rank(self):
-        r = self.records()
-        self.assertFalse(r.add("", entry(1, 100)))
-        self.assertFalse(r.add("Hero", entry(1, 0)))
-        self.assertFalse(r.add("Hero", entry(1, 100, target="")))
-        self.assertEqual(r.top("Nobody", "Slime", True), [])
-        self.assertIsNone(r.place_of("Nobody", entry(1, 1), True))
-
-    def test_a_run_with_an_unknown_name_ranks_by_its_target(self):
-        self.assertEqual(R.encounter(entry(1, 1, run=True, place="???", target="Boss")), "Boss")
-        self.assertEqual(R.encounter(entry(1, 1, run=True, place="Shibuya Quartz (!)")), "Shibuya Quartz (!)")
-
-    def test_a_damaged_file(self):
-        path = self.write("r.json", json.dumps({"Hero": {"Slime": [entry(1, 100), {"total": "x"}, 4],
-                                                         "Bat": "nope"}, "Other": []}))
-        r = R.Records(path)
-        self.assertEqual(list(r.data), ["Hero"])
-        self.assertEqual(len(r.data["Hero"]["Slime"]), 1)
-
-
-# ---------------------------------------------------------------- dungeon names
-
-class DungeonNames(TempDir):
-    def setUp(self):
-        super().setUp()
-        from imagine_overlay import zones as Z
-        self.Z = Z
-        self.saved = Z.ALIASES_PATH, Z._aliases, set(Z._ambiguous)
-        Z.ALIASES_PATH, Z._aliases = os.path.join(self.tmp, "zone_aliases.json"), None
-
-    def tearDown(self):
-        self.Z.ALIASES_PATH, self.Z._aliases, ambiguous = self.saved
-        self.Z._ambiguous.clear()
-        self.Z._ambiguous.update(ambiguous)
-        super().tearDown()
-
-    def test_a_name_in_two_dungeons_stands_for_neither(self):
-        Z = self.Z
-        self.assertTrue(Z.learn_alias("Shibuya", "Shibuya Quartz (!)"))
-        self.assertEqual(Z.canonical("Shibuya"), "Shibuya Quartz (!)")
-        self.assertFalse(Z.learn_alias("Shibuya", "Shibuya Metro"))        # now it is ambiguous
-        self.assertEqual(Z.canonical("Shibuya"), "Shibuya")
-        self.assertFalse(Z.learn_alias("Shibuya", "Shibuya Quartz (!)"))   # and stays so
-        Z._aliases = None                                                   # read back from the file
-        self.assertEqual(Z.canonical("Shibuya"), "Shibuya")
-        self.assertFalse(Z.learn_alias("Shibuya", "Shibuya Quartz (!)"))
-
-    def test_built_in_names_stay(self):
-        self.assertFalse(self.Z.learn_alias("Masakado", "Masakado Shrine"))
-        self.assertEqual(self.Z.canonical("Masakado"), "Mound of Masakado")
-
-    def test_a_damaged_aliases_file(self):
-        self.write("zone_aliases.json", "[1, 2]")
-        self.assertEqual(self.Z.canonical("Masakado"), "Mound of Masakado")
-        self.assertEqual(self.Z.canonical(""), "")
-        self.assertIsNone(self.Z.canonical(None))
-
-    def test_short_names(self):
-        s = self.Z.short
-        self.assertEqual(s("Shibuya Quartz (!)"), "Shibuya (!)")
-        self.assertEqual(s("Dark Babel (Floor of Malice)"), "Floor of Malice")
-        self.assertEqual(s("Mound of Masakado"), "Mound of Masakado")
-        self.assertIsInstance(s(" (!)"), str)                                # a tag alone: no crash
-        self.assertEqual(s(None), "")
-
-    def test_zone_numbers(self):
-        Z = self.Z
-        self.assertIsNone(Z.area(0))
-        self.assertIsNone(Z.area(-5))
-        self.assertIsNone(Z.area("540101"))
-        self.assertFalse(Z.is_dungeon(540101, ""))
-        self.assertTrue(Z.is_dungeon(540101, "???"))
-        self.assertFalse(Z.is_dungeon(30101, "Suginami Tunnels"))        # a town's number
 
 
 # ---------------------------------------------------------------- updates
@@ -876,8 +625,6 @@ class DeletingACharacter(unittest.TestCase):
     def app(self, answer=True, logged_in=False):
         import types
         from imagine_overlay import app as A, portrait as PT
-        from imagine_overlay.dps.history import History
-        from imagine_overlay.dps.records import Records
         d = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
         real_folder, real_box = PT.FOLDER, A.messagebox
@@ -887,17 +634,13 @@ class DeletingACharacter(unittest.TestCase):
                                              showinfo=lambda *a, **k: asked.append(("info",) + a))
         self.addCleanup(setattr, PT, "FOLDER", real_folder)
         self.addCleanup(setattr, A, "messagebox", real_box)
-        history = History(os.path.join(d, "history.json"))
-        records = Records(os.path.join(d, "records.json"), history=history)
         app = types.SimpleNamespace(
             settings={"characters": {"Hero": {"level": 90}, "Other": {"level": 50}}}, current="Hero",
-            root=None, dps_history=history, dps_records=records, saved=[], views=[], clients={})
+            root=None, saved=[], views=[], clients={})
         app.save_settings = lambda: app.saved.append(1)
         app._client_of = lambda name: object() if logged_in else None
         app._refresh_view = lambda: app.views.append(app.current)
         app._layout = lambda: None
-        history.data["Hero"] = [{"x": 1}]
-        records.data["Hero"] = {"enc": []}
         with open(PT.path_of("Hero"), "wb") as f:
             f.write(b"png")
         return app, asked, PT
@@ -907,8 +650,6 @@ class DeletingACharacter(unittest.TestCase):
         app, asked, PT = self.app()
         A.App._delete_character(app, "Hero")
         self.assertEqual(list(app.settings["characters"]), ["Other"])
-        self.assertNotIn("Hero", app.dps_history.data)
-        self.assertNotIn("Hero", app.dps_records.data)
         self.assertFalse(os.path.exists(PT.path_of("Hero")))
         self.assertIsNone(app.current)              # the list then picks another
         self.assertEqual(len(asked), 1)             # asked first
@@ -918,7 +659,6 @@ class DeletingACharacter(unittest.TestCase):
         app, asked, PT = self.app(answer=False)
         A.App._delete_character(app, "Hero")
         self.assertIn("Hero", app.settings["characters"])
-        self.assertIn("Hero", app.dps_history.data)
         self.assertTrue(os.path.exists(PT.path_of("Hero")))
         self.assertEqual(app.saved, [])
 
@@ -929,7 +669,7 @@ class DeletingACharacter(unittest.TestCase):
         self.assertIn("Hero", app.settings["characters"])
         self.assertEqual(asked[0][0], "info")       # told to log out first, not asked
 
-    def test_one_without_a_picture_or_fights(self):
+    def test_one_without_a_picture(self):
         from imagine_overlay import app as A
         app, asked, PT = self.app()
         A.App._delete_character(app, "Other")
@@ -937,23 +677,15 @@ class DeletingACharacter(unittest.TestCase):
         self.assertEqual(app.current, "Hero")       # the one shown stays
 
     def test_nothing_of_the_others_changes(self):
-        import copy, json
+        import copy
         from imagine_overlay import app as A
         app, asked, PT = self.app()
         app.settings["characters"]["Other"] = {"level": 50, "buff_watch_you": [1, 2], "gear_position": [3, 4]}
-        app.dps_history.data["Other"] = [{"y": 2}]
-        app.dps_records.data["Other"] = {"Dungeon": [{"total": 1, "seconds": 2}]}
-        app.dps_history._save()
-        app.dps_records._save()
         with open(PT.path_of("Other"), "wb") as f:
             f.write(b"other png")
         before = copy.deepcopy(app.settings["characters"]["Other"])
         A.App._delete_character(app, "Hero")
         self.assertEqual(app.settings["characters"], {"Other": before})
-        with open(app.dps_history.path, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {"Other": [{"y": 2}]})
-        with open(app.dps_records.path, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {"Other": {"Dungeon": [{"total": 1, "seconds": 2}]}})
         with open(PT.path_of("Other"), "rb") as f:
             self.assertEqual(f.read(), b"other png")
 
@@ -969,23 +701,6 @@ class DeletingACharacter(unittest.TestCase):
         self.assertTrue(os.path.exists(PT.path_of("テスト")))
         A.App._delete_character(app, "テスト")     # the last one using it: gone
         self.assertFalse(os.path.exists(PT.path_of("テスト")))
-
-    def test_files_that_could_not_be_read_are_never_overwritten(self):
-        from imagine_overlay import app as A
-        from imagine_overlay.dps.history import History
-        from imagine_overlay.dps.records import Records
-        app, asked, PT = self.app()
-        d = os.path.dirname(app.dps_history.path)
-        damaged = b'{"Other": [ broken'
-        for name in ("h2.json", "r2.json"):
-            with open(os.path.join(d, name), "wb") as f:
-                f.write(damaged)
-        app.dps_history = History(os.path.join(d, "h2.json"))         # unreadable: starts empty
-        app.dps_records = Records(os.path.join(d, "r2.json"))
-        A.App._delete_character(app, "Hero")
-        for name in ("h2.json", "r2.json"):
-            with open(os.path.join(d, name), "rb") as f:
-                self.assertEqual(f.read(), damaged)                  # untouched, still there to recover
 
 
 class AnonymousDebugReports(unittest.TestCase):

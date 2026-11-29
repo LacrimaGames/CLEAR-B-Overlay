@@ -1,7 +1,7 @@
 """The class picker: a character's classes choose which buffs its overlay watches.
 
 Shown to every character that has no class yet, and again from "Classes" in the app. A
-character must have at least one class (the dashboard and shared parses show it), so while it
+character must have at least one class (the dashboard shows it), so while it
 has none the picker can't be skipped or closed. Every class lists the buffs it adds; applying a
 new choice swaps the old classes' buffs for the new ones and keeps buffs picked by hand.
 """
@@ -37,7 +37,7 @@ class ClassPicker:
         T.label(frame, f"Which classes does {name} play?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
         T.paragraph(frame, "Tick every class you use (at least one). Their buffs are added to the "
                            "overlay's watched buffs; you can change them any time with Classes or Choose "
-                           "buffs. The dashboard shows them, and so do parses you share. New here? The "
+                           "buffs. The dashboard shows them. New here? The "
                            "Guide button (bottom left in the app) explains every setting.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
 

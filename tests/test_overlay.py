@@ -366,89 +366,6 @@ class TargetDefaults(unittest.TestCase):
         self.assertEqual(B.Status(3, "Sleep", "Unable to move", 0, 401).group, "Ailments and debuffs")
 
 
-class DpsMeter(unittest.TestCase):
-    def test_parsing_lines(self):
-        from imagine_overlay.dps.meter import Parser
-        p = Parser("Hero")
-        self.assertEqual([(h.source, h.part, h.amount, h.target) for h in p.hits("Hero dealt 47340 damage to Ichimokuren")],
-                         [("you", "Hits", 47340, "Ichimokuren")])
-        extra = p.hits("Also dealt 52085 damage with Technical Attack and 40577 damage with Pursuit")
-        self.assertEqual([(h.part, h.amount, h.target) for h in extra],
-                         [("Technical Attack", 52085, "Ichimokuren"), ("Pursuit", 40577, "Ichimokuren")])
-        demon = p.hits("Samael dealt 9293 damage to Belphegor") + p.hits("Also dealt 7434 damage with Pursuit ")
-        self.assertEqual([(h.source, h.part, h.amount) for h in demon], [("demon", "Demon", 9293), ("demon", "Demon", 7434)])
-        self.assertEqual(p.hits("Party: who is giving so i can thank?"), [])
-
-    def test_fights_pause_and_split(self):
-        from imagine_overlay.dps.meter import Hit, Meter, short
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 2,
-             "dps_demon": "included"}
-        m = Meter(lambda: s)
-        hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
-        m.add(hit(1000), 100.0)
-        m.add(hit(1000), 102.0)
-        m.add(hit(1000), 120.0)                   # 18 s gap: the clock only runs 5 of them
-        self.assertEqual(m.current.duration(), 7.0)
-        self.assertAlmostEqual(m.current.dps(), 3000 / 7)
-        self.assertAlmostEqual(m.current.duration(122.0), 9.0)   # still in the fight: clock runs
-        self.assertFalse(m.tick(149.0))
-        self.assertTrue(m.tick(151.0))            # 31 s without damage: the fight is over
-        self.assertIsNone(m.current)
-        self.assertEqual((len(m.history), m.history[0].total), (1, 3000))
-        m.add(hit(500, "Bat"), 200.0)
-        m.add(hit(700, "Bat"), 250.0)             # more than 30 s later: a new fight
-        self.assertEqual([f.total for f in m.history], [500, 3000])
-        m.end(); m.add(hit(1), 300.0); m.end()
-        self.assertEqual(len(m.history), 2)       # only the last 2 kept
-        self.assertEqual((short(950), short(12_400), short(1_250_000), short(146_000)), ("950", "12.4k", "1.2m", "146k"))
-
-
-class DpsAndTheDemon(unittest.TestCase):
-    def test_the_fight_clock_and_the_demon(self):
-        from imagine_overlay.dps.history import fight_dps, summary
-        from imagine_overlay.dps.meter import Hit, Meter
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
-             "dps_demon": "separate"}
-        m = Meter(lambda: s)
-        m.add([Hit("you", "Hits", 6000, "Slime")], 100.0)
-        m.add([Hit("demon", "Demon", 3000, "Slime")], 102.0)
-        m.add([Hit("you", "Hits", 6000, "Slime")], 120.0)     # 18 s quiet in between
-        f = m.current
-        self.assertEqual(f.duration(), 7.0)                    # 2 s, then 5 of the 18 s pause
-        self.assertEqual(f.duration(125.0), 12.0)              # live: the clock runs, up to 5 s after a hit
-        self.assertEqual(f.dps(include_demon=False), 12000 / 7)
-        self.assertEqual(f.dps(include_demon=True), 15000 / 7)
-        self.assertEqual([round(v) for v in f.curve("demon")[:3]], [0, 0, 1000])
-        self.assertEqual(sum(f.curve("you")), sum(f.curve()) - sum(f.curve("demon")))
-        m.end()
-        entry = summary(m.history[0])
-        self.assertEqual(fight_dps(entry, True), 15000 / 7)
-        self.assertEqual(fight_dps(entry, False), 12000 / 7)
-        self.assertNotIn("elapsed", entry)                     # no WoW time any more
-        self.assertEqual(m.session_dps(500.0), 12000 / 7)      # the session: that one fight
-
-
-class DpsHistory(unittest.TestCase):
-    def test_saved_and_read_back(self):
-        from imagine_overlay.dps.history import History, KEEP
-        from imagine_overlay.dps.meter import Hit, Meter
-        path = os.path.join(tempfile.mkdtemp(), "dps_history.json")
-        s = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
-             "dps_demon": "separate"}
-        m, h = Meter(lambda: s), History(path)
-        m.add([Hit("you", "Hits", 5000, "Slime"), Hit("you", "Pursuit", 2000, "Slime")], 10.0)
-        m.add([Hit("demon", "Demon", 1000, "Bat")], 12.0)
-        h.add("Hero", m.end())
-        back = History(path).fights("Hero")
-        self.assertEqual(len(back), 1)
-        self.assertEqual((back[0]["total"], back[0]["target"], back[0]["parts"]),
-                         (8000, "Slime", {"Hits": 5000, "Pursuit": 2000, "Demon": 1000}))
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"Hero": [{"when": "x"}] + back}, f)       # a damaged entry is dropped
-        self.assertEqual(len(History(path).fights("Hero")), 1)
-        self.assertGreater(KEEP, 10)
-
-
 class Rename(unittest.TestCase):
     def test_old_data_moves_to_the_new_folder(self):
         old_dirs = (storage.OLD_DATA_DIR, storage.DATA_DIR)
@@ -557,7 +474,6 @@ class Updater(unittest.TestCase):
         release = updater.Release("9.9.9", "", "", asset_url="https://github.com/x.zip")
         with self.assertRaises(updater.UpdateError):
             updater.download(release)
-
 
 
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
@@ -724,7 +640,6 @@ class Debuffs(unittest.TestCase):
         self.assertFalse(B.is_debuff(None))
 
 
-
 class ShortBuffsAreSilent(unittest.TestCase):
     def test_a_minute_or_less_plays_no_sound(self):
         from imagine_overlay.buffs.overlay import silent
@@ -735,7 +650,6 @@ class ShortBuffsAreSilent(unittest.TestCase):
         self.assertFalse(silent(row(300), s))
         self.assertFalse(silent(row(None), s))
         self.assertTrue(silent(row(None, P.MOMENTUM), s))   # a rotation buff
-
 
 
 class DebugReport(unittest.TestCase):
@@ -773,7 +687,6 @@ class DebugReport(unittest.TestCase):
             self.assertNotIn("Hero", problem + report)
         finally:
             shutil.rmtree(folder)
-
 
 
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
@@ -830,28 +743,6 @@ class UnreadableStatusTable(unittest.TestCase):
         self.assertFalse(B.looks_like_records(rec(1, "Stone"), 3))                                       # all there
 
 
-class FightCurves(unittest.TestCase):
-    def test_history_keeps_damage_per_second(self):
-        from imagine_overlay.dps import history as H, meter as MT
-
-        class Hit:
-            def __init__(self, source, amount, part="Hits", target="Boss"):
-                self.source, self.amount, self.part, self.target, self.main = source, amount, part, target, True
-
-        f = MT.Fight(100.0, 5.0, wall=1.0)
-        f.add(Hit("you", 300), 100.2)
-        f.add(Hit("demon", 50), 101.5)
-        f.add(Hit("you", 600), 103.1)
-        e = H.summary(f)
-        self.assertEqual(e["curve"], {"you": [300, 0, 0, 600], "demon": [0, 50, 0, 0]})
-        self.assertEqual(H.curve_lists(e), e["curve"])
-        self.assertEqual(H.curve_lists({"curve": "junk"}), {})
-        self.assertEqual(H.curve_lists({}), {})          # a fight from before 1.4
-        self.assertEqual(MT.curve_of([300, 0, 0, 600], window=2), [300, 150, 0, 300])
-        self.assertEqual(f.curve("you", window=2), [300, 150, 0, 300])
-
-
-
 class EnemyAffinities(unittest.TestCase):
     def test_record_slots_and_codes(self):
         from imagine_overlay import affinities as AF
@@ -874,144 +765,12 @@ class EnemyAffinities(unittest.TestCase):
         self.assertEqual((force.kind, force.strength), (AF.NULL, 25))
 
 
-
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
 class Defaults(unittest.TestCase):
     def test_every_size_and_overlay_key_has_a_default(self):
         from imagine_overlay import app as A
         for key in list(A.SIZE_LIMITS) + list(A.NEW_CHARACTER_KEYS):
             self.assertIn(key, A.CHARACTER_DEFAULTS, key)
-
-
-class TopParsesAndRanks(unittest.TestCase):
-    @staticmethod
-    def parse(dps, when, target="Slime", demon=0, place=None):
-        """A history entry of `dps` (over 10 s of fight clock), `demon` of it the demon's."""
-        total = dps * 10
-        e = {"when": when, "seconds": 10.0, "elapsed": 10.0, "total": total, "you": total - demon * 10,
-             "dps": dps, "hits": 5, "max": 100, "max_part": "Hits", "target": target,
-             "parts": {"Hits": total - demon * 10, "Demon": demon * 10}, "targets": {target: total}}
-        if place:
-            e.update(run=True, place=place, run_seconds=60.0)
-        return e
-
-    def test_top_3_per_encounter_kept_for_good(self):
-        from imagine_overlay.dps.history import History
-        from imagine_overlay.dps.records import Records, encounter
-        d = tempfile.mkdtemp()
-        try:
-            path = os.path.join(d, "dps_records.json")
-            r = Records(path)
-            for i, dps in enumerate((100, 300, 200, 50)):
-                r.add("Hero", self.parse(dps, 1000 + i))
-            self.assertEqual([p["dps"] for p in r.top("Hero", "Slime", True)], [300, 200, 100])
-            self.assertFalse(r.add("Hero", self.parse(60, 2000)))       # not a top 3: not kept
-            self.assertTrue(r.add("Hero", self.parse(250, 2001)))       # beats #3
-            self.assertEqual([p["dps"] for p in Records(path).top("Hero", "Slime", True)], [300, 250, 200])
-            # without the demon another parse may be in the top 3: kept for that too
-            r.add("Hero", self.parse(240, 2002, demon=200))
-            self.assertEqual([p["dps"] for p in r.top("Hero", "Slime", False)], [300, 250, 200])
-            self.assertEqual(r.place_of("Hero", self.parse(250, 2001), True), 2)
-            run = self.parse(9000, 3000, target="Boss", place="Shibuya Quartz (!)")
-            self.assertEqual(encounter(run), "Shibuya Quartz (!)")       # a run counts for its dungeon
-            r.add("Hero", run)
-            self.assertEqual(sorted(r.encounters("Hero")), ["Shibuya Quartz (!)", "Slime"])
-            # the first time, from the fight history
-            h = History(os.path.join(d, "dps_history.json"))
-            h.data = {"Other": [self.parse(70, 5), self.parse(80, 6)]}
-            self.assertEqual(len(Records(os.path.join(d, "new.json"), history=h).top("Other", "Slime", True)), 2)
-        finally:
-            shutil.rmtree(d)
-
-    def test_clear_time_and_the_biggest_attack(self):
-        from imagine_overlay.dps.history import biggest_total, clear_seconds, fight_dps, summary
-        from imagine_overlay.dps.meter import Fight, Parser
-        run = dict(self.parse(1000, 1, place="Mound of Masakado"), run_seconds=118.0)   # 10 s of fight clock
-        self.assertEqual((fight_dps(run, True), clear_seconds(run)), (1000, 118.0))
-        self.assertIsNone(biggest_total(run))                               # older fights: not kept
-        # one attack is its hit and its "Also dealt" extras; the demon's are its own attacks
-        p, f = Parser("Hero"), Fight(0.0, 5.0)
-        for i, line in enumerate(("Hero dealt 40000 damage to Nue",
-                                  "Also dealt 30000 damage with Technical Attack and 20000 damage with Pursuit",
-                                  "Hero dealt 52000 damage to Nue",
-                                  "Samael dealt 99000 damage to Nue", "Also dealt 99000 damage with Pursuit",
-                                  "Hero dealt 10000 damage to Nue", "Also dealt 5000 damage with Pursuit")):
-            for h in p.hits(line):
-                f.add(h, float(i))
-        e = summary(f)
-        self.assertEqual((e["max"], biggest_total(e)), (99000, 198000))     # the demon's: 99000 + 99000
-        self.assertGreaterEqual(biggest_total(e), e["max"])
-        fight = dict(self.parse(1000, 2), curve={"you": [5] * 25, "demon": [1] * 20})    # first to last hit: 25 s
-        self.assertEqual(clear_seconds(fight), 25.0)
-        self.assertEqual(clear_seconds(self.parse(1000, 3)), 10.0)      # no curve (older fights): the fight clock
-
-    def test_one_dungeon_under_two_names_is_one_top_3(self):
-        from imagine_overlay import zones as Z
-        from imagine_overlay.dps.records import Records, encounter
-        d = tempfile.mkdtemp()
-        saved_path, saved = Z.ALIASES_PATH, Z._aliases
-        Z.ALIASES_PATH, Z._aliases = os.path.join(d, "zone_aliases.json"), None
-        try:
-            # built in: Mound of Masakado's last room is "Masakado"
-            self.assertEqual(Z.canonical("Masakado"), "Mound of Masakado")
-            r = Records(os.path.join(d, "dps_records.json"))
-            for dps, place, when in ((131, "Masakado", 1), (130, "Mound of Masakado", 2), (123, "Mound of Masakado", 3),
-                                     (100, "Mound of Masakado", 4)):
-                r.add("Hero", self.parse(dps, when, place=place))
-            self.assertEqual(r.encounters("Hero"), ["Mound of Masakado"])          # one dungeon, not two
-            self.assertEqual([p["dps"] for p in r.top("Hero", "Mound of Masakado", True)], [131, 130, 123])
-            self.assertEqual(encounter(self.parse(1, 9, place="Masakado")), "Mound of Masakado")
-            # learned: a room whose name is part of the dungeon's; never a floor or boss of its own
-            self.assertTrue(Z.learn_alias("Tunnels", "Suginami Tunnels"))
-            self.assertFalse(Z.learn_alias("Dark Babel (Floor of Reason)", "Dark Babel"))
-            self.assertFalse(Z.learn_alias("???", "Mound of Masakado"))
-            Z._aliases = None                                                       # read back from the file
-            self.assertEqual((Z.canonical("Tunnels"), Z.canonical("Floor of Reason")), ("Suginami Tunnels", "Floor of Reason"))
-        finally:
-            Z.ALIASES_PATH, Z._aliases = saved_path, saved
-            shutil.rmtree(d)
-
-    def test_ranks_follow_the_table(self):
-        from imagine_overlay.dps import ranking
-        refs = [100, 200, 300, 400]
-        self.assertEqual([ranking.percentile(v, refs) for v in (50, 100, 250, 400, 999)], [0, 12, 50, 100, 100])
-        self.assertIsNone(ranking.percentile(5, []))
-        self.assertEqual([ranking.color(p) for p in (100, 99, 96, 80, 60, 30, 3)],
-                         ["#e5cc80", "#e268a8", "#ff8000", "#a335ee", "#0070ff", "#1eff00", "#9d9d9d"])
-        table = {"encounters": {"Slime": {"all": refs, "you": refs}}}
-        r = ranking.rank(self.parse(250, 1), True, table)
-        self.assertEqual((r[0], r[2], ranking.label(r)), (50, 4, "50 (rough)"))
-        self.assertIsNone(ranking.rank(self.parse(250, 1, target="Bat"), True, table))
-        # a newer table ranks the same parse anew
-        newer = {"encounters": {"Slime": {k: list(range(10, 3010, 30)) for k in table["encounters"]["Slime"]}}}
-        self.assertEqual(ranking.label(ranking.rank(self.parse(250, 1), True, newer)), "8")
-
-    def test_parse_files_and_the_table_tool(self):
-        from imagine_overlay.dps import share
-        sys.path.insert(0, os.path.join(ROOT, "tools"))
-        import build_rankings as BR
-        d = tempfile.mkdtemp()
-        try:
-            entry = dict(self.parse(500, 1_700_000_000, place="Shibuya Quartz (!)"), curve={"you": [2000, 3000]})
-            path = share.save(entry, d, classes=["mage"])
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            self.assertTrue(share.valid(data) and share.plausible(data))
-            self.assertEqual((data["encounter"], data["classes"]), ("Shibuya Quartz (!)", ["mage"]))
-            self.assertNotIn("target", data)                 # nothing more than ranking needs
-            self.assertNotIn("Hero", json.dumps(data))
-            changed = dict(data, total=data["total"] * 2)
-            self.assertFalse(share.valid(changed))           # changed after saving
-            with open(os.path.join(d, "changed" + share.SUFFIX), "w", encoding="utf-8") as f:
-                json.dump(changed, f)
-            with open(os.path.join(d, "again" + share.SUFFIX), "w", encoding="utf-8") as f:
-                json.dump(data, f)                           # the same parse twice
-            parses, skipped = BR.read(d)
-            self.assertEqual((len(parses), len(skipped)), (1, 2))
-            t = BR.table(parses, "2026-11-27")
-            self.assertEqual(t["encounters"]["Shibuya Quartz (!)"]["all"], [500])
-        finally:
-            shutil.rmtree(d)
 
 
 class Dashboard(unittest.TestCase):
@@ -1043,40 +802,6 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(alpha(70, 50), 255)              # the figure
         self.assertEqual(alpha(90, 110), 255)             # its black shirt stays
 
-    def test_many_dungeons_are_all_listed_and_sorted(self):
-        import types
-        from imagine_overlay import dashboard as D
-        from imagine_overlay.dps.records import Records
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            r = Records(path=os.path.join(tempfile.mkdtemp(), "r.json"))
-            for i in range(20):                       # 20 dungeons, three parses each
-                for k in range(3):
-                    r.add("Hero", {"when": 1000 + i * 10 + k, "seconds": 10.0, "total": (100 + i) * 10 - k,
-                                   "you": (100 + i) * 10 - k, "parts": {}, "target": "x", "hits": 1, "max": 1,
-                                   "run": True, "place": f"Dungeon {i:02d}"}, save=False)
-            s = {"dps_demon": "included", "buffs_partner": False, "buff_watch_you": [], "buff_hidden_you": [],
-                 "classes": [], "level": 0}
-            app = types.SimpleNamespace(settings={"dashboard_sort": "dps"}, char_settings=lambda n: s,
-                                        dps_records=r, durations=types.SimpleNamespace(full=lambda sid: None),
-                                        status_table=lambda: {}, portrait_asked=None)
-            d = D.Dashboard(app, root)
-            tops = d._data("Hero")["tops"]
-            self.assertEqual(len(tops), 20)                                   # none cut off
-            self.assertEqual(tops[0][0], "Dungeon 19")                        # best DPS first
-            app.settings["dashboard_sort"] = "name"
-            self.assertEqual(d._data("Hero")["tops"][0][0], "Dungeon 00")
-            app.settings["dashboard_sort"] = "latest"
-            self.assertEqual(d._data("Hero")["tops"][0][0], "Dungeon 19")
-            d.app.current = "Hero"
-            d.refresh = lambda force=False: None
-            d._toggle("Dungeon 03")
-            self.assertEqual(d._data("Hero")["open"], ["Dungeon 03"])         # opened
-            d._toggle("Dungeon 03")
-            self.assertEqual(d._data("Hero")["open"], [])                     # closed again
-        finally:
-            root.destroy()
 
     def test_the_level_and_the_settings(self):
         import types
@@ -1103,26 +828,6 @@ class NothingHangsOrStaysOn(unittest.TestCase):
         w.look(client)
         self.assertNotIn(1, w.busy)
 
-    def test_zone_names_are_looked_up_again_later(self):
-        import time
-        from imagine_overlay import zones as Z
-        d = tempfile.mkdtemp()
-        try:
-            n = Z.Names(os.path.join(d, "zone_names.json"))
-            started = []
-            n._look = lambda pid, zone: started.append(zone)
-            orig = Z.threading.Thread
-            Z.threading.Thread = lambda target, args, **kw: types_thread(target, args)
-            try:
-                self.assertIsNone(n.of(1, 540101))
-                self.assertIsNone(n.of(1, 540101))             # not again right away
-                n.looking[(1, 540101)] -= Z.RETRY + 1          # a minute later: again
-                n.of(1, 540101)
-            finally:
-                Z.threading.Thread = orig
-            self.assertEqual(started, [540101, 540101])
-        finally:
-            shutil.rmtree(d)
 
     def test_the_debug_log_stops_by_itself(self):
         import time, types
@@ -1265,30 +970,6 @@ class GearDurability(unittest.TestCase):
 
 
 class QuickPanels(unittest.TestCase):
-    def test_the_dps_meters_quick_panel_lists_its_fights(self):
-        import types
-        from imagine_overlay import app as A
-        from imagine_overlay.buffs import overlay as OV
-        from imagine_overlay.dps.meter import Hit, Meter
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            s = dict(A.CHARACTER_DEFAULTS)
-            m = Meter(lambda: s)
-            m.add([Hit("you", "Hits", 5000, "Slime")], 1.0)
-            m.add([Hit("you", "Hits", 5000, "Slime")], 3.0)
-            m.end(4.0)
-            app = types.SimpleNamespace(root=root, status_table=lambda: {}, icon_for=lambda sid, size=17: None)
-            dps = types.SimpleNamespace(meter=m, viewing=None, end_fight=lambda: None, reset=lambda: None)
-            overlay = types.SimpleNamespace(app=app, client=types.SimpleNamespace(hwnd=0), unlocked=False,
-                                            settings=lambda: s, dps=dps, watch_focus=lambda w: None)
-            panel = OV.QuickPanel(overlay, "dps", None)       # failed in 1.6.1 (the removed WoW mode)
-            texts = [w.cget("text") for w in panel.body.winfo_children() for w in [w] + list(w.winfo_children())
-                     if isinstance(w, tk.Label)]
-            self.assertTrue(any("DPS" in t and "Slime" in t for t in texts), texts)
-            panel.top.destroy()
-        finally:
-            root.destroy()
 
 
     def test_the_durability_arrow_opens_every_piece_worst_first(self):
@@ -1389,96 +1070,6 @@ class OneWindowPerOverlay(unittest.TestCase):
             root.destroy()
 
 
-class DungeonRuns(unittest.TestCase):
-    S = {"dps_pause_seconds": 5, "dps_new_fight_seconds": 30, "dps_history": 10,
-         "dps_demon": "included"}
-
-    def test_which_zones_are_dungeons(self):
-        from imagine_overlay import zones as Z
-        from imagine_overlay.dps.frame import dungeon_of
-        # (zone, its name in the game's zone table)
-        rooms = [(540103, "Suginami Tunnels"), (540108, "Suginami Tunnels"), (540101, "Suginami Tunnels")]
-        self.assertEqual({dungeon_of(z, n) for z, n in rooms}, {54})                       # one dungeon's rooms
-        self.assertEqual({dungeon_of(z, "Shibuya Quartz (!)") for z in range(1140401, 1140405)}, {114})  # a boss rush
-        self.assertEqual({dungeon_of(z, "Ueno Mirage") for z in (1090001, 1090101, 1090304)}, {109})     # its floors
-        self.assertEqual(dungeon_of(1061001, "Floor of Malice"), 106)                     # Dark Babel
-        self.assertEqual((dungeon_of(1131301, "???"), dungeon_of(170101, "???")), (113, None))   # hidden names
-        not_dungeons = [(30102, "Suginami Tunnels"),      # the lobby: a dungeon's name, a town's number
-                        (110101, "Ueno"), (110102, "Ueno Mirage"), (70104, "Shibuya Quartz"),
-                        (20261101, "Warehouse"), (650201, "Colosseum"), (560101, "Virtual Battle Test Room")]
-        self.assertEqual([dungeon_of(z, n) for z, n in not_dungeons], [None] * len(not_dungeons))
-        self.assertEqual(dungeon_of(260101, "Nakano Campsite", entered=26), 26)         # the game said so
-        self.assertEqual((dungeon_of(540101), dungeon_of(110101), dungeon_of(None)), (54, None, None))  # names not read yet
-        self.assertEqual((Z.place(1061001, "Floor of Malice"), Z.short("Dark Babel (Floor of Malice)")),
-                         ("Dark Babel (Floor of Malice)", "Floor of Malice"))
-
-    def test_the_game_saying_which_dungeon(self):
-        from imagine_overlay.dps.log import ENTERED
-        self.assertEqual(ENTERED.match('You have entered "Shibuya Quartz (!)".')["name"], "Shibuya Quartz (!)")
-        self.assertEqual(ENTERED.match('You have entered "Mound of Masakado"')["name"], "Mound of Masakado")
-        self.assertIsNone(ENTERED.match("Shibuya Quartz (!) has been created."))
-
-    def test_a_run_is_one_fight_until_the_boxes_its_dps_over_combat_time(self):
-        from imagine_overlay.dps.history import run_target, summary
-        from imagine_overlay.dps.meter import Hit, Meter
-        s = dict(self.S)
-        m = Meter(lambda: s)
-        hit = lambda n, t="Slime": [Hit("you", "Hits", n, t)]
-        m.add(hit(1000), 100.0, run=54)
-        m.add(hit(1000), 102.0, run=54)            # a pull
-        m.add(hit(1000), 200.0, run=54)            # 98 s of walking: no new fight
-        self.assertIsNone(m.tick(300.0))             # no timer ends a run
-        f = m.current
-        self.assertEqual(f.run_time(250.0), 150.0)   # the run's clock: walks included
-        self.assertEqual(f.duration(250.0), 12.0)    # ACT: 2 + 5 of the walk + 5 since the last hit
-        f.clear(260.0)                               # the boss boxes
-        self.assertEqual(f.run_time(400.0), 160.0)   # stopped at the clear
-        m.add(hit(1000, "Boss 2"), 300.0, run=54)  # a boss rush's next room: on again, the wait not counted
-        self.assertEqual(f.run_time(310.0), 170.0)
-        f.clear(320.0)
-        fight = m.end(500.0)                         # left the dungeon
-        self.assertEqual((fight.run_time(), fight.duration(), fight.total),
-                         (180.0, 17.0, 4000))         # the fight clock: 2 + 5 + 5 + 5
-        fight.place = "Shibuya Quartz (!)"
-        entry = summary(fight)
-        self.assertEqual((entry["run"], entry["run_seconds"], entry["seconds"]), (True, 180.0, 17.0))
-        self.assertEqual(run_target(entry), "Shibuya Quartz (!)")
-        self.assertEqual(run_target(dict(entry, place="")), "Dungeon run: Slime")
-        self.assertEqual(run_target({"target": "Bat"}), "Bat")
-
-    def test_zone_names(self):
-        import struct
-        from imagine_overlay import zones as Z
-        rec = lambda zone, name: (struct.pack("<I", zone) + name.encode().ljust(36, bytes(1))).ljust(Z.RECORD, bytes([7]))
-        pad = bytes([255])
-        data = pad * 50 + rec(70104, "Shibuya Quartz") + rec(1140401, "Shibuya Quartz (!)") + rec(540101, "Suginami Tunnels") + pad * 9
-        found = Z.parse(data, 50 + Z.RECORD)
-        self.assertEqual(found, {70104: "Shibuya Quartz", 1140401: "Shibuya Quartz (!)", 540101: "Suginami Tunnels"})
-        self.assertIsNone(Z.parse(pad * 50 + rec(5, "Lone") + pad * 50, 50))     # no records next to it
-        self.assertEqual([Z.short(n) for n in ("Shibuya Quartz (!)", "Suginami Tunnels", "Mound of Masakado", "")],
-                         ["Shibuya (!)", "Suginami Tunnels", "Mound of Masakado", ""])
-        d = tempfile.mkdtemp()
-        try:
-            path = os.path.join(d, "zone_names.json")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"1140401": "Shibuya Quartz (!)"}, f)
-            self.assertEqual(Z.Names(path).of(1, 1140401), "Shibuya Quartz (!)")
-        finally:
-            shutil.rmtree(d)
-
-    def test_leaving_without_a_clear_and_plain_fights_around_runs(self):
-        from imagine_overlay.dps.meter import Hit, Meter
-        m = Meter(lambda: dict(self.S))
-        hit = [Hit("you", "Hits", 10, "Bat")]
-        m.add(hit, 10.0)                             # outside: a plain fight
-        m.add(hit, 12.0, run=54)                   # first hit in the dungeon: a new fight, the run
-        self.assertEqual((len(m.history), m.current.run), (1, 54))
-        self.assertEqual(m.end(72.0).run_time(), 60.0)   # left uncleared: its run time goes until leaving
-        m.add(hit, 80.0)
-        self.assertIsNone(m.current.run)
-
-
-
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
 class SlowPCs(unittest.TestCase):
     def test_updates_slow_down_when_they_take_long(self):
@@ -1486,7 +1077,6 @@ class SlowPCs(unittest.TestCase):
         self.assertEqual(A.next_poll(0.010), A.POLL_MS)       # a quick update: the usual pace
         self.assertEqual(A.next_poll(0.120), 240)             # a slow one: twice its time
         self.assertEqual(A.next_poll(2.0), A.POLL_MOST_MS)    # never slower than this
-
 
 
 class ReusingCanvas(unittest.TestCase):

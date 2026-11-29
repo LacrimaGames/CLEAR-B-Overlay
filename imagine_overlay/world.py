@@ -34,6 +34,7 @@ class Unit:
     left: dict = field(default_factory=dict)    # {status ID: seconds left}
     demon: "Unit | None" = None
     demon_type: int | None = None    # an enemy's demon type (for its affinities)
+    record: int | None = None        # its entity record's address (enemy_casts reads its action there)
 
     @property
     def hp_fraction(self):
@@ -65,7 +66,7 @@ def entity(client, eid, name=None):
             name = raw[NAME_AT:NAME_AT + 32].split(b"\0", 1)[0].decode("cp932", "replace")
         effects, left = reads._effects(base)
         return Unit(eid, name, hp if 0 <= hp else None, max_hp if max_hp > 0 else None,
-                    effects=_ints(effects), left=_ints(left))
+                    effects=_ints(effects), left=_ints(left), record=base)
     except Exception as e:
         log.debug("entity %s: %s", eid, e)
         return None

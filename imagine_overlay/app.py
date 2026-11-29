@@ -23,12 +23,13 @@ import os
 import queue
 import sys
 import threading
+import types
 import time
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, world, zones as ZN
+from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, world
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import on_bar
@@ -46,14 +47,9 @@ from . import gear as GR
 from .buffs.icons import Icons
 from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
-from .dps.graph import FightGraph
-from .dps import ranking, share
-from .dps.history import History, fight_dps, run_target
-from .dps.records import Records
-from .dps.meter import short
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
-from . import popups
+from . import enemy_casts as EC, popups
 from .mixer.page import MixerPage
 from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
@@ -83,7 +79,6 @@ GLOBAL_DEFAULTS = {
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
-    "dashboard_sort": "dps",   # how its top parses list the dungeons: "dps", "name" or "latest"
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
 }
@@ -119,12 +114,11 @@ CHARACTER_DEFAULTS = {
     "bar_icon": 34, "bar_text": 10,
     "target_enabled": True, "target_position": [],
     "target_affinities": True,     # what the target reflects or drains, and its weaknesses
+    "target_casts": True,          # what it's casting: skill, cast bar, modifier, damage (enemy_casts.py)
     "target_width": 280, "target_icon": 24, "target_text": 9,
     "party_enabled": False, "party_demons": True, "party_position": [],
     "party_debuffs": False,    # every debuff on party members too (on for the support classes)
     "party_width": 200, "party_icon": 20, "party_text": 9,
-    # the DPS meter (off until switched on); timers in seconds, like ACT's
-    "dps_enabled": False, "dps_position": [], "dps_width": 280, "dps_text": 9,
     # the equipment durability overlay, and when a piece warns (gear.warn_at): at a durability
     # left, by its maximum (up to 15, 16 to 25, 26 to 39, 40 and more)
     "gear_enabled": True, "gear_position": [], "gear_width": 300, "gear_text": 9,
@@ -135,19 +129,12 @@ CHARACTER_DEFAULTS = {
     "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
-    "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
-    "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
-    "dps_end_on_zone": True, "dps_end_on_kill": True,
-    "dps_dungeon_runs": True,      # in a dungeon: one fight from the first hit to the boss boxes
-    "dps_history": 10,             # fights kept to look back at
-    "dps_hide_after_fight": False, "dps_hide_after": 10,
-    "dps_demon": "separate",       # the demon's damage: "separate" or "included" in yours
 }
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
 # template in settings.json predates them).
 OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled", "party_demons", "party_debuffs",
-                "dps_enabled", "gear_enabled",
+                "gear_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # What every new character starts with, whatever the older "new_character" template says.
 NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
@@ -163,9 +150,7 @@ def small_warn_from_share(share):
     """The durability that the old share (%) meant for a maximum of 15 (40 % is 6)."""
     return max(1, min(15, round(15 * share / 100)))
 # Settings picked from a list: {key: {value: what the window shows}}.
-CHOICES = {
-    "dps_demon": {"separate": "Separate", "included": "Included in mine"},
-}
+CHOICES = {}
 OFF_MODES = {"all": "Show greyed out", "none": "Hide", "chosen": "Only reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 POLL_MS = 100            # how often the overlays follow the game
@@ -214,7 +199,7 @@ def _clean(key, value):
     if key == "teleport_list":
         return [[str(v[0]), bool(v[1])] for v in value if isinstance(v, list) and len(v) == 2
                 and isinstance(v[0], str) and isinstance(v[1], bool)]
-    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position", "gear_position",
+    if key in ("buff_position", "bar_position", "target_position", "party_position", "gear_position",
                "teleport_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
@@ -446,10 +431,8 @@ class App:
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
-        self.zone_names = ZN.Names()             # dungeons' names, for the DPS meter's runs
+        self.casts = types.SimpleNamespace(book=EC.SkillBook(), learned=EC.Learned())   # enemy casts
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
-        self.dps_history = History()             # every character's finished fights
-        self.dps_records = Records(history=self.dps_history)   # their top 3 per dungeon/boss, for good
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
         self.pipe = EE.Pipe()                    # the easter egg's sound
         self.item_names = GR.Names()             # gear names, for the durability overlay
@@ -457,7 +440,6 @@ class App:
         self.portrait_asked = None               # the character whose Refresh picture is waiting
         self.portrait_asked_at = 0.0
         self.portrait_missed = None              # ... whose wait ran out without a picture
-        self.dps_shown = None                    # (character, history version) the DPS tab shows
         self.table = B.load_table_cache()       # for the buff picker before a client is read
         self.clients = {}            # pid -> Client
         self.busy = None             # the Client whose Repair All is running
@@ -557,17 +539,17 @@ class App:
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
-        for key, text in (("home", "Dashboard"), ("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"),
+        for key, text in (("home", "Dashboard"), ("buffs", "Buffs"), ("overlays", "Overlays"),
                           ("repair", "Repair"), ("mixing", "Auto mixing"), ("teleport", "Teleport"),
                           ("settings", "Settings")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
-        self.ov_vars = {}                 # settings shown on the Overlays and DPS meter tabs
+        self.ov_vars = {}                 # settings shown on the Overlays tab
         self.dashboard = Dashboard(self, main)
         self.pages = {"home": self.dashboard.frame, "buffs": self._build_buffs_page(main),
-                      "overlays": self._build_overlays_page(main), "dps": self._build_dps_page(main),
+                      "overlays": self._build_overlays_page(main),
                       "repair": self._build_repair_page(main)}
         self.mixer = MixerPage(self, main)
         self.teleports = TeleportPage(self, main)
@@ -930,7 +912,7 @@ class App:
             menu.grab_release()
 
     def _delete_character(self, name):
-        """Forget a character: its settings, its picture, its fights and its top parses. Not
+        """Forget a character: its settings, its picture, and what enemy skills did to it. Not
         while it is logged in (its overlays would make its settings again at once)."""
         if self._client_of(name):
             messagebox.showinfo(APP_NAME, f"{name} is logged in. Log out of {name} first, then delete it.",
@@ -939,14 +921,15 @@ class App:
         if not messagebox.askyesno(
                 APP_NAME, f"Delete {name}?\n\nThis forgets everything CLEAR-B Overlay keeps about {name}: its "
                           "settings (watched buffs, overlay places and sizes, repair settings, classes), its "
-                          "picture, its fights and its top 3 parses on every dungeon and boss.\n\n"
+                          "picture, and what enemy skills did to it.\n\n"
                           "This can't be undone. If you log in as it again, it starts with new settings.",
                 icon="warning", default="no", parent=self.root):
             return
         self.settings["characters"].pop(name, None)
         self.save_settings()
-        self.dps_history.clear(name)
-        self.dps_records.forget(name)
+        casts = getattr(self, "casts", None)
+        if casts is not None:
+            casts.learned.forget(name)
         picture = PT.path_of(name)
         # Picture files are named after the letters and digits of a name only, so another
         # character can share the file ("ミロ" and "テスト" both make "_.png"): kept for it then.
@@ -988,7 +971,6 @@ class App:
             self.h_pill.pack_forget()
         self.r_last.configure(text=(client.repair.last_result if client else "") or "Nothing repaired yet")
         self._refresh_watched(client)
-        self._refresh_dps()
         self.dashboard.refresh()
 
     def _refresh_watched(self, client):
@@ -1103,26 +1085,13 @@ class App:
         ("Target frame", "Your target's name, HP and every effect on it; hover an effect for what it does.",
          [("target_enabled", "check", "Show the target frame"),
           ("target_affinities", "check", "Its reflects, drains and weaknesses"),
+          ("target_casts", "check", "What it's casting: skill, cast bar, damage modifier, damage to you"),
           ("off_target", "mode", "Effects that are off")]),
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Show party"), ("party_demons", "check", "With their demons"),
           ("party_debuffs", "check", "Also every debuff on them (red)"),
           ("off_party", "mode", "Buffs that are off")]),
     ]
-    DPS_CARD = ("DPS meter", "Your own damage and your demon's, from the game's damage log. It never "
-                             "measures your party members' DPS: it is a tool for you, not for "
-                             "judging others.",
-                [("dps_enabled", "check", "Show the DPS meter"),
-                 ("dps_demon", "choice", "Your demon's damage"),
-                 ("dps_pause_seconds", "number", "Fight clock stops after (s)"),
-                 ("dps_new_fight_seconds", "number", "New fight after (s)"),
-                 ("dps_end_on_zone", "check", "End the fight on a zone change"),
-                 ("dps_end_on_kill", "check", "End the fight once its enemies are dead"),
-                 ("dps_dungeon_runs", "check", "Dungeons: one fight until the boss boxes"),
-                 ("dps_history", "number", "Fights in the overlay's list"),
-                 ("dps_hide_after_fight", "check", "Hide it after a fight"),
-                 ("dps_hide_after", "number", "... after (seconds)")])
-
     def _option_card(self, parent, title, text, options):
         """A card of settings: ticks, "what to do with buffs that are off", and numbers."""
         body = self._section(parent, title, text)
@@ -1149,148 +1118,6 @@ class App:
             self.ov_vars[key] = (kind, var)
         body.columnconfigure(0, weight=1)
         return body
-
-    # ------------------------------------------------------------ the DPS meter tab
-
-    def _build_dps_page(self, parent):
-        page, content = T.scrolled(parent)           # taller than the window: it scrolls
-        cols = tk.Frame(content, bg=T.BG)
-        cols.pack(fill="x")
-        cols.columnconfigure(0, weight=1, uniform="c")
-        cols.columnconfigure(1, weight=1, uniform="c")
-        left, right = tk.Frame(cols, bg=T.BG), tk.Frame(cols, bg=T.BG)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        title, text, options = self.DPS_CARD
-        half = 4                         # the meter and how it counts; then when fights end
-        self._option_card(left, title, text, options[:half])
-        self._option_card(right, "Fights", "When a fight ends, and what the meter keeps.", options[half:])
-        c = T.card(content, fill="both", expand=True)
-        body = tk.Frame(c, bg=T.CARD, padx=16, pady=12)
-        body.pack(fill="both", expand=True)
-        top = tk.Frame(body, bg=T.CARD)
-        top.pack(fill="x")
-        T.label(top, "Fight history", font=T.FONT_HEAD).pack(side="left")
-        ttk.Button(top, text="Clear", style="Small.TButton", command=self._clear_fights).pack(side="right")
-        self.share_button = ttk.Button(top, text="Share parse", style="Small.TButton", command=self._share_parse,
-                                       state="disabled")
-        self.share_button.pack(side="right", padx=(0, 6))
-        self.fight_graph = FightGraph(body)
-        self.fight_graph.pack(side="bottom", fill="x", pady=(8, 0))
-        self.fight_info = T.paragraph(body, "Every finished fight of this character. Pick one for its parts, "
-                                            "targets and graph.")
-        self.fight_info.pack(side="bottom", fill="x", pady=(8, 0))
-        self.fight_tree = self._tree(body, (
-            ("when", "WHEN", 110, "w"), ("length", "LENGTH", 60, "e"), ("dps", "DPS", 70, "e"),
-            ("rank", "RANK", 70, "e"), ("total", "TOTAL", 70, "e"), ("hits", "HITS", 50, "e"),
-            ("max", "BIGGEST", 70, "e"), ("target", "MAIN TARGET", 150, "w")), 10)
-        self._rank_tags(self.fight_tree)
-        self.fight_tree.bind("<<TreeviewSelect>>", lambda e: self._show_fight())
-        return page
-
-    @staticmethod
-    def _rank_tags(tree):
-        """A tag per rank colour (FFLogs'), for rows with a rank."""
-        for _, color in ranking.COLORS:
-            tree.tag_configure(color, foreground=color)
-
-    def _tree(self, parent, columns, height):
-        frame = tk.Frame(parent, bg=T.CARD)
-        frame.pack(fill="both", expand=True, pady=(6, 0))
-        tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=height,
-                            selectmode="browse")
-        for key, title, width, anchor in columns:
-            tree.heading(key, text=title, anchor=anchor)
-            tree.column(key, width=width, anchor=anchor, stretch=key in ("target", "enemy"))
-        bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=bar.set)
-        tree.pack(side="left", fill="both", expand=True)
-        bar.pack(side="right", fill="y")
-        return tree
-
-    def fight_ended(self, name, fight):
-        """A DPS meter finished a fight: into the history, and the records if it is a top 3."""
-        entry = self.dps_history.add(name, fight)
-        if entry is not None:
-            self.dps_records.add(name, entry)
-
-    def _refresh_dps(self):
-        s = self.char_settings(self.current)
-        key = (self.current, self.dps_history.version, self.dps_records.version, s["dps_demon"])
-        if key == self.dps_shown:
-            return
-        self.dps_shown = key
-        included = s["dps_demon"] == "included"
-        self.fight_tree.delete(*self.fight_tree.get_children())
-        for i, f in enumerate(self.dps_history.fights(self.current)):
-            secs = int(f["seconds"])
-            if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
-                secs = int(f["run_seconds"])          # a dungeon run: how long it took
-            when = time.strftime("%d.%m. %H:%M", time.localtime(f["when"]))
-            r = ranking.rank(f, included)
-            top = self.dps_records.place_of(self.current, f, included)
-            self.fight_tree.insert("", "end", iid=str(i), tags=(r[1],) if r else (), values=(
-                when, f"{secs // 60}:{secs % 60:02d}", short(fight_dps(f, included)),
-                ranking.label(r) + (f"  #{top}" if top else ""),
-                short(f["total"] if included else f.get("you", f["total"])), f["hits"],
-                f"{short(f['max'])}", run_target(f)))
-        self._show_fight()
-
-    def _show_fight(self):
-        sel = self.fight_tree.selection()
-        fights = self.dps_history.fights(self.current)
-        s = self.char_settings(self.current)
-        self.share_button.configure(state="normal" if sel and int(sel[0]) < len(fights) else "disabled")
-        if not sel or int(sel[0]) >= len(fights):
-            self.fight_info.configure(text="Every finished fight of this character. Pick one for its parts, "
-                                           "targets and graph.")
-            self.fight_graph.show(None, s["dps_demon"] == "included")
-            return
-        f = fights[int(sel[0])]
-        self.fight_graph.show(f, s["dps_demon"] == "included")
-        total = f["total"] or 1
-        parts = "  ·  ".join(f"{p} {short(v)} ({v / total * 100:.0f}%)"
-                             for p, v in sorted(f["parts"].items(), key=lambda kv: -kv[1]))
-        targets = ", ".join(f"{t} {short(v)}" for t, v in f["targets"].items())
-        run = ""
-        if f.get("run") is True and type(f.get("run_seconds")) in (int, float):
-            fought = int(f["seconds"])
-            took = int(f["run_seconds"])
-            run = (f"Dungeon run: {run_target(f)}  ·  took {took // 60}:{took % 60:02d}  ·  "
-                   f"in combat {fought // 60}:{fought % 60:02d} (the DPS is over this)\n")
-        self.fight_info.configure(text=f"{run}{parts}\nBiggest hit {short(f['max'])} ({f['max_part']})  ·  "
-                                       f"Targets: {targets}")
-
-    def _clear_fights(self):
-        if self.current and messagebox.askyesno(APP_NAME, f"Forget every fight of {self.current}?",
-                                                parent=self.root):
-            self.dps_history.clear(self.current)
-            self._refresh_dps()
-
-    def _forget_bests(self):
-        if self.current and messagebox.askyesno(APP_NAME, f"Forget {self.current}'s top 3 parses on every "
-                                                          "dungeon and boss?", parent=self.root):
-            self.dps_records.forget(self.current)
-            self._refresh_dps()
-            self.dashboard.refresh(force=True)
-
-    def _share_parse(self):
-        """Save the picked fight as a parse file on the Desktop, to send for the rank table."""
-        sel = self.fight_tree.selection()
-        fights = self.dps_history.fights(self.current)
-        if not sel or int(sel[0]) >= len(fights):
-            return
-        try:
-            path = share.save(fights[int(sel[0])], debug.desktop(), self.char_settings(self.current)["classes"])
-        except Exception as e:
-            log.exception("parse file failed")
-            messagebox.showerror("Share parse", f"Couldn't save the parse: {e}", parent=self.root)
-            return
-        messagebox.showinfo("Share parse", f"Saved to your Desktop:\n{os.path.basename(path)}\n\nIt holds the "
-                            "fight's numbers (damage, times, hits, damage per second), the dungeon or boss, "
-                            "your classes and the date; not your character's name. Send it to whoever "
-                            "builds the rank table.", parent=self.root)
-        debug.show_in_folder(path)
 
     def _build_overlays_page(self, parent):
         page, content = T.scrolled(parent)           # taller than the window: it scrolls
@@ -2051,6 +1878,7 @@ class App:
         for client in list(self.clients.values()):
             client.close()
         self.durations.flush(force=True)
+        self.casts.learned.save(force=True)
         if self.tray:
             self.tray.remove()
         self.root.destroy()

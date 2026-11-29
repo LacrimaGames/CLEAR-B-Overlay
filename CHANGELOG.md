@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.9.0
+
+- Target frame: **what it's casting**. While your target uses a skill, a bar under its HP fills
+  until the skill lands, with the skill's name, its element (when the name makes it certain) and
+  damage modifier from the game's own skill data. Red with "→ you" when it's aimed at you. How
+  long a skill takes to land, and about how much it did to you, are learned as you play (from
+  the game's clock and your HP) and kept in enemy_casts.json. A switch in the target frame's
+  quick settings and the Overlays tab turns it off.
+- The DPS meter is gone: the meter, its tab and settings, the fight history, the top 3 parses and
+  ranks on the Dashboard, and sharing parses. The Dashboard shows the character and its watched
+  buffs.
+- Deleting a character also forgets what enemy skills did to it.
+- The teleport hotbar's quick settings no longer offer "Choose buffs".
+- README and Guide: the cast bar, the themed windows and the update check; new Dashboard pictures.
+
 ## 1.8.0
 
 - Teleport hotbar: your Ariadne's Thread destinations as buttons over the game, with pictures of

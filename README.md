@@ -1,19 +1,19 @@
 # CLEAR-B Overlay
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
-rotation bar, target and party frames, a DPS meter and your gear's durability over the game,
-a dashboard for each of your characters, a Repair All button, Auto mixing and a teleport hotbar. One window for all your open clients.
+rotation bar, a target frame that shows what your target is casting, party frames and your
+gear's durability over the game; a dashboard for each of your characters, a Repair All button,
+Auto mixing and a teleport hotbar. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
-The pictures here show a character called *Hero*; the numbers come from real play.
+The pictures here show a character called *Hero*, with made-up numbers.
 The [guide](GUIDE.md) explains every setting in detail.
 
 - [Dashboard](#dashboard)
 - [Buffs](#buffs)
 - [Overlays](#overlays): [buff list](#buff-list), [rotation bar](#rotation-bar),
   [target frame](#target-frame), [party frames](#party-frames)
-- [DPS meter](#dps-meter)
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
 - [Teleport hotbar](#teleport-hotbar)
@@ -26,11 +26,6 @@ Each character at a glance, on the first tab:
 - **The character**: its picture, name, level and classes. **Refresh picture** tells you what
   to open, and **Change classes** picks the character's classes again, for instance after
   switching builds.
-- **Top 3 parses**: your three best fights on every dungeon and boss, with their DPS, rank,
-  biggest hit, biggest hit total (one attack with its Technical Attack and Pursuit added up),
-  clear time and date: first a podium of your three best across all of them (gold, silver,
-  bronze), then each dungeon and boss on one row with its #1; click a row to open its #1 to #3. They stay until a better parse beats one; **Forget
-  top 3** clears them.
 - **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
   bar on the right.
 
@@ -90,6 +85,12 @@ Your target's name, HP and every effect on it, with the seconds left; hover an e
 what it does. Under the HP bar: It will always show what the target reflects (red, ↩) or
 drains (purple, ♥), then its strongest weaknesses with the damage they take (green outline).
 
+**What it's casting**: a bar under the HP that fills until the skill lands, with the skill's
+name, its element (when known) and damage modifier, red when it's aimed at you, with about how
+much it did to you before.
+
+<img src="docs/images/overlay-target-cast.png" alt="The target frame with an enemy casting Ice Breath at you">
+
 ### Party frames
 
 <img src="docs/images/overlay-party-frames.png" alt="The party frames">
@@ -97,34 +98,6 @@ drains (purple, ♥), then its strongest weaknesses with the damage they take (g
 Your party members and their demons, with HP, MP and the buffs you keep up on them (greyed
 when they are off). **Also every debuff on them** adds every debuff they carry, framed in red
 (on by default for the support classes).
-
-## DPS meter
-
-<img src="docs/images/app-dps.png" width="700" alt="The DPS meter tab with a dungeon run and its graph">
-
-Your own damage and your demon's, read from the game's damage log.
-
-> **It will never measure your party members' DPS.** That is on purpose: a meter that shows everyone's numbers breeds conflict and toxic behaviour in groups. This one is a tool for you: to measure yourself, to improve, and to compete, if you like that sort of thing, with parses you choose to share.
-
-Fight time is counted like ACT: the clock runs while damage comes in and stops after a
-few seconds without any (**Fight clock stops after**), so pauses don't pull your DPS down.
-
-<img src="docs/images/overlay-dps-meter.png" alt="The DPS meter overlay">
-
-- **The overlay** shows the fight's DPS, its time, your damage split into Hits, Technical
-  Attack and Pursuit, your demon's damage, a DPS curve, the targets, and your best on this
-  dungeon or boss.
-- **Your demon's damage**: *Separate* (its own line and DPS) or *Included in mine*.
-- **New fight after**: seconds without damage that end a fight. A fight also ends on a zone
-  change and once no enemy you hit is left alive (both can be switched off).
-- **Dungeons** are one fight from your first hit until the boss's loot boxes appear, through
-  all their areas, named after the dungeon: *2:44 Mound of Masakado cleared*. The walks between pulls
-  don't count towards the DPS; the run's full time is shown too.
-- **Fight history**: every finished fight, with its parts, targets and its DPS second by
-  second (the dashed line is the average). *#1* to *#3* marks your top 3.
-- **Ranks**: like FFLogs, each parse's percentile against parses players shared, on the same
-  dungeon or boss, in FFLogs' colours. **Share parse** saves a fight as a file to send in for
-  the rank table, without your character's name. (WiP).
 
 ## Repair
 
@@ -204,9 +177,12 @@ Afterwards it can ask whether your other clients **follow** you there.
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
 
-- **Start minimized to tray** and **Check for updates at start**.
+- **Start minimized to tray** and **Check for updates at start**. Either way the app also looks
+  quietly every hour: when a newer version is out, **Check now** (under the version number)
+  pulses and reads *Update ready*.
 - **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows. The
-  overlays in the game can follow it too (their warnings keep their colours).
+  app's small windows (pickers, quick settings, questions, Learn a recipe...) follow it, and the
+  overlays in the game can too (their warnings keep their colours).
 - **Colour-blind mode**: letter tags on every buff icon (some of the game's icons differ only in
   colour) and warning colours that stay apart for every kind of colour blindness.
 - **Open an issue**: a new issue on GitHub, its layout filled in.
@@ -246,14 +222,14 @@ py -3.14 run.pyw
 py -3.14 tools/make_shortcut.py --desktop     (a desktop shortcut without a console window)
 ```
 
-Settings, learned buff durations, the DPS history and the log are kept in
+Settings, learned buff durations, what enemy skills did to you, and the log are kept in
 `%LOCALAPPDATA%\CLEAR-B Overlay` (moved there from `IMAGINE Overlay` by the first start after the rename).
 
 ## How it works, and what it does to your game
 
 - **It only reads the game.** The overlays are separate always-on-top windows. Everything they
-  show (buffs, target, party, the damage log) is read from the game's memory with read-only
-  access. Nothing is written to the game, injected into it, or sent to its server.
+  show (buffs, target and what it's casting, party, durability) is read from the game's memory
+  with read-only access, and skill names from the game's own data files. Nothing is written to the game, injected into it, or sent to its server.
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
@@ -266,12 +242,13 @@ Settings, learned buff durations, the DPS history and the log are kept in
   through clicks inside the repair and repair-kit windows and using repair kits, and, for Auto
   mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
-  (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks in the
-  Choose Destination window, and the one skill-bar key you name. The tests check that no other
-  way exists.
+  (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
+  mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
+  names the place picked, and the one skill-bar key you name. The tests check that no other way
+  exists.
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
-  SHA-256). Settings, learned durations, the DPS history and the log stay in
+  SHA-256). Settings, learned durations, what enemy skills did to you, and the log stay in
   `%LOCALAPPDATA%\CLEAR-B Overlay`.
 
 ## Development
@@ -289,21 +266,22 @@ Code layout:
 | `imagine_overlay/app.py` | the window and its tabs, the clients, settings |
 | `imagine_overlay/bundle.py` | loads and checks IMAGINATION's bundle |
 | `imagine_overlay/world.py` | reads the target, the party and the character's level from the game |
-| `imagine_overlay/zones.py` | zone names (read from the game) and which zones are dungeons |
+| `imagine_overlay/enemy_casts.py` | what the target is casting: the game's skill file, cast times and damage learned |
 | `imagine_overlay/dashboard.py`, `portrait.py` | the Dashboard tab and its themes; the character's picture |
 | `imagine_overlay/affinities.py` | enemies' affinities from the game's demon data |
 | `imagine_overlay/safety.py` | what the program may do in the game (never drop, never sell) |
 | `imagine_overlay/debug.py`, `debug_wizard.py` | the debug log: its zip, and the window that makes it |
 | `imagine_overlay/buffs/` | status table, buff list and rotation bar, presets and classes, picker, icons, sounds |
 | `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames |
-| `imagine_overlay/dps/` | DPS meter: damage log reader, fights and dungeon runs, overlay, history and its graph, top 3 records, ranks and their table, parse files |
 | `imagine_overlay/repair/` | Repair All: the bot, its button, and repair kits |
 | `imagine_overlay/mixer/` | Auto mixing: the mixing itself, and its tab |
+| `imagine_overlay/teleport/` | the teleport hotbar: the destinations and their pictures, the warp, the hotbar and its tab |
+| `imagine_overlay/popups.py` | the small windows in the Dashboard theme's colours |
 | `imagine_overlay/updater.py` | update check and install from GitHub releases |
 | `imagine_overlay/tray.py`, `theme.py`, `winutil.py`, `storage.py` | shared pieces |
 | `assets/` | the logo and the icon made from it |
 | `tests/` | unit tests |
-| `tools/` | build, icon and shortcut scripts; `build_rankings.py` makes the rank table from parse files |
+| `tools/` | build, icon and shortcut scripts; `make_place_icons.py` makes the hotbar's pictures |
 
 Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CHANGELOG.md).
 

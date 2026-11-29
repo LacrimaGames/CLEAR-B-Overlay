@@ -10,11 +10,15 @@ Party frames: each other party member with an HP and MP bar and the buffs this c
 watches on the party, each lit with its seconds left, or greyed while missing; their demons
 too, if wanted. A member too far away for the client to see shows only its HP and MP.
 """
-from .. import affinities as AF, world
+import struct
+import time
+
+from .. import affinities as AF, enemy_casts as E, world
 from .floating import COLORS, Floating, shows_off, watched_states
 from ..buffs.presets import BUNDLES
 
 PAD = 6
+ME_EVERY = 3.0            # seconds between looks for your own entity record (for your HP)
 
 
 class TargetFrame(Floating):
@@ -27,9 +31,56 @@ class TargetFrame(Floating):
     def __init__(self, overlay):
         super().__init__(overlay)
         self.unit = None
+        self.cast = None          # enemy_casts.Cast the target is casting, to draw
+        self.watch = None         # enemy_casts.Watch, made once the app's skill book is there
+        self.me = (None, None, 0.0)   # (your entity number, its record, when looked up)
 
     def enabled(self):
         return self.settings()["target_enabled"]
+
+    # ------------------------------------------------------------ what it's casting
+    def _my_hp(self, client):
+        eid, record, at = self.me
+        now = time.monotonic()
+        if record is None or now - at > ME_EVERY:
+            try:
+                eid = client.reads.me()
+                record = client.reads.entity_records(eid)[0] or None
+            except Exception:
+                eid = record = None
+            self.me = (eid, record, now)
+        if record is None:
+            return eid, None
+        try:
+            return eid, struct.unpack("<i", client.mem.read(record + world.HP_AT, 4))[0]
+        except Exception:
+            return eid, None
+
+    def update_cast(self):
+        """Several times a second: the target's action (one small read), and while it acts on
+        you, your HP (for what its skill does to you)."""
+        u, client = self.unit, self.overlay.client
+        if not (u and u.record and self.settings()["target_casts"]):
+            self.cast = None
+            return
+        casts = getattr(self.app, "casts", None)
+        if casts is None:
+            return
+        if self.watch is None:
+            self.watch = E.Watch(casts.book, casts.learned)
+        casts.book.load(getattr(self.app.icons, "game_dir", None))
+        action = E.read_action(client.mem, u.record)
+        busy = (action and (action[0] in E.CASTING or action[0] == E.LANDING)) or self.watch.damage_until
+        me, hp = self._my_hp(client) if busy else (self.me[0], None)
+        self.cast = self.watch.update(time.monotonic(), action, me, hp, client.name or "")
+        casts.learned.save()
+
+    def show(self):
+        try:
+            self.update_cast()
+        except Exception:
+            self.cast = None
+        super().show()
 
     def has_content(self):
         return self.unit is not None
@@ -107,6 +158,8 @@ class TargetFrame(Floating):
         h = PAD + big.metrics("linespace") + 4 + normal.metrics("linespace") + 6
         if self.unit:
             h += len(self._affinity_rows(width - 2 * PAD, small)) * (small.metrics("linespace") + 6)
+        if self.cast:
+            h += normal.metrics("linespace") + 8
         effects = self._effects() if self.unit else []
         if effects:
             per_line = max(1, (width - 2 * PAD) // (icon + 6))
@@ -132,6 +185,8 @@ class TargetFrame(Floating):
         if u.hp is not None and u.max_hp:
             c.create_text(w / 2, y + bar_h / 2, text=f"{u.hp:,} / {u.max_hp:,}", fill=COLORS["text"], font=normal)
         y += bar_h + 6
+        if self.cast:
+            y = self._paint_cast(c, w, y, normal, small) + 4
         chip_h = small.metrics("linespace") + 2
         for row in self._affinity_rows(w - 2 * PAD, small):
             for x, cw, text, fg, fill, outline in row:
@@ -149,6 +204,34 @@ class TargetFrame(Floating):
             if stacks > 1:           # the stack count, small, on the icon's lower right corner
                 self.text(c, x + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
             x += icon + 6
+
+
+    def _paint_cast(self, c, w, y, normal, small):
+        """The cast bar: the skill, its element and modifier, about what it did to you, and a
+        fill that reaches the end as it lands (none while its time isn't learned yet)."""
+        cast = self.cast
+        h = normal.metrics("linespace") + 2
+        x0, x1 = PAD, w - PAD
+        color = COLORS["glow"] if cast.at_me else COLORS["ok"]
+        c.create_rectangle(x0, y, x1, y + h, fill=COLORS["bar_bg"], outline=color)
+        progress = cast.progress(time.monotonic())
+        if progress is not None:
+            c.create_rectangle(x0 + 1, y + 1, x0 + 1 + (x1 - x0 - 2) * progress, y + h - 1, fill=color, outline="")
+        right = []
+        if cast.at_me and cast.damage:
+            right.append(f"~{cast.damage:,}")
+        right_text = "  ".join(right) + (" → you" if cast.at_me else "")
+        parts = [cast.skill.name]
+        if cast.skill.element:
+            parts.append(cast.skill.element)
+        if cast.skill.modifier:
+            parts.append(f"×{cast.skill.modifier}")
+        room = x1 - x0 - 8 - (normal.measure(right_text) + 8 if right_text else 0)
+        self.text(c, x0 + 4, y + h / 2, self.fit("  ·  ".join(parts), normal, room), COLORS["text"], normal,
+                  anchor="w")
+        if right_text:
+            self.text(c, x1 - 4, y + h / 2, right_text, COLORS["text"], normal, anchor="e")
+        return y + h
 
 
 class PartyFrames(Floating):
