@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import presets as P, status as B
-from .. import theme as T
+from .. import popups, theme as T
 
 ON, OFF, NONE = "☑", "☐", "–"
 ACTIVE = "Active and selected"
@@ -93,6 +93,7 @@ class BuffPicker:
         row.pack(fill="x", pady=(8, 0))
         ttk.Button(row, text="Done", style="Accent.TButton", command=self.top.destroy).pack(side="right")
         self.fill()
+        popups.dress(self.top, app)
 
     # ------------------------------------------------------------ the list
 

@@ -5,6 +5,7 @@ __pycache__/
 # Build output (tools/build_exe.py)
 build/
 dist/
+dist-*/
 *.spec
 
 # Per-user files: never commit these (they hold your paths, character names and macca)
@@ -15,3 +16,6 @@ settings.json
 
 # IMAGINATION's bot bundle is loaded from its own install, never copied here
 *.pyd
+
+# The full-size area pictures the hotbar icons are made from (tools/make_place_icons.py)
+place-pictures/

@@ -2,7 +2,7 @@
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, target and party frames, a DPS meter and your gear's durability over the game,
-a dashboard for each of your characters, a Repair All button and Auto mixing. One window for all your open clients.
+a dashboard for each of your characters, a Repair All button, Auto mixing and a teleport hotbar. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
@@ -16,6 +16,7 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [DPS meter](#dps-meter)
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
+- [Teleport hotbar](#teleport-hotbar)
 - [Settings and themes](#settings-and-themes)
 
 ## Dashboard
@@ -179,6 +180,26 @@ Item Mix), puts the two ingredients in, mixes, and starts again.
   | --- | --- |
   | <img src="docs/images/mixing-learn-different.png" width="330" alt="Learn a recipe with two different items"> | <img src="docs/images/mixing-learn-same.png" width="330" alt="Learn a recipe with the same item twice"> |
 
+## Teleport hotbar
+
+<img src="docs/images/overlay-teleport-hotbar.png" alt="The teleport hotbar over the game">
+
+Your favourite Ariadne's Thread destinations as buttons over the game. A click opens the Thread's
+destination list, scrolls to the place, double-clicks it and confirms, in about two seconds.
+Afterwards it can ask whether your other clients **follow** you there.
+
+- **The Thread or the skill**: it uses an Ariadne's Thread from your inventory, or, if you have
+  the Ariadne skill (from Diaspora), presses the skill-bar key you put it on. With no Thread, or
+  an expired one, it plays a "failed" sound and says so in the hotbar's header.
+- **Your own places**: the Teleport tab lists every destination by its group (Home III,
+  Dungeons, Shibuya Field...), so the three *Terminal*s don't get mixed up; add the ones you
+  want, in your order. Once a character has used the hotbar, the tab shows that character's own
+  list: how far you are in the story decides which places it has.
+- **Pictures** of the places people go to most; the others show their initials. Hover a button
+  for the place's name. Its ⚙ sets the picture size and how many per row.
+
+<img src="docs/images/app-teleport.png" width="700" alt="The Teleport tab">
+
 ## Settings and themes
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
@@ -236,7 +257,7 @@ Settings, learned buff durations, the DPS history and the log are kept in
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
-- **Repair All** and **Auto mixing** are the only things that act in the game: they click the game's own buttons with
+- **Repair All**, **Auto mixing** and the **teleport hotbar** are the only things that act in the game: they click the game's own buttons with
   the real mouse, like you would, and stop if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
@@ -245,7 +266,9 @@ Settings, learned buff durations, the DPS history and the log are kept in
   through clicks inside the repair and repair-kit windows and using repair kits, and, for Auto
   mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
-  (never Drop). The tests check that no other way exists.
+  (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks in the
+  Choose Destination window, and the one skill-bar key you name. The tests check that no other
+  way exists.
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
   SHA-256). Settings, learned durations, the DPS history and the log stay in

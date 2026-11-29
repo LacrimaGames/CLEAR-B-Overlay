@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import presets as P
-from .. import theme as T
+from .. import popups, theme as T
 
 
 class ClassPicker:
@@ -70,6 +70,7 @@ class ClassPicker:
             if c.note:
                 T.paragraph(body, c.note, fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x", pady=(2, 0))
         self._sync()
+        popups.dress(self.top, app)
 
     def _name(self, sid):
         status = self.table.get(sid)

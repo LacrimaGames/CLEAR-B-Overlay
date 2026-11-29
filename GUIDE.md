@@ -13,6 +13,7 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [DPS meter tab](#dps-meter-tab)
   - [Repair tab](#repair-tab)
   - [Auto mixing tab](#auto-mixing-tab)
+  - [Teleport tab](#teleport-tab)
   - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
 - [Questions](#questions)
@@ -74,7 +75,10 @@ buffs**, split into those on the rotation bar and the long ones in the buff list
 - **Dashboard theme** (in the Settings tab): how the dashboard looks:
   *Digitalize* (the game's DIGITALIZE SYSTEM window), *Compendium* (the Demonic Compendium's
   metal and green), *Golden Ark Casino* (obsidian and gold), *Ruined Tokyo* (night city) or
-  *Clean CLEAR-B* (the app's own look).
+  *Clean CLEAR-B* (the app's own look). The app's small windows follow it too: the buff and
+  class pickers, the overlays' quick settings, Learn a recipe, the mixing bar, the repair-kit and
+  follow questions, and the update, feedback and debug-dump windows. (Windows' own yes/no boxes
+  keep Windows' look.)
 - **The picture** comes from the game: open **Status** (the Information window) and click its
   **VA Costume** tab, and a moment later the app copies the character from it, with its dark
   backdrop taken out, and keeps it. It does this every time you open that window on the VA
@@ -346,12 +350,49 @@ only while the buttons there are exactly *Use, Collate, Split, Drop, Details, Cl
 to Split, is never pressed. Mixing uses up the ingredients, and automation may be against your server's
 rules, so check them first.
 
+### Teleport tab
+
+The teleport hotbar: buttons over the game for the Ariadne's Thread destinations you use most. A
+click on one opens the Thread's *Choose Destination* list, scrolls to the place with the mouse
+wheel, double-clicks it and answers the game's *You are warping to ... Is this okay?* with
+**Yes**, but only when that question names the place picked. Settings are per character.
+
+- **Show the teleport hotbar** (on): it shows once it has places. Its ⚙ (in the game) sets the
+  picture size and how many per row, and unlocks it to drag.
+- **I have the Ariadne skill (from Diaspora)**: then it opens the list with the skill instead of
+  an item. Put the skill on your skill bar and pick its key (**It's on the skill-bar key**: 1 to 0
+  or F1 to F12). That key is the only one it ever presses.
+- Without the skill it uses an **Ariadne's Thread from your inventory** (any version that opens
+  the destination list). With none, or if it doesn't open the list (an expired one), it plays a
+  low "failed" sound and says why in the hotbar's header and here. It never uses another item.
+- **Places on the hotbar**: the list on the left is grouped as in the game (Home III, Shinjuku
+  Babel, Dungeons, Other Dungeons, the fields...): a place is known by its group, so Home III's
+  Terminal and Arcadia's are different buttons. **Add** (or double-click), **Remove**, **Up** and
+  **Down**; at most 20. Places marked ● have a picture; the others show their initials.
+- **After a warp, ask whether my other clients follow** (on, for all characters): a small window
+  over the game asks whether your other logged-in characters should warp to the same place. Yes
+  warps them one after another, each with its own Thread or skill, then gives your game back
+  the focus. No, Escape, or 15 seconds without an answer: they stay.
+- Which destinations a character has depends on how far along the story it is. Until a
+  character has warped with the hotbar once, the left list shows every destination; after
+  that, its own. A place it doesn't have fails with *isn't in this character's destination
+  list*.
+
+Hands off for the second it takes: it moves the pointer like Repair All does, and the
+character's other overlays hide meanwhile. It never warps while Repair All or Auto mixing runs.
+Before clicking, it checks the rows the window shows against the list (headings and places sit
+at different indents), and stops if they don't match; it clicks only inside the Choose
+Destination window.
+
 ### Settings tab
 
 The app's own settings, the same for every character:
 
 - **Start minimized to tray**: the app starts with only its tray icon showing.
 - **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
+  Either way, the app also looks quietly every hour (and at start when this is off): when a newer
+  version is out, the **Check now** button under the version number pulses and reads *Update
+  ready*; click it to see what's new and install it. A version you chose to skip doesn't pulse.
 - **Dashboard theme**: see [Dashboard tab](#dashboard-tab).
 - **Overlays in the game follow this theme** (on): the overlays take the theme's background,
   borders, headings and text colours, and its font for headings. Warnings look the same in every
@@ -434,6 +475,11 @@ purple, HP blue turning orange when low. Blinking stays. Works with every theme.
 rotation bar, the target and party frames, your switch skills): a tooltip shows its name, what
 it does and how long it has left. Off in the Overlays tab: *Show what a buff does when pointing
 at it* (for all characters).
+
+**The teleport hotbar says *Failed: ...*.** *no Ariadne's Thread in the inventory*: put one in
+your inventory (the main one, not Valuables), or tick the Ariadne skill in the Teleport tab.
+*didn't open the destination list*: the Thread has expired, or the skill isn't on the key you
+picked. *isn't in this character's destination list*: this character hasn't unlocked that place.
 
 **Auto mixing stopped with *timed out waiting for ...*.** The game didn't show what it waited
 for in time, twice in a row (it tries once more by itself). Check nothing covers the game

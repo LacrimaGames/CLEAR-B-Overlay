@@ -12,7 +12,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-from .. import theme as T
+from .. import popups, theme as T
 from ..storage import DATA_DIR, atomic_write
 from ..winutil import client_origin_and_size, move_window, overlay_style
 from . import core
@@ -93,7 +93,14 @@ class ProgressBar(tk.Toplevel):
             move_window(self, *self.where())
         except Exception:
             pass
-        self.after(1000, self.follow)       # the game window may move, or cover it
+        self._timer = self.after(1000, self.follow)       # the game window may move, or cover it
+
+    def destroy(self):
+        try:
+            self.after_cancel(self._timer)                # no update left waiting once it's gone
+        except (AttributeError, tk.TclError, ValueError):
+            pass
+        super().destroy()
 
     def set(self, fraction, text):
         fraction = max(0.0, min(1.0, fraction))
@@ -327,6 +334,10 @@ class MixerPage:
         if self.app.busy is not None:
             self.write(f"Wait for Repair All on {self.app.busy.label()} to finish first.")
             return
+        teleports = getattr(self.app, "teleports", None)
+        if teleports is not None and teleports.busy():
+            self.write("Wait for the warp to finish first.")
+            return
         self.save()
         recipe, mixes = self.v_recipe.get(), self.mixes()
         buy = bool(self.v_buy.get()) and core.RECIPES[recipe] == core.BUILT_IN["Hustle Drink"]
@@ -400,6 +411,7 @@ class MixerPage:
         self.close_bar()
         try:
             self.bar = ProgressBar(self.app.root, client.hwnd, text)
+            popups.dress(self.bar, self.app)
         except Exception:
             log.debug("no progress bar", exc_info=True)
             self.bar = None
@@ -570,13 +582,21 @@ class LearnWindow(tk.Toplevel):
         self.ok = ttk.Button(b, text="OK", style="Accent.TButton", command=self.go)
         self.ok.pack(side="right", padx=6)
         f.columnconfigure(0, weight=1)
+        popups.dress(self, page.app)
         self.show_slots()
 
     def show_slots(self):
         if not self.winfo_exists():
             return
         self.show_slots_now()
-        self.after(1000, self.show_slots)
+        self._timer = self.after(1000, self.show_slots)
+
+    def destroy(self):
+        try:
+            self.after_cancel(self._timer)                # no update left waiting once it's gone
+        except (AttributeError, tk.TclError, ValueError):
+            pass
+        super().destroy()
 
     def show_steps(self):
         if self.same.get():
@@ -637,7 +657,7 @@ class LearnWindow(tk.Toplevel):
             self.status.configure(text="Wait for the mixing or Repair All to finish first.", fg=T.RED)
             return
         self.ok.configure(state="disabled")
-        self.status.configure(text="Test mixing, hands off...", fg=T.TEXT)
+        self.status.configure(text="Test mixing, hands off...", fg=popups.color(self, T.TEXT))
         self.page.running = self.client            # nothing else starts meanwhile (and the overlays hide)
         self.page.start_button.configure(state="disabled")
         self.page.show_bar(self.client, "Test mix, hands off...")

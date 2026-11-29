@@ -17,6 +17,7 @@ import ctypes
 import ctypes.wintypes
 import json
 import logging
+import math
 import logging.handlers
 import os
 import queue
@@ -52,7 +53,10 @@ from .dps.records import Records
 from .dps.meter import short
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
+from . import popups
 from .mixer.page import MixerPage
+from .safety import SKILL_KEYS
+from .teleport.page import TeleportPage
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -75,6 +79,7 @@ GLOBAL_DEFAULTS = {
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "easter_egg": True,                # a falling metal pipe when your character or demon dies (easter_egg.py)
+    "teleport_follow_ask": True,  # teleport hotbar: after a warp, ask whether the other clients follow
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
@@ -124,6 +129,11 @@ CHARACTER_DEFAULTS = {
     # left, by its maximum (up to 15, 16 to 25, 26 to 39, 40 and more)
     "gear_enabled": True, "gear_position": [], "gear_width": 300, "gear_text": 9,
     "gear_warn_small": 6, "gear_warn_medium": 8, "gear_warn_upper": 8, "gear_warn_high": 8,
+    # the teleport hotbar (teleport/): its places ("Group / Place"), how the destination list
+    # opens (an Ariadne's Thread, or the Ariadne skill on a skill-bar key), and this character's
+    # own destination list as last seen in the game ([[name, is a group heading], ...])
+    "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
+    "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "dps_pause_seconds": 5,        # no damage this long: the fight clock stops
     "dps_new_fight_seconds": 30,   # no damage this long: the next damage starts a new fight
@@ -173,6 +183,8 @@ SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
 UPDATE_CHECK_DELAY_MS = 5000   # the update check waits until the app is up
+UPDATE_CHECK_EVERY_MS = 60 * 60 * 1000   # and then looks again, quietly, every hour
+PULSE_MS, PULSE_STEPS = 90, 16           # the Check now button's pulse: a frame, frames per beat
 log = logging.getLogger("overlay.app")
 
 
@@ -195,7 +207,15 @@ def _clean(key, value):
         return max(lo, min(hi, value))
     if key in GEAR_WARN_LIMITS:
         return min(GEAR_WARN_LIMITS[key], value)
-    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position", "gear_position"):
+    if key == "teleport_places":
+        return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
+    if key == "teleport_key":
+        return value if value in SKILL_KEYS else ""
+    if key == "teleport_list":
+        return [[str(v[0]), bool(v[1])] for v in value if isinstance(v, list) and len(v) == 2
+                and isinstance(v[0], str) and isinstance(v[1], bool)]
+    if key in ("buff_position", "bar_position", "target_position", "party_position", "dps_position", "gear_position",
+               "teleport_position"):
         return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
     return value
 
@@ -399,6 +419,9 @@ class Client:
         for part in (self.repair, self.buffs):
             if part is not None:
                 part.close()
+        teleports = getattr(self.app, "teleports", None)
+        if teleports is not None:
+            teleports.drop(self.pid)          # the hotbar's kept connection to this client
         game = self.game
         switches = getattr(self, "switches", None)
         for close in ((lambda: game.__exit__(None, None, None)) if game else None, self.mem.close,
@@ -523,8 +546,10 @@ class App:
         version = tk.Frame(bottom, bg=T.SIDEBAR)
         version.pack(fill="x", pady=(0, 8))
         T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
-        ttk.Button(version, text="Check now", style="Small.TButton",
-                   command=lambda: self.check_updates(manual=True)).pack(side="right")
+        self.check_button = ttk.Button(version, text="Check now", style="Small.TButton",
+                                       command=lambda: self.check_updates(manual=True))
+        self.check_button.pack(side="right")
+        self.pulse_at = None             # while a newer version is out: the pulse's frame
 
         main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
         main.grid(row=0, column=1, sticky="nsew")
@@ -533,7 +558,8 @@ class App:
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
         for key, text in (("home", "Dashboard"), ("buffs", "Buffs"), ("overlays", "Overlays"), ("dps", "DPS meter"),
-                          ("repair", "Repair"), ("mixing", "Auto mixing"), ("settings", "Settings")):
+                          ("repair", "Repair"), ("mixing", "Auto mixing"), ("teleport", "Teleport"),
+                          ("settings", "Settings")):
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
@@ -544,6 +570,8 @@ class App:
                       "overlays": self._build_overlays_page(main), "dps": self._build_dps_page(main),
                       "repair": self._build_repair_page(main)}
         self.mixer = MixerPage(self, main)
+        self.teleports = TeleportPage(self, main)
+        self.pages["teleport"] = self.teleports.frame
         self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
@@ -825,6 +853,7 @@ class App:
         self.v_hyper.set(s["kits_use_hyper"])
         self.v_kits_most.set(str(s["kits_most"]))
         self._show_sounds()
+        self.teleports.load()
         self._refresh_view()
         self._layout()
 
@@ -1724,6 +1753,9 @@ class App:
         if self.mixer.busy():
             client.repair.say(f"Busy: mixing on {self.mixer.running.label()}", result=True)
             return
+        if self.teleports.busy():
+            client.repair.say("Busy: warping", result=True)
+            return
         self.busy = client
         client.repair.say("Repairing, hands off...")
         for c in self.clients.values():
@@ -1846,6 +1878,7 @@ class App:
         if client.hwnd and ctypes.windll.user32.GetWindowRect(client.hwnd, ctypes.byref(rect)):
             x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
         win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{y - win.winfo_reqheight() // 2}")
+        popups.dress(win, self)
         bring_to_front(win)
         win.update_idletasks()
         # The mouse goes to the popup, just above its buttons (not on one), so answering it
@@ -1886,8 +1919,11 @@ class App:
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
-        if self.settings["check_updates"]:
-            self.root.after(UPDATE_CHECK_DELAY_MS, self.check_updates)
+        # At start: the update window if "Check for updates at start" is on, else only the
+        # Check now button's pulse; then quietly every hour.
+        self.root.after(UPDATE_CHECK_DELAY_MS,
+                        lambda: self.check_updates(quiet=not self.settings["check_updates"]))
+        self.root.after(UPDATE_CHECK_EVERY_MS, self._hourly_check)
         self.root.mainloop()
 
     def show_window(self):
@@ -1935,27 +1971,62 @@ class App:
 
     # ------------------------------------------------------------ updates
 
-    def check_updates(self, manual=False):
+    def check_updates(self, manual=False, quiet=False):
         """Ask GitHub for the latest release, in a thread; the answer comes back through
-        update_events. `manual`: the user asked, so also say when there's nothing new."""
+        update_events. `manual`: the user asked, so also say when there's nothing new.
+        `quiet`: no window at all; a newer version only makes the Check now button pulse."""
         def work():
             try:
-                self.update_events.put(("checked", updater.latest(), manual))
+                self.update_events.put(("checked", updater.latest(), manual, quiet))
             except updater.UpdateError as e:
                 log.info("update check failed: %s", e)
                 if manual:
                     self.update_events.put(("error", str(e)))
         threading.Thread(target=work, name="update-check", daemon=True).start()
 
+    def _hourly_check(self):
+        if self.closing:
+            return
+        if self.dialog is None:          # not while an update is downloading
+            self.check_updates(quiet=True)
+        self.root.after(UPDATE_CHECK_EVERY_MS, self._hourly_check)
+
+    # ------------------------------------------------------------ the Check now button's pulse
+
+    def update_waiting(self, on):
+        """Pulse the Check now button (a newer version is out), or stop."""
+        if on and self.pulse_at is None:
+            self.pulse_at = 0
+            self.check_button.configure(text="Update ready", style="Pulse.Small.TButton")
+            self.root.after(PULSE_MS, self._pulse)
+        elif not on and self.pulse_at is not None:
+            self.pulse_at = None
+            self.check_button.configure(text="Check now", style="Small.TButton")
+
+    def _pulse(self):
+        if self.pulse_at is None or self.closing:
+            return
+        self.pulse_at = (self.pulse_at + 1) % PULSE_STEPS
+        share = (1 - math.cos(2 * math.pi * self.pulse_at / PULSE_STEPS)) / 2     # 0 -> 1 -> 0
+        fill = T.mix(T.CARD, T.ACCENT, share)
+        ttk.Style().configure("Pulse.Small.TButton", background=fill, bordercolor=T.mix(T.BORDER, T.ACCENT_HI, share),
+                              lightcolor=fill, darkcolor=fill)
+        self.root.after(PULSE_MS, self._pulse)
+
     def _update_event(self, kind, *data):
         if kind == "checked":
-            release, manual = data
+            release, manual, quiet = data
             if not updater.is_newer(release):
+                self.update_waiting(False)
                 if manual:
                     messagebox.showinfo(APP_NAME, "No release has been published yet." if release is None
                                         else f"You have the latest version ({__version__}).", parent=self.root)
                 return
             if release.version == self.settings["skipped_version"] and not manual:
+                self.update_waiting(False)       # skipped: no pulse for it
+                return
+            self.update_waiting(True)
+            if quiet:
                 return
             UpdateDialog(self, release)
         elif kind == "error":
@@ -2019,6 +2090,7 @@ class UpdateDialog:
         self.go.pack(side="right")
         ttk.Button(buttons, text="Later", style="Ghost.TButton", command=self.top.destroy).pack(side="right", padx=6)
         ttk.Button(buttons, text="Skip this version", style="Ghost.TButton", command=self._skip).pack(side="left")
+        popups.dress(self.top, app)
         self.top.lift()
         self.top.focus_force()
 
@@ -2030,6 +2102,7 @@ class UpdateDialog:
     def _skip(self):
         self.app.settings["skipped_version"] = self.release.version
         self.app.save_settings()
+        self.app.update_waiting(False)
         self.top.destroy()
 
     def _update(self):

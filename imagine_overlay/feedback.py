@@ -15,7 +15,7 @@ import webbrowser
 from tkinter import ttk
 
 from . import REPO, __version__
-from . import theme as T
+from . import popups, theme as T
 
 DISCORD_NAME = ".lacrima"
 DISCORD_ID = "319877841883889672"     # Lacrima's Discord user ID: the button opens this profile
@@ -101,6 +101,7 @@ class FeedbackWindow:
         x = app.root.winfo_rootx() + (app.root.winfo_width() - self.top.winfo_width()) // 2
         y = app.root.winfo_rooty() + (app.root.winfo_height() - self.top.winfo_height()) // 3
         self.top.geometry(f"+{max(0, x)}+{max(0, y)}")
+        popups.dress(self.top, app)
         self.top.lift()
         self.top.focus_force()
 

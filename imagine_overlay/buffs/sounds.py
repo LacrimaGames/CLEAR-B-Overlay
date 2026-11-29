@@ -3,6 +3,7 @@ scheme (whose default alert sounds can be very quiet, or turned off).
 
   low    two rising tones: a watched buff is about to run out
   ended  three falling tones: a watched buff has ended
+  failed two low falling tones: a teleport couldn't happen
 """
 import logging
 import math
@@ -18,6 +19,7 @@ VOLUME = 0.45        # of full scale
 NOTES = {            # (frequency in Hz, length in seconds) per note
     "low": [(880, 0.11), (1175, 0.16)],
     "ended": [(988, 0.12), (784, 0.12), (587, 0.22)],
+    "failed": [(330, 0.14), (220, 0.30)],
 }
 FOLDER = os.path.join(DATA_DIR, "sounds")
 
@@ -76,7 +78,7 @@ def check(file):
 
 
 def play(kind, custom=""):
-    """Play `kind` ("low" or "ended") without waiting for it to finish: the user's own `custom`
+    """Play `kind` ("low", "ended" or "failed") without waiting for it to finish: the user's own `custom`
     .wav file if one is set and still there, else the built-in chime."""
     file = custom if custom and not _remote(custom) and os.path.isfile(custom) else path(kind)
     try:

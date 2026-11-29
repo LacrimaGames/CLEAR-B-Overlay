@@ -28,9 +28,11 @@ from .presets import BUNDLES, in_rotation
 from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
+from ..teleport.hotbar import Hotbar
 from ..overlays.buttons import HasButtons, inside
 from ..dps.frame import DpsFrame
 from ..dps.meter import short
+from .. import popups
 from .. import theme as T
 from .. import gear as GR
 from ..overlays.gear_frame import WARN
@@ -143,7 +145,8 @@ class BuffOverlay(HasButtons):
         self.party = PartyFrames(self)
         self.dps = DpsFrame(self)
         self.durability = GearFrame(self)
-        self.floating = (self.bar, self.target, self.party, self.dps, self.durability)
+        self.hotbar = Hotbar(self)
+        self.floating = (self.bar, self.target, self.party, self.dps, self.durability, self.hotbar)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -571,7 +574,9 @@ class BuffOverlay(HasButtons):
         """Whether Auto mixing runs on this client: its overlays hide meanwhile (only the mixing's
         progress bar shows, and nothing covers what it clicks)."""
         mixer = getattr(self.app, "mixer", None)
-        return mixer is not None and mixer.running is self.client
+        teleports = getattr(self.app, "teleports", None)      # a warp under way: the same
+        return (mixer is not None and mixer.running is self.client) or \
+            (teleports is not None and teleports.going(self.client) is not None)
 
     def game_shown(self):
         """Whether this client's overlays show: while its game window is in front, or, with
@@ -644,6 +649,7 @@ class BuffOverlay(HasButtons):
         self.party.show()
         self.dps.show()
         self.durability.show()
+        self.hotbar.show()
         if self.panel:
             self.panel.refresh()
 
@@ -684,6 +690,7 @@ SIZES = {
               ("party_text", "Text", 7, 20, 1)],
     "dps": [("dps_width", "Width", 200, 600, 10), ("dps_text", "Text", 7, 20, 1)],
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
+    "teleport": [("teleport_icon", "Pictures", 24, 96, 4), ("teleport_per_row", "Per row", 1, 20, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner's buffs"),
@@ -696,15 +703,18 @@ SWITCHES = {
               ("party_debuffs", "Also every debuff on them")],
     "dps": [("dps_enabled", "Show the DPS meter")],
     "gear": [("gear_enabled", "Show the equipment durability")],
+    "teleport": [("teleport_enabled", "Show the teleport hotbar")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
-          "dps": "DPS meter", "gear": "Equipment durability", "gear_list": "Equipment durability"}
+          "dps": "DPS meter", "gear": "Equipment durability", "gear_list": "Equipment durability",
+          "teleport": "Teleport hotbar"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
     "dps": "Timers and when fights end: the Overlays tab.",
     "gear": "When a piece warns: the Repair tab.",
+    "teleport": "Which places, and the Ariadne skill: the Teleport tab.",
 }
 
 
@@ -731,6 +741,7 @@ class QuickPanel:
         self.v_unlock = tk.BooleanVar()
         self.shape = None
         self.build()
+        popups.dress(self.top, self.app)
         self.top.update_idletasks()
         overlay.watch_focus(self.top)    # keeps the game from seeing clicks on the panel
 

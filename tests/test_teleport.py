@@ -1,0 +1,723 @@
+"""The teleport hotbar: what it may do in the game, reading the destination list, scrolling to a
+place and warping, with fake game windows (no game needed)."""
+import os
+import struct
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+
+def bundle_installed():
+    try:
+        __import__("imagine_overlay.bundle")
+        return True
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class TeleportingIsHeldIn(unittest.TestCase):
+    def setUp(self):
+        from imagine_overlay import safety
+        self.S = safety
+
+    def test_only_an_ariadnes_thread_is_used(self):
+        S = self.S
+        used = []
+
+        class Reads:
+            def inventory(self):
+                return {0: (5717, 1), 1: (339, 3), 2: (27758, 1), 3: (43005, 1), 4: (263, 0)}
+
+        class Game:
+            reads = Reads()
+
+            def _double_click_item(self, slot):
+                used.append(slot)
+
+            def __getattr__(self, name):
+                return lambda *a, **k: name
+
+        g = S.TeleportGame(Game())
+        g._double_click_item(0)
+        for slot in (1, 2, 3, 4, 9):           # a repair kit, the voucher, the Demon Dungeon one, none left, empty
+            with self.assertRaises(S.Forbidden, msg=slot):
+                g._double_click_item(slot)
+        self.assertEqual(used, [0])
+        self.assertEqual(g.open_inventory(), "open_inventory")
+        for name in ("use_item", "_click_slot", "talk", "choose", "force_discard", "_double_click", "close_window"):
+            with self.assertRaises(S.Forbidden, msg=name):
+                getattr(g, name)
+
+    def test_input_needs_teleportings_game_and_window(self):
+        S = self.S
+        with self.assertRaises(S.Forbidden):
+            S.teleport_input(S.ReadOnlyGame(object()))
+        kids = {100: [101], 101: [102], 200: [201]}
+        classes = {100: S.WARP_CLASS, 102: S.WARP_ROW_CLASS, 300: 0x1734294}
+        hidden = set()
+
+        class Reads:
+            def children(self, o):
+                return kids.get(o, [])
+
+            def shown(self, o):
+                return o not in hidden
+
+        class Game:
+            reads = Reads()
+
+        class Gui:
+            def describe(self, o):
+                return f"{o:#x} (class {classes.get(o, 1):#x})" + (" (hidden)" if o in hidden else "")
+
+        clicked, keys = [], []
+
+        class Inp:
+            def click_control(self, c, what):
+                clicked.append(c)
+
+            def press_key(self, key):
+                keys.append(key)
+
+            def __getattr__(self, name):
+                return lambda *a, **k: name
+
+        shown, S.shown = S.shown, lambda g, n: 200 if n == S.INVENTORY_WINDOW else None
+        try:
+            inp = S.TeleportInput(Game(), Inp(), Gui())
+            inp.click_control(102, what="a row", window=100)
+            with self.assertRaises(S.Forbidden):        # an inventory cell
+                inp.click_control(201, what="x", window=100)
+            with self.assertRaises(S.Forbidden):        # another window (the mix window)
+                inp.click_control(102, what="x", window=300)
+            with self.assertRaises(S.Forbidden):        # outside the window
+                inp.click_control(999, what="x", window=100)
+            with self.assertRaises(S.Forbidden):        # a point that isn't on the scroll bar
+                inp.click_point(1, 1, 102, what="x", window=100)
+            hidden.add(100)
+            with self.assertRaises(S.Forbidden):        # the window closed
+                inp.click_control(102, what="x", window=100)
+            inp.press_skill("5")
+            inp.press_skill("f3")
+            for key in ("escape", "enter", "i", "delete", "alt", "x"):
+                with self.assertRaises(S.Forbidden, msg=key):
+                    inp.press_skill(key)
+            for name in ("click_at", "press_key", "hold_key", "click_ground", "_down_up", "click_world"):
+                with self.assertRaises(S.Forbidden, msg=name):
+                    getattr(inp, name)
+        finally:
+            S.shown = shown
+        self.assertEqual(clicked, [102])
+        self.assertEqual(keys, ["5", "f3"])
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class TheWarpQuestion(unittest.TestCase):
+    """Yes only in the game's warp question, and only when it names the place picked."""
+
+    def setUp(self):
+        from imagine_overlay import safety as S
+        self.S = S
+        self.text = "You are warping to [Shinjuku Babel] South-Side Terminal, using a(n) Ariadne's Thread.\n\nIs this okay?"
+        self.popup_class = S.WARP_CONFIRM_CLASS
+        self.clicked = []
+
+    def inp(self):
+        S, test = self.S, self
+        memory = {0x60000: test.text.encode("utf-16-le") + bytes(0x300)}     # the question's text
+        kids = {100: [101, 102, 103], 101: [], 102: [], 103: []}
+        geometry = {101: (0, 0, 216, 96), 102: (0, 207, 124, 17), 103: (124, 207, 124, 17)}
+
+        class Mem:
+            def read(self, at, size):
+                for base, data in memory.items():
+                    if base <= at and at + size <= base + len(data):
+                        return data[at - base:at - base + size]
+                raise OSError("unreadable")
+
+        class Reads:
+            def children(self, o):
+                return kids.get(o, [])
+
+            def shown(self, o):
+                return True
+
+        class Game:
+            m, reads = Mem(), Reads()
+
+        memory[100] = bytes(0x10) + struct.pack("<I", 0x60000) + bytes(0x7EC)     # the popup points at it
+
+        class Gui:
+            def describe(self, o):
+                cls = test.popup_class if o == 100 else S.CONFIRM_BUTTON_CLASS
+                return f"{o:#x} (class {cls:#x})"
+
+            def geometry(self, o):
+                return geometry.get(o, (0, 0, 249, 225)), None
+
+        class Inp:
+            def click_control(self, c, what):
+                test.clicked.append(c)
+
+        return S.TeleportInput(Game(), Inp(), Gui())
+
+    def test_yes_when_it_names_the_place(self):
+        inp = self.inp()
+        self.assertEqual(inp.warp_question(100), ("Shinjuku Babel", "South-Side Terminal"))
+        inp.confirm_warp(100, ("Shinjuku Babel", "South-Side Terminal"))
+        self.assertEqual(self.clicked, [102])                  # Yes, the left one
+
+    def test_never_for_another_place_or_another_question(self):
+        S, inp = self.S, self.inp()
+        for place in (("Home III", "South-Side Terminal"), ("Shinjuku Babel", "North-Side Terminal")):
+            with self.assertRaises(S.Forbidden):
+                inp.confirm_warp(100, place)
+        self.text = "Do you really want to discard this item?\n\nIs this okay?"
+        inp = self.inp()
+        self.assertIsNone(inp.warp_question(100))
+        with self.assertRaises(S.Forbidden):
+            inp.confirm_warp(100, ("Shinjuku Babel", "South-Side Terminal"))
+        self.text = "You are warping to [Shinjuku Babel] South-Side Terminal, using a(n) Ariadne's Thread."
+        self.popup_class = S.WARP_CLASS                     # the right words, in another kind of window
+        with self.assertRaises(S.Forbidden):
+            self.inp().confirm_warp(100, ("Shinjuku Babel", "South-Side Terminal"))
+        self.assertEqual(self.clicked, [])
+
+    def test_the_second_look_goes_straight_to_the_text(self):
+        inp = self.inp()
+        reads = []
+        real = inp._g.m.read
+        inp._g.m.read = lambda at, size: reads.append(at) or real(at, size)
+        inp.warp_question(100)
+        first = len(reads)
+        reads.clear()
+        self.assertEqual(inp.warp_question(100), ("Shinjuku Babel", "South-Side Terminal"))
+        self.assertLessEqual(len(reads), 2)                     # its pointer, and the text
+        self.assertGreater(first, len(reads))
+
+    def test_wide_spaces_in_names_match(self):
+        self.text = ("You are warping to [Other Dungeons] Home II\u3000Shibuya Metro Route Entrance, using a(n) "
+                     "Ariadne's Thread.")
+        self.inp().confirm_warp(100, ("Other Dungeons", "Home II\u3000Shibuya Metro Route Entrance"))
+        self.assertEqual(self.clicked, [102])
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class TheWheel(unittest.TestCase):
+    """The wheel turns only over a row of the shown destination list, once the pointer is there."""
+
+    def setUp(self):
+        from imagine_overlay import safety as S
+        self.S = S
+        self.turns, self.hovered, self.at_cursor, self.pointer = [], 102, None, (200, 300)
+        self.real = S._wheel_turn
+        S._wheel_turn = lambda down: self.turns.append(down)
+        self.addCleanup(lambda: setattr(S, "_wheel_turn", self.real))
+
+    def inp(self):
+        S, test = self.S, self
+        kids = {100: [101], 101: [102, 103]}
+        classes = {100: S.WARP_CLASS, 102: S.WARP_ROW_CLASS, 103: S.WARP_SCROLL_CLASS}
+
+        class Reads:
+            def children(self, o):
+                return kids.get(o, [])
+
+            def shown(self, o):
+                return True
+
+        class Game:
+            reads = Reads()
+
+        class Gui:
+            def describe(self, o):
+                return f"{o:#x} (class {classes.get(o, 1):#x})"
+
+            def hovered(self):
+                return test.hovered
+
+            def window_at_cursor(self):
+                return test.at_cursor
+
+            def cursor(self):
+                return test.pointer
+
+            def geometry(self, o):
+                return ((100, 100, 370, 542) if o == 100 else (0, 0, 1, 1)), None
+
+        class Inp:
+            def hover_control(self, c, what=None):
+                pass
+
+        shown, S.shown = S.shown, lambda g, n: None
+        self.addCleanup(lambda: setattr(S, "shown", shown))
+        return S.TeleportInput(Game(), Inp(), Gui())
+
+    def test_double_clicks_only_on_a_row(self):
+        S = self.S
+        clicked = []
+        inp = self.inp()
+        inp._inp.click_burst = lambda c, n, what: clicked.append((c, n))
+        inp.double_click_place(102, what="a place", window=100)
+        for control in (103, 999, 100):                       # the scroll bar, outside, the window itself
+            with self.assertRaises(S.Forbidden, msg=control):
+                inp.double_click_place(control, what="x", window=100)
+        self.assertEqual(clicked, [(102, 2)])
+
+    def test_turns_over_a_row(self):
+        self.inp().wheel(102, 3, window=100)
+        self.inp().wheel(102, -2, window=100)
+        self.assertEqual(self.turns, [True, True, True, False, False])
+
+    def test_never_elsewhere_or_too_many(self):
+        S, inp = self.S, self.inp()
+        for row, n in ((103, 1), (999, 1), (102, 0), (102, S.MOST_NOTCHES + 1)):
+            with self.assertRaises(S.Forbidden, msg=(row, n)):
+                inp.wheel(row, n, window=100)
+        self.pointer = (5, 5)                                  # the pointer ended up elsewhere
+        with self.assertRaises(S.Stop):
+            inp.wheel(102, 2, window=100)
+        self.assertEqual(self.turns, [])
+
+    def test_a_client_that_reports_nothing_under_the_pointer(self):
+        # right after the pointer moves, some clients report no window (or a screen-wide layer)
+        self.hovered, self.at_cursor = 777, None
+        self.inp().wheel(102, 2, window=100)
+        self.assertEqual(self.turns, [True, True])
+
+    def test_never_with_another_window_on_top(self):
+        self.at_cursor = 555                                     # the pointer's spot is another window
+        with self.assertRaises(self.S.Stop):
+            self.inp().wheel(102, 2, window=100)
+        self.assertEqual(self.turns, [])
+
+    def test_a_moved_mouse_stops_the_turns(self):
+        S, test = self.S, self
+        S._wheel_turn = lambda down: (test.turns.append(down),
+                                      setattr(test, "pointer", (5, 5) if len(test.turns) == 2 else test.pointer))
+        with self.assertRaises(S.Stop):
+            self.inp().wheel(102, 5, window=100)
+        self.assertEqual(len(self.turns), 2)                    # not one more once it left the list
+
+
+class Places(unittest.TestCase):
+    def test_places_know_their_group(self):
+        from imagine_overlay.teleport import places as P
+        entries = [("Home III", True), ("Terminal", False), ("Arcadia", True), ("Terminal", False),
+                   ("Home Point", False)]
+        self.assertEqual(P.places(entries), [("Home III", "Terminal"), ("Arcadia", "Terminal"),
+                                             ("Arcadia", "Home Point")])
+        self.assertEqual(P.index_of(entries, ("Arcadia", "Terminal")), 3)
+        self.assertIsNone(P.index_of(entries, ("Souhonzan", "Terminal")))
+        self.assertEqual(P.from_key(P.key(("Home III", "Home Point"))), ("Home III", "Home Point"))
+        self.assertIsNone(P.from_key("nothing"))
+        self.assertEqual(P.label(("Other Dungeons", "Home II　Shibuya Metro Route Entrance")),
+                         "Home II Shibuya Metro Route Entrance (Other Dungeons)")
+
+    def test_every_picture_is_a_known_place_and_there(self):
+        from imagine_overlay.teleport import places as P
+        known = set(P.places(P.KNOWN))
+        for place in P.ICON_FILES:
+            self.assertIn(place, known)
+            self.assertIsNotNone(P.icon_path(place), place)
+        self.assertEqual(sum(1 for _, h in P.KNOWN if h), 17)
+        self.assertIsNone(P.icon_path(("Home III", "Virtual Battle (not a place)")))
+
+
+class FakeWindow:
+    """A Choose Destination window: `entries` in memory, `shown` rows, its scroll bar."""
+    WIN, BAR, UP, DOWN, THUMB, CANCEL, WARP = 1000, 2000, 2001, 2002, 2003, 3000, 3001
+
+    def __init__(self, C, S, entries, shown=5):
+        self.C, self.S, self.entries, self.shown = C, S, entries, shown
+        self.top, self.open, self.clicks, self.warped = 0, True, [], None
+        self.asking, self.asked = None, None      # the warp question: the place it names
+        self.wheel_works = True
+        self.double_asks = True                   # a double click picks the place and asks
+        self.memory = {}
+        head, nodes = 0x9000, [0xA000 + i * 0x200 for i in range(len(entries))]
+        ring = [head] + nodes
+        for i, at in enumerate(ring):
+            nxt, prv = ring[(i + 1) % len(ring)], ring[i - 1]
+            data = bytearray(0x150)
+            struct.pack_into("<II", data, 0, nxt, prv)
+            if at != head:
+                name, heading = entries[i - 1]
+                data[8:8 + len(name.encode("cp932"))] = name.encode("cp932")
+                data[C.HEADING_AT] = 1 if heading else 0
+            self.memory[at] = bytes(data)
+        self.memory[self.WIN + C.LIST_AT] = struct.pack("<II", head, len(entries))
+
+    # memory
+    def read(self, at, size):
+        for base, data in self.memory.items():
+            if base <= at and at + size <= base + len(data):
+                return data[at - base:at - base + size]
+        raise OSError(f"unreadable {at:#x}")
+
+    def u32(self, at):
+        if at == self.BAR + self.C.SCROLL_POS_AT:
+            return self.top
+        return struct.unpack("<I", self.read(at, 4))[0]
+
+    # the GUI
+    def rows(self):
+        return [10_000 + i for i in range(self.shown)]
+
+    def rect(self, o):
+        if 10_000 <= o < 11_000:
+            return 0, 100 + 18 * (o - 10_000), 359, 17
+        if 11_000 <= o < 12_000:               # a row's text: indented by heading or place
+            i = o - 11_000
+            heading = self.entries[self.top + i][1]
+            return (11 if heading else 20), 100 + 18 * i, 300, 17
+        return {self.BAR: (354, 101, 16, 421), self.UP: (354, 101, 16, 11), self.DOWN: (354, 511, 16, 11),
+                self.THUMB: (354, 112 + round((511 - 112 - 99) * self.top / max(1, len(self.entries) - self.shown)),
+                             16, 99), self.CANCEL: (281, 524, 42, 17),
+                self.WARP: (336, 524, 28, 17), self.WIN: (0, 0, 370, 542)}[o]
+
+    def cls(self, o):
+        S = self.S
+        if 10_000 <= o < 11_000:
+            return S.WARP_ROW_CLASS
+        if 11_000 <= o < 12_000:
+            return self.C.TEXT_CLASS
+        return {self.WIN: S.WARP_CLASS, self.BAR: S.WARP_SCROLL_CLASS, self.CANCEL: S.WARP_BUTTON_CLASS,
+                self.WARP: S.WARP_BUTTON_CLASS}.get(o, 1)
+
+    def children(self, o):
+        if o == self.WIN:
+            return self.rows() + [self.BAR, self.CANCEL, self.WARP]
+        if o == self.BAR:
+            return [self.UP, self.THUMB, self.DOWN]
+        if 10_000 <= o < 11_000:
+            return [o + 1000]
+        return []
+
+    def click(self, c):
+        self.clicks.append(c)
+        most = len(self.entries) - self.shown
+        if c == self.DOWN:
+            self.top = min(most, self.top + 1)
+        elif c == self.UP:
+            self.top = max(0, self.top - 1)
+        elif c == self.WARP:
+            self.asking = self.picked_place
+        elif 10_000 <= c < 11_000:
+            i = self.top + c - 10_000
+            self.picked = self.entries[i]
+            group = next(n for n, h in reversed(self.entries[:i + 1]) if h)
+            self.picked_place = (group, self.picked[0])
+
+    def yes(self, place):
+        self.asked = self.asking
+        if self.asking != tuple(place):
+            raise AssertionError("Yes on a question naming another place")
+        self.warped, self.open, self.asking = self.picked, False, None
+
+    def turn(self, notches):
+        if self.wheel_works:
+            self.top = max(0, min(len(self.entries) - self.shown, self.top + 3 * notches))
+
+    def page(self, y):
+        thumb = self.rect(self.THUMB)[1]
+        most = len(self.entries) - self.shown
+        self.top = min(most, self.top + self.shown) if y > thumb else max(0, self.top - self.shown)
+
+
+@unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
+class Warping(unittest.TestCase):
+    ENTRIES = ([("Home III", True), ("Home Point", False), ("Terminal", False), ("Cathedral of Shadows", False),
+                ("Arcadia", True), ("Home Point", False), ("Terminal", False)]
+               + [(f"Place {i}", False) for i in range(20)]
+               + [("Ueno Field", True), ("Yagiya", False), ("Kisaragi", False)])
+
+    def setUp(self):
+        from imagine_overlay import safety as S
+        from imagine_overlay.teleport import core as C
+        self.S, self.C = S, C
+        self.w = FakeWindow(C, S, self.ENTRIES)
+        self.used, self.keys = [], []
+
+    def teleporter(self, slots=None, opens=True):
+        C, S, w, test = self.C, self.S, self.w, self
+        w.open = False
+
+        class Reads:
+            def shown(self, o):
+                return w.open if o == w.WIN else (w.asking is not None) if o == 4000 else True
+
+            def children(self, o):
+                return w.children(o)
+
+            def find_control(self, n):
+                return {7: w.WIN, 8: 4000}.get(n)
+
+            def inventory_control(self):
+                return 50
+
+        class Game:
+            m, reads = w, Reads()
+
+            def inventory_slots(self):
+                return dict(slots or {})
+
+            def open_inventory(self):
+                pass
+
+            def _double_click_item(self, slot):
+                test.used.append(slot)
+                w.open = opens
+
+        class Gui:
+            def describe(self, o):
+                if o == 4000:
+                    return f"{o:#x} (class {S.WARP_CONFIRM_CLASS:#x})" + ("" if w.asking else " (hidden)")
+                return f"{o:#x} (class {w.cls(o):#x})" + ("" if w.open or o != w.WIN else " (hidden)")
+
+            def geometry(self, o):
+                return w.rect(o), None
+
+        class Inp:
+            def click_control(self, c, what, window):
+                assert window == w.WIN
+                w.click(c)
+
+            def click_point(self, x, y, c, what, window):
+                assert c == w.BAR
+                w.clicks.append("bar")
+                w.page(y)
+
+            def press_skill(self, key):
+                test.keys.append(key)
+                w.open = opens
+
+            def double_click_place(self, row, what, window):
+                assert window == w.WIN and 10_000 <= row < 11_000
+                w.click(row)
+                w.clicks.append("double")
+                if w.double_asks:
+                    w.asking = w.picked_place
+
+            def wheel(self, row, notches, window):
+                assert window == w.WIN and 10_000 <= row < 11_000
+                w.clicks.append(("wheel", notches))
+                w.turn(notches)
+
+            def warp_question(self, popup):
+                return w.asking if popup == 4000 else None
+
+            def confirm_warp(self, popup, place):
+                assert popup == 4000
+                w.yes(place)
+
+        t = C.Teleporter.__new__(C.Teleporter)
+        t.g, t.gui, t.notify, t.inp, t.numbers = Game(), Gui(), None, Inp(), {"list": 7, "question": 8}
+        C.time.sleep, self._sleep = (lambda s: None), C.time.sleep
+        self.addCleanup(lambda: setattr(C.time, "sleep", self._sleep))
+        return t
+
+    def test_reads_the_list_with_its_headings(self):
+        t = self.teleporter({0: (5717, 1)})
+        self.w.open = True
+        self.assertEqual(t.entries(self.w.WIN), self.ENTRIES)
+
+    def test_warps_with_a_thread_from_the_inventory(self):
+        t = self.teleporter({3: (339, 2), 5: (5717, 1)})
+        entries = t.warp(("Ueno Field", "Kisaragi"))
+        self.assertEqual(self.used, [5])                       # the Thread, not the repair kit
+        self.assertEqual(self.w.warped, ("Kisaragi", False))
+        self.assertEqual(self.w.asked, ("Ueno Field", "Kisaragi"))     # Yes only on the question for it
+        self.assertEqual(entries, self.ENTRIES)
+        self.assertEqual(self.w.clicks[-1], "double")                 # no Warp button needed
+        self.assertNotIn(self.w.WARP, self.w.clicks)
+
+    def test_warp_button_if_the_double_click_only_picks(self):
+        t = self.teleporter({0: (5717, 1)})
+        self.w.double_asks = False
+        self.C.ASK_TIMEOUT, real = 0.05, self.C.ASK_TIMEOUT
+        try:
+            t.warp(("Ueno Field", "Kisaragi"))
+        finally:
+            self.C.ASK_TIMEOUT = real
+        self.assertEqual(self.w.clicks[-1], self.w.WARP)
+        self.assertEqual(self.w.warped, ("Kisaragi", False))
+
+    def test_the_right_terminal(self):
+        t = self.teleporter({0: (5717, 1)})
+        t.warp(("Arcadia", "Terminal"))
+        self.assertEqual(self.w.warped, ("Terminal", False))
+        self.assertEqual(self.w.top + self.w.clicks[-2] - 10_000, 6)     # entry 6: Arcadia's, not Home III's
+        self.assertEqual(self.w.clicks[-1], "double")
+
+    def test_with_the_skill_key(self):
+        t = self.teleporter({})
+        t.warp(("Home III", "Home Point"), skill_key="7")
+        self.assertEqual((self.keys, self.used), (["7"], []))
+        self.assertEqual(self.w.warped, ("Home Point", False))
+
+    def test_no_thread_fails(self):
+        t = self.teleporter({1: (339, 3)})
+        with self.assertRaises(self.C.NoThread) as e:
+            t.warp(("Home III", "Home Point"))
+        self.assertIn("no Ariadne's Thread", str(e.exception))
+        self.assertEqual(self.used, [])
+
+    def test_an_expired_thread_fails(self):
+        t = self.teleporter({0: (5717, 1)}, opens=False)
+        self.C.OPEN_TIMEOUT, real = 0.05, self.C.OPEN_TIMEOUT
+        try:
+            with self.assertRaises(self.C.NoThread) as e:
+                t.warp(("Home III", "Home Point"))
+        finally:
+            self.C.OPEN_TIMEOUT = real
+        self.assertIn("expired", str(e.exception))
+
+    def test_far_places_are_reached_with_the_wheel(self):
+        t = self.teleporter({0: (5717, 1)})
+        t.warp(("Ueno Field", "Kisaragi"))                       # entry 29 of 30, 5 rows shown
+        self.assertEqual(self.w.warped, ("Kisaragi", False))
+        turns = [c for c in self.w.clicks if isinstance(c, tuple)]
+        self.assertEqual(len(turns), 1)                         # one burst of turns
+        self.assertNotIn(self.w.DOWN, self.w.clicks)
+        t.warp(("Home III", "Terminal"))                         # and back up
+        self.assertLess([c for c in self.w.clicks if isinstance(c, tuple)][-1][1], 0)
+
+    def test_rows_one_by_one_if_the_wheel_doesnt_move(self):
+        t = self.teleporter({0: (5717, 1)})
+        self.w.wheel_works = False
+        self.C.Teleporter.until, real = self._quick_until, self.C.Teleporter.until
+        try:
+            t.warp(("Arcadia", "Terminal"))
+        finally:
+            self.C.Teleporter.until = real
+        self.assertEqual(self.w.warped, ("Terminal", False))
+        self.assertIn(self.w.DOWN, self.w.clicks)
+
+    def _quick_until(self, cond, what, timeout=0.0):
+        for _ in range(3):
+            r = cond()
+            if r:
+                return r
+        raise self.C.Stop(f"timed out waiting for {what}")
+
+    def test_an_open_warp_question_is_left_to_the_player(self):
+        t = self.teleporter({0: (5717, 1)})
+        self.w.asking = ("Home III", "Terminal")                   # left open from before,
+        self.w.open = True                                          # over the list
+        with self.assertRaises(self.C.Stop) as e:
+            t.warp(("Arcadia", "Terminal"))
+        self.assertIn("answer it first", str(e.exception))
+        self.assertEqual((self.w.clicks, self.used, self.w.asked), ([], [], None))
+
+    def test_a_place_this_character_doesnt_have(self):
+        t = self.teleporter({0: (5717, 1)})
+        with self.assertRaises(self.C.Stop) as e:
+            t.warp(("Other Dungeons", "Dark Babel"))
+        self.assertIn("isn't in this character's destination list", str(e.exception))
+        self.assertNotIn(self.w.WARP, self.w.clicks)
+
+    def test_rows_that_dont_match_the_list_stop_it(self):
+        t = self.teleporter({0: (5717, 1)})
+        self.w.entries = [(n, not h) for n, h in self.ENTRIES]     # the indents tell another story
+        with self.assertRaises(self.C.Stop):
+            t.warp(("Ueno Field", "Kisaragi"))
+        self.assertEqual(self.w.clicks, [])
+
+
+class Settings(unittest.TestCase):
+    def test_teleport_settings_are_cleaned(self):
+        from imagine_overlay import app as A
+        s = A._checked({"teleport_places": ["Home III / Home Point", 5, "junk", "Home III / Home Point"],
+                        "teleport_key": "escape", "teleport_list": [["Home III", True], ["x"], [1, False]],
+                        "teleport_position": [10, "a"], "teleport_icon": 500}, A.CHARACTER_DEFAULTS)
+        self.assertEqual(s["teleport_places"], ["Home III / Home Point"])
+        self.assertEqual(s["teleport_key"], "")
+        self.assertEqual(s["teleport_list"], [["Home III", True]])
+        self.assertEqual(s["teleport_position"], [])
+        self.assertEqual(s["teleport_icon"], 96)
+        self.assertEqual(A._checked({"teleport_key": "f2"}, A.CHARACTER_DEFAULTS)["teleport_key"], "f2")
+
+    def test_failed_sound_is_made(self):
+        from imagine_overlay.buffs import sounds
+        self.assertIn("failed", sounds.NOTES)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Following(unittest.TestCase):
+    """After a warp: the other clients follow one after another, then the first gets the focus."""
+
+    def test_followers_go_in_turn_and_the_leader_gets_the_game_back(self):
+        from types import SimpleNamespace as NS
+        from imagine_overlay.teleport import page as PG
+        a, b, c = (NS(name=n, pid=i, hwnd=i, label=lambda n=n: n) for i, n in ((1, "A"), (2, "B"), (3, "C")))
+        gone = NS(name="", pid=4, hwnd=4, label=lambda: "?")
+        went, focused = [], []
+        tab = PG.TeleportPage.__new__(PG.TeleportPage)
+        tab.app = NS(clients={1: a, 2: b, 3: c, 4: gone}, settings={"teleport_follow_ask": True})
+        tab.go = lambda client, place, following=False: went.append((client.name, place, following))
+        real, PG.force_foreground = PG.force_foreground, focused.append
+        try:
+            self.assertEqual([x.name for x in tab.others(a)], ["B", "C"])     # not itself, not logged out
+            tab.leader, tab.followers = a, tab.others(a)
+            tab.follow_next(("Home III", "Terminal"))
+            tab.follow_next(("Home III", "Terminal"))
+            self.assertEqual(went, [("B", ("Home III", "Terminal"), True), ("C", ("Home III", "Terminal"), True)])
+            self.assertEqual(focused, [])
+            tab.follow_next(("Home III", "Terminal"))                      # all done
+            self.assertEqual((focused, tab.leader), ([1], None))
+        finally:
+            PG.force_foreground = real
+
+
+class UpdatePulse(unittest.TestCase):
+    """A newer version makes Check now pulse; a quiet check opens no window; skipped ones don't pulse."""
+
+    def setUp(self):
+        import tkinter as tk
+        from types import SimpleNamespace as NS
+        from imagine_overlay import app as A, theme as T, updater as U
+        self.A, self.U = A, U
+        self.root = tk.Tk()
+        self.root.withdraw()
+        T.setup(self.root)
+        self.addCleanup(self.root.destroy)
+        from tkinter import ttk
+        app = A.App.__new__(A.App)
+        app.root, app.closing, app.dialog, app.pulse_at = self.root, False, None, None
+        app.settings = {"skipped_version": "", "check_updates": False}
+        app.check_button = ttk.Button(self.root, text="Check now", style="Small.TButton")
+        app.save_settings = lambda: None
+        self.app, self.opened = app, []
+        self.real = A.UpdateDialog
+        A.UpdateDialog = lambda a, release: self.opened.append(release.version)
+        self.addCleanup(lambda: setattr(A, "UpdateDialog", self.real))
+        self.newer = U.Release("99.0.0", "", "https://example.invalid")
+
+    def test_quiet_check_only_pulses(self):
+        self.app._update_event("checked", self.newer, False, True)
+        self.assertEqual(self.opened, [])
+        self.assertIsNotNone(self.app.pulse_at)
+        self.assertEqual(self.app.check_button.cget("text"), "Update ready")
+        self.app._pulse()
+        self.app._update_event("checked", self.U.Release("0.0.1", "", "x"), False, True)      # nothing newer
+        self.assertIsNone(self.app.pulse_at)
+        self.assertEqual(self.app.check_button.cget("text"), "Check now")
+
+    def test_start_check_opens_the_window_and_pulses(self):
+        self.app._update_event("checked", self.newer, False, False)
+        self.assertEqual(self.opened, ["99.0.0"])
+        self.assertIsNotNone(self.app.pulse_at)
+
+    def test_a_skipped_version_doesnt_pulse(self):
+        self.app.settings["skipped_version"] = "99.0.0"
+        self.app._update_event("checked", self.newer, False, True)
+        self.assertIsNone(self.app.pulse_at)
+        self.app._update_event("checked", self.newer, True, False)     # asked by hand: shown anyway
+        self.assertEqual(self.opened, ["99.0.0"])

@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import debug
-from . import theme as T
+from . import popups, theme as T
 
 log = logging.getLogger("debug")
 DISCORD = ".lacrima"
@@ -38,6 +38,7 @@ class DebugWizard:
         self.body = tk.Frame(self.top, bg=T.BG, padx=18, pady=14)
         self.body.pack(fill="both", expand=True)
         self.step_choose()
+        popups.dress(self.top, app)
         self.top.lift()
         self.top.focus_force()
 

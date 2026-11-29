@@ -27,7 +27,8 @@ sys.path.insert(0, ROOT)
 from imagine_overlay import APP_NAME, __version__      # noqa: E402
 from imagine_overlay.storage import asset            # noqa: E402
 
-BUILD, DIST = os.path.join(ROOT, "build"), os.path.join(ROOT, "dist")
+BUILD = os.path.join(ROOT, "build")
+DIST = os.environ.get("CLEARB_DIST") or os.path.join(ROOT, "dist")     # another folder, if dist is in use
 # What IMAGINATION's bundle imports (measured by loading it and using it), plus standard
 # modules it may load later in code paths that weren't exercised.
 BUNDLE_NEEDS = [
@@ -68,6 +69,7 @@ def main():
                     "--name", APP_NAME, "--icon", icon, "--version-file", version_file,
                     "--add-data", f"{icon};assets",
                     "--add-data", f"{asset('metal-pipe.mp3')};assets",      # the easter egg's sound
+                    "--add-data", f"{asset('places')};assets/places",        # the teleport hotbar's pictures
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
                     os.path.join(ROOT, "run.pyw")], check=True)

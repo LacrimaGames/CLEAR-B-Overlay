@@ -27,11 +27,24 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 Item Mix. A stack is never clicked
                 while Split can be used (something is selected): clicking the selected item
                 again uses it.
+  TeleportGame  the teleport hotbar's Game: reading, plus two actions: open the inventory, and
+                double-click (use) an inventory slot, and only a slot that holds an Ariadne's
+                Thread (THREAD_ITEMS).
+  TeleportInput the teleport hotbar's mouse and keyboard: single left clicks on a control inside
+                the shown Choose Destination window (a row, its scroll bar, its Cancel | Warp
+                buttons; a double click on a row), Yes in the warp question that follows, only when it names the place
+                picked, a click at a point only on that window's scroll bar, and one key: the
+                skill-bar key (1-0, F1-F12) the player said the Ariadne skill is on. No drags, no
+                held buttons, nothing in the inventory window.
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
 """
+import ctypes
+import ctypes.wintypes as W
+import logging
 import re
+import time
 
 from .bundle import routines, input_ as I
 from .repair.bot import Stop, describe, shown
@@ -386,3 +399,233 @@ class MixInput:
         if not (cx <= x < cx + w and cy <= y < cy + h):
             raise Forbidden(f"({x}, {y}) is not on the control to click")
         return self._inp.click_at(x, y, lambda *_: self._over(control), what=what)
+
+
+# ------------------------------------------------------------------ teleporting (Ariadne's Thread)
+
+WARP_CLASS = 0x170EDE4                 # the Thread's "Choose Destination" window
+WARP_ROW_CLASS = 0x174FB54             # its rows
+WARP_SCROLL_CLASS = 0x17098A4          # its scroll bar
+WARP_BUTTON_CLASS = 0x174C20C          # its two buttons, Cancel | Warp
+WARP_BUTTON_WIDTHS = (42, 28)
+# After Warp, the game asks: "You are warping to [Shinjuku Babel] South-Side Terminal, using a(n)
+# Ariadne's Thread. Is this okay?" with Yes | No. The window's kind is the game's generic
+# question: its Yes is only ever pressed when the question names the place picked.
+WARP_CONFIRM_CLASS = 0x174AD1C
+CONFIRM_BUTTON_CLASS, CONFIRM_BUTTON_SIZE = 0x174FF9C, (124, 17)
+CONFIRM_TEXT = re.compile(r"You are warping to \[([^\]]+)\] ([^,\x00]+?), using")
+
+
+def _plain(text):
+    """A name with the game's wide spaces as plain ones, and runs of spaces as one."""
+    return " ".join(str(text).replace("\u3000", " ").split())
+
+
+# Ariadne's Thread in every version that opens the destination list: the only items teleporting
+# may ever use (not its voucher, 27758, nor the Demon Dungeon one, 43005).
+THREAD_ITEMS = frozenset({263, 5555, 5588, 5716, 5717, 12047, 12768, 12769, 12793, 12972, 38101, 38105})
+# The keys of the game's skill bar the Ariadne skill may sit on: the only keys ever pressed.
+SKILL_KEYS = tuple("1234567890") + tuple(f"f{i}" for i in range(1, 13))
+TELEPORT_GAME_READS = GAME_READS | {"inventory_slots", "open_inventory"}
+MOST_NOTCHES = 40                      # wheel turns in one go (3 rows each in the game)
+WHEEL_GAP = 0.03                       # seconds between turns (12 ms lost some)
+
+
+class _MouseInput(ctypes.Structure):
+    _fields_ = [("dx", W.LONG), ("dy", W.LONG), ("mouseData", W.DWORD), ("dwFlags", W.DWORD),
+                ("time", W.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _Input(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [("mi", _MouseInput), ("pad", ctypes.c_byte * 32)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", W.DWORD), ("u", _U)]
+
+
+def _wheel_turn(down):
+    """One notch of the mouse wheel, where the pointer is (Windows' SendInput)."""
+    event = _Input(type=0)                                       # INPUT_MOUSE
+    event.mi = _MouseInput(0, 0, (-120 if down else 120) & 0xFFFFFFFF, 0x0800, 0, 0)   # MOUSEEVENTF_WHEEL
+    ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_Input))
+
+
+class TeleportGame(ReadOnlyGame):
+    """The teleport hotbar's Game: reading, opening the inventory, and using an Ariadne's Thread."""
+
+    def __getattr__(self, name):
+        _check_name(name, TELEPORT_GAME_READS, "Game (teleporting)")
+        return getattr(self._game, name)
+
+    def _double_click_item(self, slot):
+        """Use the item in `slot`, which must hold an Ariadne's Thread right now."""
+        held = self._game.reads.inventory().get(slot)
+        if not held or held[0] not in THREAD_ITEMS or held[1] <= 0:
+            raise Forbidden(f"inventory slot {slot} holds {held}, not an Ariadne's Thread; not using it")
+        return self._game._double_click_item(slot)
+
+
+def teleport_input(g, notify=None):
+    """The teleport hotbar's mouse and keyboard for the TeleportGame `g`, the game in front."""
+    if not isinstance(g, TeleportGame):
+        raise Forbidden("teleporting's input needs teleporting's Game")
+    game = object.__getattribute__(g, "_game")
+    # The bundle reports a click it can't make (the pointer never got onto the control) here.
+    notify = notify or (lambda *a, **k: logging.getLogger("teleport").info(" ".join(map(str, a))))
+    inp = TeleportInput(g, game._input or I.Input(game.m, notify=notify))
+    inp.bring_to_front()
+    return inp
+
+
+class TeleportInput:
+    """The bundle's Input, for the teleport hotbar: single left clicks inside the shown Choose
+    Destination window (a row, its scroll bar, its Warp button), Yes in the warp question when it
+    names the place picked, and pressing the one skill-bar
+    key the player said the Ariadne skill is on. No drags, no held buttons, nothing in the
+    inventory window."""
+
+    def __init__(self, g, inp, gui=None):
+        self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
+        self._question_at = None          # (popup, part, offset) its text was last found through
+
+    def __getattr__(self, name):
+        _check_name(name, INPUT_ALLOWED, "Input")
+        return getattr(self._inp, name)
+
+    def _check(self, control, window):
+        if not _is(self._gui, window, WARP_CLASS):
+            raise Forbidden("clicks outside the Choose Destination window are not allowed")
+        if self._g.reads.shown(window) is not True or "(hidden)" in describe(self._gui, window):
+            raise Forbidden("the Choose Destination window is not shown")
+        if shown(self._g, INVENTORY_WINDOW) and _inside(self._g, control, INVENTORY_WINDOW):
+            raise Forbidden("clicks on the inventory window are not allowed")
+        if not _within(self._g, window, control):
+            raise Forbidden("the control to click is not inside the Choose Destination window")
+
+    def click_control(self, control, what, window):
+        self._check(control, window)
+        return self._inp.click_control(control, what=what)
+
+    def double_click_place(self, row, what, window):
+        """A double click on a row of the shown Choose Destination window (the game's way to pick
+        a place and press Warp in one; it still asks before warping)."""
+        self._check(row, window)
+        if not _is(self._gui, row, WARP_ROW_CLASS):
+            raise Forbidden("double clicks are only allowed on a row of the destination list")
+        return self._inp.click_burst(row, 2, what=what)
+
+    def click_point(self, x, y, control, what, window):
+        """One left click at (x, y) on the window's scroll bar (to page it)."""
+        self._check(control, window)
+        if not _is(self._gui, control, WARP_SCROLL_CLASS):
+            raise Forbidden("clicks at a point are only allowed on the scroll bar")
+        (cx, cy, w, h), _ = self._gui.geometry(control)
+        if not (cx <= x < cx + w and cy <= y < cy + h):
+            raise Forbidden(f"({x}, {y}) is not on the scroll bar")
+        over = lambda *_: bool(self._gui.hovered()) and _within(self._g, control, self._gui.hovered())
+        return self._inp.click_at(x, y, over, what=what)
+
+    def warp_question(self, popup):
+        """(group, place) the warp question in `popup` names, or None if it isn't one shown."""
+        if not _is(self._gui, popup, WARP_CONFIRM_CLASS) or self._g.reads.shown(popup) is not True:
+            return None
+        m = self._g.m
+
+        def text_at(part, at):
+            try:
+                p = int.from_bytes(m.read(part + at, 4), "little")
+                if not 0x10000 < p < 0x7FFF0000:
+                    return None
+                return CONFIRM_TEXT.search(m.read(p, 0x300).decode("utf-16-le", "replace"))
+            except Exception:
+                return None
+
+        if self._question_at and self._question_at[0] == popup:      # where it was last time
+            found = text_at(*self._question_at[1:])
+            if found:
+                return found.group(1), found.group(2)
+        for part in [popup] + list(self._g.reads.children(popup) or ()):
+            try:
+                data = m.read(part, 0x800)
+            except Exception:
+                continue
+            for at in range(0, 0x800, 4):
+                p = int.from_bytes(data[at:at + 4], "little")
+                if not 0x10000 < p < 0x7FFF0000:
+                    continue
+                found = text_at(part, at)
+                if found:
+                    self._question_at = (popup, part, at)
+                    return found.group(1), found.group(2)
+        return None
+
+    def confirm_warp(self, popup, place):
+        """Press Yes in the warp question `popup`, and only if it names `place` (group, name)."""
+        named = self.warp_question(popup)
+        if named is None:
+            raise Forbidden("that isn't the warp question: not answering it")
+        if (_plain(named[0]), _plain(named[1])) != (_plain(place[0]), _plain(place[1])):
+            raise Forbidden(f"the warp question names [{named[0]}] {named[1]}, not [{place[0]}] {place[1]}: "
+                            "not pressing Yes")
+        buttons, level = [], [popup]
+        for _ in range(SEARCH_DEPTH):
+            level = [k for o in level for k in (self._g.reads.children(o) or ())]
+            buttons += [k for k in level if _is(self._gui, k, CONFIRM_BUTTON_CLASS)
+                        and tuple(self._gui.geometry(k)[0][2:]) == CONFIRM_BUTTON_SIZE]
+        buttons = sorted(set(buttons), key=lambda b: self._gui.geometry(b)[0][0])
+        if len(buttons) != 2:
+            raise Forbidden("the warp question's buttons aren't Yes | No as expected: not pressing either")
+        return self._inp.click_control(buttons[0], what="Yes")
+
+    def wheel(self, row, notches, window):
+        """Turn the mouse wheel `notches` times (down if positive) over `row`, a row of the shown
+        Choose Destination window: the pointer is put on the row first (unless the game already
+        reports it over the list), and every turn waits for the game to report it there still,
+        so a moved mouse stops the turns. Turns come WHEEL_GAP apart: faster, the game drops some."""
+        self._check(row, window)
+        if not _is(self._gui, row, WARP_ROW_CLASS):
+            raise Forbidden("the wheel only turns over a row of the destination list")
+        if not 0 < abs(notches) <= MOST_NOTCHES:
+            raise Forbidden(f"{notches} wheel turns at once are not allowed")
+
+        def over_list():
+            # The pointer's spot must be on the list, and no other window on top of it there.
+            # (Right after the pointer moves, some clients report nothing under it, or a
+            # screen-wide layer, for a moment: that isn't another window.)
+            (wx, wy, ww, wh), _ = self._gui.geometry(window)
+            x, y = self._gui.cursor()
+            if not (wx <= x < wx + ww and wy <= y < wy + wh):
+                return False
+            at = self._gui.window_at_cursor()
+            return not at or at == window
+
+        def where():
+            """What the game says is at the pointer (for the log, when it isn't the list)."""
+            try:
+                at, hovered = self._gui.window_at_cursor(), self._gui.hovered()
+                return (f"pointer at {self._gui.cursor()}, window there {describe(self._gui, at) if at else None}, "
+                        f"hovered {describe(self._gui, hovered) if hovered else None}, "
+                        f"list {describe(self._gui, window)}")
+            except Exception as e:
+                return f"can't tell: {e}"
+
+        for attempt in range(2):                 # put the pointer there, once more if needed
+            if over_list():
+                break
+            logging.getLogger("teleport").info("wheel: placing the pointer (%s)", where())
+            self._inp.hover_control(row, what="the destination list")
+            end = time.monotonic() + 0.6
+            while not over_list() and time.monotonic() < end:
+                time.sleep(0.02)
+        for _ in range(abs(notches)):
+            if not over_list():
+                logging.getLogger("teleport").warning("wheel: not over the list: %s", where())
+                raise Stop("the pointer isn't over the destination list: not scrolling")
+            _wheel_turn(notches > 0)
+            time.sleep(WHEEL_GAP)
+
+    def press_skill(self, key):
+        """Press `key` once: the skill-bar key the player put the Ariadne skill on."""
+        if key not in SKILL_KEYS:
+            raise Forbidden(f"{key!r} is not a skill-bar key; not pressing it")
+        return self._inp.press_key(key)

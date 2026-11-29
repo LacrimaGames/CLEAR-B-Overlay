@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.8.0
+
+- Teleport hotbar: your Ariadne's Thread destinations as buttons over the game, with pictures of
+  the places people go to most. A click opens the destination list (with an Ariadne's Thread from
+  the inventory, or the Ariadne skill from Diaspora on the skill-bar key you name), scrolls to the
+  place with the mouse wheel, double-clicks it and answers the game's "You are warping to ... Is
+  this okay?" with Yes, only when it names that place. Places are known by their group (Home III's
+  Terminal isn't Arcadia's), and each character's own list is read from the game. No Thread, an
+  expired one, or a place the character hasn't unlocked: a "failed" sound and why.
+- After a warp, a small window can ask whether your other clients follow; Yes warps them to the
+  same place, one after another, and gives your game back the focus.
+- The Teleport tab: show the hotbar, the Ariadne skill and its key, the places and their order,
+  and whether to ask about following. The hotbar's gear sets the picture size and how many per row.
+- The app's small windows (pickers, quick settings, Learn a recipe, the mixing bar, the update,
+  feedback and debug-dump windows, the repair-kit and follow questions) follow the Dashboard theme.
+- A quiet update check every hour (and at start when "Check for updates at start" is off): a newer
+  version makes the Check now button pulse as "Update ready".
+- Fixes: windows' update timers stop when the window closes; the warp question is found without a
+  search the second time; a closed client's connection is let go at once; the hotbar keeps only
+  the picture size in use.
+
 ## 1.7.3
 
 - Auto mixing: a mix that times out once (the game was slow) is tried once more, after closing

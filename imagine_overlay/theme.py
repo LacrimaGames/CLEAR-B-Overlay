@@ -27,6 +27,13 @@ FONT_TITLE = ("Segoe UI Semibold", 15)
 FONT_LABEL = ("Segoe UI Semibold", 8)
 
 
+def mix(a, b, share):
+    """Colour `a` moved `share` (0 to 1) of the way to `b`."""
+    x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(p + (q - p) * share) for p, q in zip(x, y))
+
+
 class Font(tkfont.Font):
     """A Tk font that remembers its metrics and text widths (each is a call into Tk, and the
     overlays ask for them many times a second). A font is never changed once made."""
@@ -152,6 +159,8 @@ def setup(root):
     s.configure("Small.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(6, 1), font=FONT_SMALL, width=0)
     s.map("Small.TButton", background=[("active", CARD_HI)])
+    s.configure("Pulse.Small.TButton", foreground="#ffffff")       # Check now, when an update is out
+    s.map("Pulse.Small.TButton", background=[("active", ACCENT_HI)])
     s.configure("TCombobox", fieldbackground=CARD_HI, foreground=TEXT, background=CARD, arrowcolor=MUTED,
                 bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(6, 2))
     s.map("TCombobox", fieldbackground=[("readonly", CARD_HI)], foreground=[("readonly", TEXT)],

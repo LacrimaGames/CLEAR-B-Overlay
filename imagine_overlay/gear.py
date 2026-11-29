@@ -189,7 +189,7 @@ def _known_names():
     if not _KNOWN:
         try:
             from .bundle import routines
-            _KNOWN.append(dict(routines.ITEM_NAMES))
+            _KNOWN.append(routines.ITEM_NAMES)
         except Exception as e:
             log.debug("no item names from the bundle: %s", e)
             _KNOWN.append({})
