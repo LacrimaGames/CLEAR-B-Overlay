@@ -314,7 +314,8 @@ the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
   so both last the same number of mixes, and splits again when they run low.
 - **Mixes**: how many, 0 for until something runs out.
 - **Buy the Taurine Drinks it needs first** (Hustle Drink only, on): stand next to the Taurine
-  Drink vendor. Before every Buy it checks that the window shows Taurine Drink, at most 100 macca
+  Drink vendor. It buys them in rounds of up to 4000 (what one Buy takes), mixes until they run
+  out, then buys the next round. Before every Buy it checks that the window shows Taurine Drink, at most 100 macca
   each, and the amount and total; after it, that the drinks arrived and no more macca was spent.
   Otherwise it stops.
 - **Start** / **Stop**. While it mixes, the character's other overlays hide, a small bar over

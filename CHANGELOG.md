@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.7.2
+
+- Hustle Drink: buying the Taurine Drinks works. Before every Buy it checks you have enough
+  macca, and it counted only loose macca, not macca notes, so it pressed Cancel instead. It
+  counts both now, as Repair All does.
+- Taurine Drinks are bought in rounds: up to 4000 (what one Buy takes), mixed until they run
+  out, then the next round, until the Orbs of Swiftness run out (or the mixes you set are done).
+- A purchase or mix that stops writes why to the log.
+
 ## 1.7.1
 
 - Auto mixing works on every client: it found the game's windows by fixed numbers, which differ

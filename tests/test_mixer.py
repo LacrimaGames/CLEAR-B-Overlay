@@ -554,6 +554,59 @@ class Recipes(unittest.TestCase):
         self.assertEqual(steps[:3], [("split",), ("click", "Cancel"), ("select", 0, True)])
         self.assertIn(("click", "split it"), steps)
 
+    def test_the_wallet_counts_macca_notes(self):
+        """Macca is loose macca plus macca notes: counted as Repair All does (routines.macca_held)."""
+        C = self.core
+        m = C.Mixer.__new__(C.Mixer)
+        m.g = type("G", (), {"items": lambda self: ["the items"]})()
+        seen = []
+        real = C.routines.macca_held
+        C.routines.macca_held = lambda items: seen.append(items) or 1234567
+        try:
+            self.assertEqual(m.wallet(), 1234567)
+            self.assertEqual(seen, [["the items"]])
+        finally:
+            C.routines.macca_held = real
+
+    def test_taurine_is_bought_in_rounds(self):
+        """Up to 4000 per round, the next round once they run out, until the orbs run out."""
+        C = self.core
+        inv = {C.SWIFTNESS: 5650, C.TAURINE: 0}
+        bought = []
+
+        class Fake(C.Mixer):
+            def __init__(self, g, notify=None):
+                self.g, self.recipe = g, None
+
+            def count(self, item):
+                return inv.get(item, 0)
+
+            def stacks(self, item=None):
+                return [(0, inv[C.SWIFTNESS])]
+
+            def buy_taurine(self, n):
+                bought.append(n)
+                inv[C.TAURINE] += n
+
+            def mix_once(self, slots=None):
+                if inv[C.SWIFTNESS] < 7 or inv[C.TAURINE] < 20:
+                    raise C.Stop("not enough left")
+                inv[C.SWIFTNESS] -= 7
+                inv[C.TAURINE] -= 20
+
+        real, C.Mixer = C.Mixer, Fake
+        try:
+            done, why = C.run(None, "Hustle Drink", 0, buy=True)
+            self.assertEqual(done, 5650 // 7)                             # 807 mixes
+            self.assertEqual(bought, [4000, 4000, 4000, 4000, 140])        # 16140 in rounds of 4000
+            self.assertEqual((inv[C.SWIFTNESS], inv[C.TAURINE]), (5650 - 807 * 7, 0))
+            inv.update({C.SWIFTNESS: 700, C.TAURINE: 0})
+            bought.clear()
+            self.assertEqual(C.run(None, "Hustle Drink", 30, buy=True)[0], 30)
+            self.assertEqual(bought, [600])                                # just what 30 mixes need
+        finally:
+            C.Mixer = real
+
     def test_only_hustle_drink_buys(self):
         """run() buys Taurine Drinks only for the built-in Hustle Drink, and stops between mixes."""
         C = self.core
@@ -567,13 +620,14 @@ class Recipes(unittest.TestCase):
                 return 30
 
             def count(self, item):
-                return 0
+                return {C.SWIFTNESS: 7, C.TAURINE: 0}.get(item, 0)
 
             def stacks(self, item=None):
                 return [(0, 100)]
 
             def buy_taurine(self, n):
                 bought.append(n)
+                raise C.Stop("bought")           # one round is enough to see it
 
             def mix_once(self, slots=None):
                 mixed.append(1)
@@ -587,7 +641,7 @@ class Recipes(unittest.TestCase):
             self.assertEqual(bought, [])
             C.run(None, "Hustle Drink", 1, buy=False)
             self.assertEqual(bought, [])
-            C.run(None, "Hustle Drink", 1, buy=True)
+            self.assertEqual(C.run(None, "Hustle Drink", 1, buy=True), (0, "bought"))
             self.assertEqual(bought, [20])                               # 1 mix: 20, not all 30
             stop = threading.Event()
             stop.set()

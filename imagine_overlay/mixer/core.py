@@ -464,8 +464,26 @@ class Mixer:
             log.warning("left the Split window open: %s", e)
 
     # -------------------------------------------------------------- buying Taurine Drinks
+    def wallet(self):
+        """The macca held: loose macca and macca notes (as Repair All counts it)."""
+        return routines.macca_held(self.g.items())
+
     def taurine_needed(self):
         return max(0, (self.count(SWIFTNESS) // 7) * 20 - self.count(TAURINE))
+
+    def refill_taurine(self, mixes_left=0):
+        """Buy the next round of Taurine Drinks (at most MAX_PER_BUY, as one Buy takes): what the
+        Orbs of Swiftness (and `mixes_left`, if not 0) still need. Returns how many it bought."""
+        need = self.taurine_needed()
+        if mixes_left:
+            need = min(need, max(0, mixes_left * 20 - self.count(TAURINE)))
+        part = min(need, MAX_PER_BUY)
+        if part <= 0:
+            return 0
+        log.info("%d Orbs of Swiftness, %d Taurine Drinks: buying %d", self.count(SWIFTNESS),
+                 self.count(TAURINE), part)
+        self.buy_taurine(part)
+        return part
 
     def entries(self, win):
         found = [o for o in self.kids(win, ENTRY_CLASS) if self.rect(o)[2:] == ENTRY_SIZE]
@@ -586,14 +604,14 @@ class Mixer:
             if total != str(part * unit):
                 self.cancel(amount)
                 raise Stop(f"the total shows {total}, expected {part * unit}: not buying")
-            have, wallet = self.count(TAURINE), self.count(MACCA)
+            have, wallet = self.count(TAURINE), self.wallet()
             if wallet < part * unit:
                 self.cancel(amount)
                 raise Stop(f"not enough macca for {part} Taurine Drinks")
             buy = min(self.kids(amount, BUTTON_CLASS), key=lambda o: self.pos(o)[0])
             self.input().click_control(buy, what=f"Buy {part} Taurine Drinks", inside=("amount", amount))
             self.until(lambda: self.count(TAURINE) >= have + part, f"{part} Taurine Drinks to arrive")
-            spent = wallet - self.count(MACCA)
+            spent = wallet - self.wallet()
             log.info("bought %d Taurine Drinks", part)
             if spent > part * unit:
                 raise Stop(f"that cost more than the {part * unit} macca expected: stopping")
@@ -613,19 +631,15 @@ def attach(pid):
 def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
     """Mix `recipe` on the MixGame `g` until `mixes` are done (0 = until an ingredient runs
     out) or `stop` (a threading.Event) is set; it's checked between mixes. buy=True with Hustle
-    Drink buys the Taurine Drinks it needs first. progress(done, first_ingredient_left,
-    result_count) is called after every mix. Returns (mixes done, why it stopped)."""
+    Drink buys the Taurine Drinks it needs in rounds: up to 4000 (one Buy), mixes until they run
+    out, and buys the next round, standing next to the vendor. progress(done,
+    first_ingredient_left, result_count) is called after every mix. Returns (mixes done, why it
+    stopped)."""
     m = Mixer(g, notify)
     m.recipe = RECIPES[recipe]
     result = m.recipe[1]
     done, t0 = 0, time.monotonic()
-    if buy and m.recipe == BUILT_IN["Hustle Drink"]:
-        need = m.taurine_needed()
-        if mixes:
-            need = max(0, min(need, mixes * 20 - m.count(TAURINE)))
-        log.info("%d Orbs of Swiftness, %d Taurine Drinks: buying %d", m.count(SWIFTNESS), m.count(TAURINE), need)
-        if need:
-            m.buy_taurine(need)
+    refill = buy and m.recipe == BUILT_IN["Hustle Drink"]
     made = lambda: m.count(result)
     why = "done"
     if progress:                        # the bar shows "mix 0 of N" right away
@@ -635,6 +649,9 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
             if stop is not None and stop.is_set():
                 why = "stopped by you"
                 break
+            if refill and m.count(TAURINE) < 20 and m.count(SWIFTNESS) >= 7:
+                if not m.refill_taurine(mixes - done if mixes else 0):
+                    break
             m.mix_once()
             done += 1
             left = sum(n for _, n in m.stacks())
@@ -645,6 +662,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
                 progress(done, left, made())
     except Stop as e:
         why = str(e)
+        log.warning("stopped: %s", why)
     log.info("%d mixes; %s", done, why)
     return done, why
 
