@@ -12,8 +12,9 @@ What the game keeps (reading only):
 
 The bundle's inventory reader reads each item's record (from its slot number on); the tracker
 lets it, and notes where: the durability is read from those records, every refresh, with no
-search. Names are found by looking through the client's memory once per new item (in the
-background, paced, one client at a time) and kept in gear_names.json.
+search. Names come from IMAGINATION's item table; one it doesn't have is found by looking
+through the client's memory once (in the background, paced, one client at a time) and kept in
+gear_names.json.
 """
 import ctypes
 import ctypes.wintypes as W
@@ -180,6 +181,21 @@ def parse(raw):
     return cur / 1000, most
 
 
+_KNOWN = []
+
+
+def _known_names():
+    """IMAGINATION's item table {"item number": name} ({} without the bundle)."""
+    if not _KNOWN:
+        try:
+            from .bundle import routines
+            _KNOWN.append(dict(routines.ITEM_NAMES))
+        except Exception as e:
+            log.debug("no item names from the bundle: %s", e)
+            _KNOWN.append({})
+    return _KNOWN[0]
+
+
 class Names:
     """Item names, kept in gear_names.json."""
 
@@ -201,7 +217,9 @@ class Names:
         self.lock = threading.Lock()
 
     def get(self, item):
-        return self.names.get(item)
+        """The name found in the client (gear_names.json), else the bundle's item table's; None
+        if neither has it (then the client's memory is searched for it)."""
+        return self.names.get(item) or _known_names().get(str(item))
 
     def add(self, found):
         if not found:

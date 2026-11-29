@@ -1,13 +1,15 @@
 """Auto mixing (no window): repeat one Item Mix recipe until the ingredients run out.
 
 A mix is done ~0.3 s after clicking Mix, but its animation blocks the next one for ~2.5 s. So each
-mix goes: Mix -> as soon as the result arrives, close the window -> PC -> Item Mix -> double-click
-the two ingredient stacks -> Mix again (about 0.75 s per mix).
+mix goes: Mix -> as soon as the result arrives, close the window -> the inventory's Item Mix (or
+PC -> Item Mix) -> click each ingredient stack twice in the mix window's inventory -> Mix again
+(about a second per mix).
 
 Every action goes through safety.py: the Game is a MixGame (reading, and the one talk that opens
 the Taurine Drink vendor's Buy list), the mouse a MixInput (single left clicks inside the mix
-window, its inventory, the PC menu and the vendor's windows; the amount window only while it
-shows Taurine Drink). Nothing is ever dragged, and nothing is ever clicked in the inventory window.
+window, its inventory, the PC menu, the Split window and the vendor's windows; the amount window
+only while it shows Taurine Drink; in the inventory window only its Item Mix, Split and Close
+buttons and the stack to split). Nothing is ever dragged.
 """
 import json
 import logging
@@ -19,6 +21,10 @@ from ..bundle import game as G, input_ as I, routines
 log = logging.getLogger("mixer")
 
 Stop = S.Stop
+
+
+class RanOut(Stop):
+    """An ingredient ran out: the normal end of a run."""
 
 
 def item_name(item):
@@ -352,15 +358,29 @@ class Mixer:
             st = sorted(self.stacks(ia), key=lambda s: (-s[1], s[0]))
             if len(st) < 2 or st[1][1] < max(na, nb):
                 if not st or st[0][1] < na + nb:
-                    raise Stop(f"not enough {item_name(ia)} left (it takes {na} + {nb})")
+                    raise RanOut(f"not enough {item_name(ia)} left (it takes {na} + {nb})")
                 self.split_evenly(st[0][0], na, nb)
                 st = sorted(self.stacks(ia), key=lambda s: (-s[1], s[0]))
             return st[0][0], st[1][0]
         a = [s for s, n in self.stacks(ia) if n >= na]
         b = [s for s, n in self.stacks(ib) if n >= nb]
         if not a or not b:
-            raise Stop(f"not enough left: {self.count(ia)} {item_name(ia)}, {self.count(ib)} {item_name(ib)}")
+            raise RanOut(f"not enough left: {self.count(ia)} {item_name(ia)}, {self.count(ib)} {item_name(ib)}")
         return a[0], b[0]
+
+    def recover(self):
+        """After a mixing step timed out: whether that mix can be tried again. Only while no
+        Split, vendor or amount window is open; an open mix window is closed first (what was put
+        in goes back to the inventory)."""
+        if any(self.window(cls) for cls in (SPLIT_CLASS, VENDOR_CLASS, AMOUNT_CLASS)):
+            return False
+        try:
+            if self.shown(MIX_WINDOW):
+                self.close_mix(self.shown(MIX_WINDOW))
+        except Stop:
+            return False
+        time.sleep(0.5)
+        return True
 
     def mix_once(self, slots=None):
         a, b = slots or self.ingredient_slots()
@@ -642,6 +662,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
     refill = buy and m.recipe == BUILT_IN["Hustle Drink"]
     made = lambda: m.count(result)
     why = "done"
+    retried = False                     # a mix that timed out is tried once more
     if progress:                        # the bar shows "mix 0 of N" right away
         progress(0, sum(n for _, n in m.stacks()), made())
     try:
@@ -652,7 +673,17 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
             if refill and m.count(TAURINE) < 20 and m.count(SWIFTNESS) >= 7:
                 if not m.refill_taurine(mixes - done if mixes else 0):
                     break
-            m.mix_once()
+            try:
+                m.mix_once()
+            except RanOut:
+                raise
+            except Stop as e:
+                if retried or not str(e).startswith("timed out") or not m.recover():
+                    raise
+                log.info("%s: trying that mix again", e)
+                retried = True
+                continue
+            retried = False
             done += 1
             left = sum(n for _, n in m.stacks())
             if done % 10 == 0 or done == mixes:
@@ -660,6 +691,8 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
                          item_name(m.recipe[0][0][0]))
             if progress:
                 progress(done, left, made())
+    except RanOut as e:                 # the normal end
+        why = str(e)
     except Stop as e:
         why = str(e)
         log.warning("stopped: %s", why)

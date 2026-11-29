@@ -522,6 +522,17 @@ class DurabilityTracker(unittest.TestCase):
         self.assertFalse(t.scanning)                  # every name known: no search
         self.assertTrue(t.searched)
 
+    def test_names_from_the_bundles_item_table_need_no_search(self):
+        real = GR._KNOWN[:]
+        GR._KNOWN[:] = [{"7": "Grid Top"}]
+        try:
+            t, client = self.tracker({0x1000: record(40, 7, 21998, 30)}, [0x1000])
+            self.assertEqual([g.name for g in t.read(client)], ["Grid Top"])
+            self.assertFalse(t.scanning)
+            self.assertTrue(t.searched)
+        finally:
+            GR._KNOWN[:] = real
+
     def test_a_record_that_isnt_one_is_skipped(self):
         bad = struct.pack("<IIII", 40, 0, 39, 7) + bytes(14) + struct.pack("<HH", 20000, 30) + bytes(2)   # two slots differ
         t, client = self.tracker({0x1000: bad + record(41, 8, 9000, 10)}, [0x1000, 0x1024], {8: "Ring"})

@@ -151,18 +151,33 @@ few seconds without any (**Fight clock stops after**), so pauses don't pull your
 
 ## Auto mixing
 
-Repeats an Item Mix recipe on the character picked on the left until the ingredients run out,
-at about a second a mix: Item Mix (from the inventory, or PC → Item Mix), the two ingredients in, Mix, and again.
+<img src="docs/images/app-mixing.png" width="700" alt="The Auto mixing tab, part way through a run">
 
-- **Recipes**: Orb of Swiftness, Hustle Drink and Hyper Gemstone are built in. **+ Learn a
-  recipe** adds one from a single test mix of inventory slots 1 and 2.
+Repeats an Item Mix recipe on the character picked on the left until the ingredients run out,
+at about a second a mix: it opens Item Mix with the inventory's own **Item Mix** button (or PC →
+Item Mix), puts the two ingredients in, mixes, and starts again.
+
+- **Recipes**: Orb of Swiftness, Hustle Drink and Hyper Gemstone are built in. Below the recipe:
+  how many mixes your inventory allows.
 - **The same item twice** (4 + 4 Orb of Rapidity): one stack is enough. It splits it evenly with
-  the inventory's **Split**.
-- **Hustle Drink** can buy the Taurine Drinks it needs first, next to the Taurine Drink vendor,
-  checking the item, the price, the amount and the total before every Buy. Hyper Gemstone says
-  how many Precious Eggs to buy; it never buys them.
-- While it mixes, a small bar over the game shows how far it is and the character's other
+  the inventory's **Split**, into the first free slot.
+- **Hustle Drink** can buy the Taurine Drinks it needs, next to the Taurine Drink vendor, in
+  rounds of up to 4000 (what one Buy takes): it mixes until they run out, then buys the next
+  round. Before every Buy it checks the item, the price, the amount and the total. Hyper Gemstone
+  says how many Precious Eggs to buy; it never buys them.
+- While it mixes, a small bar over the game shows how far it is, and the character's other
   overlays hide. **Escape** stops it after the current mix.
+
+  <img src="docs/images/mixing-progress-bar.png" alt="The bar over the game while it mixes">
+
+- **+ Learn a recipe** adds one from a single test mix. It shows your inventory as the game
+  draws it: *1* and *2* are the slots to fill (green when they hold enough, red when not, with
+  the items' own icons), *+* the free slot the new item lands in, and for the same item twice,
+  *S* the slot the split stack goes to.
+
+  | Two different items | The same item twice |
+  | --- | --- |
+  | <img src="docs/images/mixing-learn-different.png" width="330" alt="Learn a recipe with two different items"> | <img src="docs/images/mixing-learn-same.png" width="330" alt="Learn a recipe with the same item twice"> |
 
 ## Settings and themes
 
@@ -222,7 +237,7 @@ Settings, learned buff durations, the DPS history and the log are kept in
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
 - **Repair All** and **Auto mixing** are the only things that act in the game: they click the game's own buttons with
-  the real mouse, like you would, and stops if anything doesn't react as expected (moving
+  the real mouse, like you would, and stop if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
 - **Never dropped, never sold.** It can't drag an item out of your inventory (which drops it)

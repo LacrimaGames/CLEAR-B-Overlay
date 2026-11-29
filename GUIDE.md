@@ -6,11 +6,14 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 - [Getting started](#getting-started)
 - [The words](#the-words)
 - [The app window](#the-app-window)
+  - [Dashboard tab](#dashboard-tab)
   - [Buffs tab](#buffs-tab)
   - [Choose buffs](#choose-buffs)
   - [Overlays tab](#overlays-tab)
   - [DPS meter tab](#dps-meter-tab)
   - [Repair tab](#repair-tab)
+  - [Auto mixing tab](#auto-mixing-tab)
+  - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
 - [Questions](#questions)
 
@@ -306,9 +309,15 @@ the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
   Egg, in inventory slots 1 and 2), and any you learned. Below it: how many mixes your inventory
   allows; for Hyper Gemstone, how many Precious Eggs to buy (they cost MF: it never buys them).
 - **+ Learn a recipe**: put the two items in inventory slots 1 and 2, enter how many of each one
-  mix takes and press OK. It does ONE test mix, finds the new item and adds the recipe (named
-  after it, with the amounts the mix really used). For a recipe that takes the same item twice,
-  tick *Both are the same item*: one stack in slot 1 is enough. **Forget it** removes a learned one.
+  mix takes and press OK. It opens Item Mix by itself, does ONE test mix, finds the new item and
+  adds the recipe (named after it, with the amounts the mix really used). For a recipe that
+  takes the same item twice, tick *Both are the same item*: one stack in slot 1 is enough. The
+  window shows your inventory as the game draws it, updated every second: *1* and *2* mark the
+  slots to fill, with the items' own icons, green when they hold enough and red when not; *+*
+  the free slot the new item lands in; and with the same item twice, *S* the free slot the split
+  stack goes to. A line under it says what's right or missing. The items this server added
+  itself (numbered 120000 and up, such as Hyper Gemstone) show without an icon. **Forget it**
+  removes a learned one.
 - **The same item twice** (Orb of Swiftness, or a learned recipe like it): one stack is enough.
   It splits it evenly with the inventory's **Split** (the new stack goes to the first free slot),
   so both last the same number of mixes, and splits again when they run low.
@@ -320,12 +329,16 @@ the result and starts again. Like Repair All it uses IMAGINATION's bot bundle.
   Otherwise it stops.
 - **Start** / **Stop**. While it mixes, the character's other overlays hide, a small bar over
   the game shows how far it is, and
-  **Escape** (pressed anywhere) stops it after the current mix. It also stops by itself when an
-  ingredient runs out or something unexpected shows up, and says why in the log.
+  **Escape** (pressed anywhere) stops it after the current mix. It ends by itself when an
+  ingredient runs out, and stops when something unexpected shows up, saying why in the log. If
+  the game is slow once (*timed out waiting for ...*), it closes the mix window and tries that
+  mix once more before it gives up; never while a Split, vendor or amount window is open.
+  Quitting the app while it mixes asks first.
 
 Hands off while it mixes: it moves the pointer like Repair All does. It never runs while Repair
-All runs, nor the other way round. Its clicks can only land in the mix window, the PC menu and
-the Taurine Drink vendor's windows (the amount window only while it shows Taurine Drink), and
+All runs, nor the other way round. Its clicks can only land in the mix window, the PC menu, the
+Split window and the Taurine Drink vendor's windows (the amount window only while it shows
+Taurine Drink), and
 the only talk it has is the vendor's *Buy*. It never drags an item. In your inventory window it
 only selects a stack of the recipe's item and presses **Split**, **Close** and **Item Mix**, and
 only while the buttons there are exactly *Use, Collate, Split, Drop, Details, Close* and
@@ -421,6 +434,11 @@ purple, HP blue turning orange when low. Blinking stays. Works with every theme.
 rotation bar, the target and party frames, your switch skills): a tooltip shows its name, what
 it does and how long it has left. Off in the Overlays tab: *Show what a buff does when pointing
 at it* (for all characters).
+
+**Auto mixing stopped with *timed out waiting for ...*.** The game didn't show what it waited
+for in time, twice in a row (it tries once more by itself). Check nothing covers the game
+window and you didn't move the mouse, close any window it left open, and Start again: the
+mixes already done stay done.
 
 **Something doesn't show, or doesn't work.** In the Settings tab, click **Create debug dump and send it**
 and follow its three steps (see [Settings tab](#settings-tab)), then report it on GitHub, or

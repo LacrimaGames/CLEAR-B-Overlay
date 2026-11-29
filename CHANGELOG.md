@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.7.3
+
+- Auto mixing: a mix that times out once (the game was slow) is tried once more, after closing
+  the mix window; never while a Split, vendor or amount window is open. Two in a row still stop.
+- Running out of an ingredient is the normal end of a run, no longer logged as a warning.
+- Quitting the app, or updating it, while it mixes asks first, as with Repair All.
+- The bar over the game shows its last line (*Escape stops it after this mix*) in full.
+- The Auto mixing tab says what it really clicks: the inventory's Item Mix, Split and Close
+  buttons and the stack it splits too.
+- Equipment durability: item names come from IMAGINATION's item table right away, instead of a
+  search through the game's memory that could take a minute.
+- README: pictures of Auto mixing, the bar over the game and Learn a recipe. Guide: the
+  inventory picture, the retry, and the tabs missing from its contents.
+
 ## 1.7.2
 
 - Hustle Drink: buying the Taurine Drinks works. Before every Buy it checks you have enough

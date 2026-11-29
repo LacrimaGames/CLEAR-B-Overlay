@@ -53,7 +53,7 @@ def hint_for(name):
 class ProgressBar(tk.Toplevel):
     """A small bar floating over the top of the game window while it mixes: always on top,
     never takes the focus, and clicks go through it to the game."""
-    WIDTH, HEIGHT = 300, 54
+    WIDTH = 300
 
     def __init__(self, master, hwnd, title):
         super().__init__(master)
@@ -69,7 +69,9 @@ class ProgressBar(tk.Toplevel):
         tk.Label(self, text="Escape stops it after this mix", fg=T.MUTED, bg=T.CARD,
                  font=T.FONT_SMALL).pack(fill="x", padx=8, pady=(2, 4))
         self.attributes("-topmost", True)
-        self.geometry(f"{self.WIDTH}x{self.HEIGHT}+{self.where()[0]}+{self.where()[1]}")
+        self.update_idletasks()             # as tall as its lines need (fonts differ between PCs)
+        x, y = self.where()
+        self.geometry(f"{self.WIDTH}x{self.winfo_reqheight()}+{x}+{y}")
         self.update_idletasks()
         overlay_style(self, click_through=True)
         self.deiconify()
@@ -129,9 +131,10 @@ class MixerPage:
         body = app._section(content, "Auto mixing",
                             "Repeats an Item Mix recipe on this character until the ingredients run out, at "
                             "about a second a mix: it opens Item Mix (from the inventory, or PC → Item Mix), puts "
-                            "the two ingredients in, mixes and starts again. It uses your mouse in the game, so hands off while it mixes. It only "
-                            "ever clicks in the mix window, the PC menu and the Taurine Drink vendor's windows, "
-                            "never drags an item and never clicks in your inventory.")
+                            "the two ingredients in, mixes and starts again. It uses your mouse in the game, so "
+                            "hands off while it mixes. It only ever clicks in the mix window, the PC menu, the "
+                            "Taurine Drink vendor's windows and, in your inventory, the Item Mix, Split and Close "
+                            "buttons and the stack it splits. It never drags an item.")
         T.label(body, "Recipe").grid(row=2, column=0, sticky="w", pady=3)
         self.v_recipe = tk.StringVar()
         self.recipe_box = ttk.Combobox(body, textvariable=self.v_recipe, state="readonly", width=30)
@@ -142,7 +145,7 @@ class MixerPage:
         ttk.Button(buttons, text="+ Learn a recipe", style="Small.TButton", command=self.add_recipe).pack(side="left")
         self.forget_button = ttk.Button(buttons, text="Forget it", style="Small.TButton", command=self.forget)
         self.forget_button.pack(side="left", padx=(4, 0))
-        T.label(body, "Mixes (0 = until it runs out)").grid(row=3, column=0, sticky="w", pady=3)
+        T.label(body, "Mixes (0 = until it runs out)").grid(row=3, column=0, sticky="w", pady=3, padx=(0, 12))
         self.v_mixes = tk.StringVar(value=str(s.get("mix_count", 0)))
         entry = ttk.Entry(body, textvariable=self.v_mixes, width=8, justify="right")
         entry.grid(row=3, column=1, sticky="w", pady=3)

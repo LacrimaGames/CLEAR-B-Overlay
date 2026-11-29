@@ -607,6 +607,103 @@ class Recipes(unittest.TestCase):
         finally:
             C.Mixer = real
 
+    def run_with(self, mix_once, recover=True):
+        """run() on a fake Mixer whose mix_once is `mix_once(n)` (n: the call, from 1)."""
+        C = self.core
+        calls, recovered = [], []
+
+        class Fake(C.Mixer):
+            def __init__(self, g, notify=None):
+                self.g, self.recipe = g, None
+
+            def count(self, item):
+                return 0
+
+            def stacks(self, item=None):
+                return [(0, 100)]
+
+            def recover(self):
+                recovered.append(1)
+                return recover
+
+            def mix_once(self, slots=None):
+                calls.append(1)
+                mix_once(len(calls))
+
+        real, C.Mixer = C.Mixer, Fake
+        try:
+            with self.assertLogs("mixer", "INFO") as logs:
+                result = C.run(None, "Orb of Swiftness", 5)
+        finally:
+            C.Mixer = real
+        return result, len(calls), len(recovered), logs.output
+
+    def test_running_out_is_the_normal_end(self):
+        C = self.core
+
+        def mix(n):
+            if n == 3:
+                raise C.RanOut("not enough Orb of Rapidity left (it takes 4 + 4)")
+        (done, why), calls, recovered, logs = self.run_with(mix)
+        self.assertEqual((done, why), (2, "not enough Orb of Rapidity left (it takes 4 + 4)"))
+        self.assertEqual(recovered, 0)                                  # never retried
+        self.assertFalse([line for line in logs if line.startswith("WARNING")])
+
+    def test_a_timed_out_mix_is_tried_once_more(self):
+        C = self.core
+
+        def mix(n):
+            if n in (2, 4):
+                raise C.Stop("timed out waiting for the mix window's buttons")
+        (done, why), calls, recovered, logs = self.run_with(mix)
+        self.assertEqual((done, why, calls, recovered), (5, "done", 7, 2))
+
+    def test_two_timeouts_in_a_row_stop(self):
+        C = self.core
+
+        def mix(n):
+            if n >= 2:
+                raise C.Stop("timed out waiting for Mix to enable")
+        (done, why), calls, recovered, logs = self.run_with(mix)
+        self.assertEqual((done, why, calls, recovered), (1, "timed out waiting for Mix to enable", 3, 1))
+        self.assertTrue([line for line in logs if line.startswith("WARNING")])
+
+    def test_no_retry_unless_it_can_recover_or_it_timed_out(self):
+        C = self.core
+
+        def timeout(n):
+            if n == 2:
+                raise C.Stop("timed out waiting for the mix result")
+        (done, why), calls, recovered, _ = self.run_with(timeout, recover=False)
+        self.assertEqual((done, calls, recovered), (1, 2, 1))    # a Split or vendor window is open
+
+        def refused(n):
+            if n == 2:
+                raise C.S.Forbidden("the inventory's bottom row isn't as expected")
+        (done, why), calls, recovered, _ = self.run_with(refused)
+        self.assertEqual((done, calls, recovered), (1, 2, 0))
+
+    def test_recover_closes_the_mix_window_only_with_nothing_else_open(self):
+        C = self.core
+        m = C.Mixer.__new__(C.Mixer)
+        open_now, closed = set(), []
+        m.window = lambda cls: cls in open_now
+        m.shown = lambda kind: "mix window" if kind == C.MIX_WINDOW and "mix" in open_now else None
+        m.close_mix = lambda win: closed.append(win) or open_now.discard("mix")
+        real, C.time.sleep = C.time.sleep, lambda s: None
+        try:
+            open_now.update({"mix"})
+            self.assertTrue(m.recover())
+            self.assertEqual(closed, ["mix window"])
+            for cls in (C.SPLIT_CLASS, C.VENDOR_CLASS, C.AMOUNT_CLASS):
+                open_now.clear()
+                open_now.update({"mix", cls})
+                closed.clear()
+                self.assertFalse(m.recover())
+                self.assertEqual(closed, [])
+        finally:
+            C.time.sleep = real
+
     def test_only_hustle_drink_buys(self):
         """run() buys Taurine Drinks only for the built-in Hustle Drink, and stops between mixes."""
         C = self.core
@@ -847,6 +944,15 @@ class MixingTab(unittest.TestCase):
         self.assertEqual(self.tab.bar.title_label.cget("text"), "Test mix, hands off...")
         self.tab.close_bar()
         self.assertIsNone(self.tab.bar)
+
+    def test_the_bar_is_as_tall_as_its_lines(self):
+        self.tab.show_bar(self.client, "Orb of Swiftness: mix 1 of 10")
+        bar = self.tab.bar
+        self.root.update()
+        self.assertGreaterEqual(bar.winfo_height(), bar.winfo_reqheight())
+        last = bar.winfo_children()[-1]                    # "Escape stops it after this mix"
+        self.assertLessEqual(last.winfo_y() + last.winfo_height(), bar.winfo_height())
+        self.tab.close_bar()
 
     def test_the_overlays_hide_while_it_mixes(self):
         from types import SimpleNamespace

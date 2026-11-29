@@ -1968,6 +1968,13 @@ class App:
                 APP_NAME, f"A Repair All is running on {self.busy.label()}. Quit anyway?\n\n"
                           "It stops at once, maybe with a popup left open in the game."):
             return
+        if self.mixer.busy():
+            if not messagebox.askyesno(
+                    APP_NAME, f"Auto mixing is running on {self.mixer.running.label()}. Quit anyway?\n\n"
+                              "It stops at once, maybe with the mix window or another window left open "
+                              "in the game.", parent=self.root):
+                return
+            self.mixer.request_stop()
         self.closing = True
         log.info("quitting")
         for client in list(self.clients.values()):
