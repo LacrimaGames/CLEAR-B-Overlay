@@ -5,8 +5,6 @@ A warp that can't happen (no Ariadne's Thread, an expired one, a place this char
 doesn't have, Repair All or Auto mixing running) plays the "failed" sound and says why in the
 hotbar's header and the tab.
 """
-import ctypes
-import ctypes.wintypes
 import logging
 import queue
 import threading
@@ -14,9 +12,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from .. import safety as S
-from .. import popups, theme as T
+from .. import theme as T
 from ..buffs import sounds
-from ..winutil import bring_to_front, force_foreground
 from . import core
 from . import places as P
 from .hotbar import Pictures
@@ -25,8 +22,15 @@ log = logging.getLogger("teleport")
 
 POLL_MS = 100
 MOST_PLACES = 20
-ASK_FOR_MS = 15000            # the follow question closes by itself (as No) after this
 KEY_NAMES = {k: k.upper() for k in S.SKILL_KEYS}
+MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Win_L", "Win_R", "Caps_Lock"}
+
+
+def key_of(keysym):
+    """The bundle's name for the key Tk calls `keysym` ("4", "F2", "q", "Q"), if it is one the
+    Ariadne skill may sit on (safety.SKILL_KEYS), else None."""
+    key = str(keysym).lower()
+    return key if key in S.SKILL_KEYS else None
 
 
 def entries_of(settings):
@@ -40,9 +44,7 @@ class TeleportPage:
         self.app = app
         self.running = None              # (client, place) while a warp is under way
         self.games = {}                  # {pid: the client's TeleportGame}: kept between warps
-        self.followers = []              # clients still to warp after the one that led
-        self.leader = None               # the client the others are following
-        self.asking = None               # the open follow question
+        self.listening = None            # the binding while Set key waits for a key
         self.q = queue.Queue()
         self.pictures = Pictures(app.root)
         self.loading = False
@@ -63,16 +65,12 @@ class TeleportPage:
                                                                          pady=3)
         keys = tk.Frame(body, bg=T.CARD)
         keys.grid(row=3, column=2, columnspan=2, sticky="w", padx=(12, 0))
-        T.label(keys, "It's on the skill-bar key").pack(side="left")
+        T.label(keys, "Its key").pack(side="left")
         self.v_key = tk.StringVar()
-        self.key_box = ttk.Combobox(keys, textvariable=self.v_key, state="readonly", width=5,
-                                    values=list(KEY_NAMES.values()))
-        self.key_box.pack(side="left", padx=(6, 0))
-        self.key_box.bind("<<ComboboxSelected>>", lambda e: self.save())
-        self.v_follow = tk.BooleanVar(value=app.settings.get("teleport_follow_ask", True))
-        ttk.Checkbutton(body, text="After a warp, ask whether my other clients follow", style="Card.TCheckbutton",
-                        variable=self.v_follow, command=self.save_follow).grid(row=6, column=0, columnspan=4,
-                                                                               sticky="w", pady=3)
+        self.key_label = T.label(keys, "", font=T.FONT_BOLD, width=6)
+        self.key_label.pack(side="left", padx=(6, 0))
+        self.key_button = ttk.Button(keys, text="Set key", style="Small.TButton", command=self.listen)
+        self.key_button.pack(side="left", padx=(6, 0))
         self.how = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
         self.how.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(4, 0))
         self.status = T.paragraph(body, "", fg=T.TEXT)
@@ -123,7 +121,9 @@ class TeleportPage:
         self.loading = True
         self.v_enabled.set(s["teleport_enabled"])
         self.v_skill.set(s["teleport_skill"])
+        self.stop_listening()
         self.v_key.set(KEY_NAMES.get(s["teleport_key"], ""))
+        self.key_label.configure(text=self.v_key.get() or "none")
         self.loading = False
         self.fill_tree(s)
         self.fill_chosen(s)
@@ -140,14 +140,49 @@ class TeleportPage:
         self.app.save_settings()
         self.show_how(s)
 
-    def save_follow(self):
-        self.app.settings["teleport_follow_ask"] = bool(self.v_follow.get())
-        self.app.save_settings()
+    # ---------------------------------------------------------------- Set key: press it
+    def listen(self):
+        """Wait for the next key pressed in the app: that is the Ariadne skill's key."""
+        if self.listening is not None:
+            return self.stop_listening()
+        self.key_button.configure(text="Cancel")
+        self.key_label.configure(text="press it…")
+        self.status.configure(text="Press the key your Ariadne skill is on (Escape: cancel).", fg=T.TEXT)
+        self.listening = self.app.root.bind_all("<KeyPress>", self._pressed, add="+")
+
+    def stop_listening(self):
+        if self.listening is not None:
+            self.app.root.unbind_all("<KeyPress>")
+            self.listening = None
+        self.key_button.configure(text="Set key")
+        self.key_label.configure(text=self.v_key.get() or "none")
+
+    def _pressed(self, e):
+        if e.keysym in MODIFIERS:
+            return "break"                        # wait for the key itself
+        if e.keysym == "Escape":
+            self.stop_listening()
+            self.status.configure(text="")
+            return "break"
+        if e.state & 0x0001 and not e.keysym.isalpha() or e.state & 0x0004 or e.state & 0x20000:
+            self.status.configure(text="The app can only press single keys, not combinations with Shift, Ctrl "
+                                       "or Alt: put the skill on a key of its own.", fg=T.RED)
+            return "break"
+        key = key_of(e.keysym)
+        if key is None:
+            self.status.configure(text=f"{e.keysym} can't be used: pick a letter, a digit or F1 to F12.",
+                                  fg=T.RED)
+            return "break"
+        self.v_key.set(KEY_NAMES[key])
+        self.stop_listening()
+        self.status.configure(text=f"The Ariadne skill's key: {KEY_NAMES[key]}", fg=T.TEXT)
+        self.save()
+        return "break"
 
     def show_how(self, s):
-        self.key_box.configure(state="readonly" if s["teleport_skill"] else "disabled")
+        self.key_button.configure(state="normal" if s["teleport_skill"] else "disabled")
         if s["teleport_skill"] and not s["teleport_key"]:
-            text = "Pick the skill-bar key your Ariadne skill is on."
+            text = "Click Set key, then press the key your Ariadne skill is on."
         elif s["teleport_skill"]:
             text = (f"It presses {s['teleport_key'].upper()} to open the destination list: keep the Ariadne skill "
                     "there.")
@@ -252,10 +287,8 @@ class TeleportPage:
             except Exception:
                 pass
 
-    def go(self, client, place, following=False):
+    def go(self, client, place):
         """Warp `client`'s character to `place`, in the background."""
-        if not following:
-            self.followers, self.leader = [], None
         if self.busy():
             return self.fail(client, "another warp is under way")
         if getattr(self.app, "busy", None) is not None:
@@ -266,7 +299,7 @@ class TeleportPage:
         s = self.app.char_settings(client.name)
         key = s["teleport_key"] if s["teleport_skill"] else ""
         if s["teleport_skill"] and not key:
-            return self.fail(client, "pick the key your Ariadne skill is on (Teleport tab)")
+            return self.fail(client, "set the key your Ariadne skill is on (Teleport tab)")
         self.running = (client, place)
         log.info("%s: warping to %s", client.label(), P.label(place))
         q, pid = self.q, client.pid
@@ -298,86 +331,6 @@ class TeleportPage:
         else:
             sounds.play("failed")
             self.tell(client, f"Failed: {data}", True)
-        if self.leader is not None:              # following: the next one, then back to the leader
-            self.follow_next(place)
-        elif ok:
-            self.offer_follow(client, place)
-
-    # ---------------------------------------------------------------- the other clients follow
-    def others(self, client):
-        return [c for c in getattr(self.app, "clients", {}).values()
-                if c is not client and c.name and getattr(c, "hwnd", None)]
-
-    def offer_follow(self, leader, place):
-        """After `leader` warped: ask (over its game) whether the other clients follow."""
-        others = self.others(leader)
-        if not others or not self.app.settings.get("teleport_follow_ask", True):
-            return
-        self.close_ask()
-        win = self.asking = tk.Toplevel(self.app.root)
-        win.title("Follow")
-        win.configure(bg=T.CARD)
-        win.resizable(False, False)
-        win.attributes("-topmost", True)
-        T.dark_title_bar(win)
-        names = ", ".join(c.label() for c in others)
-        T.label(win, "Follow this warp?", font=T.FONT_HEAD).pack(anchor="w", padx=16, pady=(14, 4))
-        T.label(win, fg=T.MUTED, text=f"Should {names} follow you to {P.label(place)}? Each uses its own "
-                                      "Ariadne's Thread or skill.", wraplength=300, justify="left").pack(
-            anchor="w", padx=16)
-        buttons = tk.Frame(win, bg=T.CARD)
-        buttons.pack(fill="x", padx=16, pady=(12, 14))
-
-        def answer(yes):
-            if self.asking is not win:
-                return
-            self.close_ask()
-            force_foreground(leader.hwnd)
-            if yes:
-                self.leader, self.followers = leader, [c for c in self.others(leader)]
-                self.follow_next(place)
-
-        ttk.Button(buttons, text="No", style="Ghost.TButton", command=lambda: answer(False)).pack(side="right")
-        ttk.Button(buttons, text="Yes", style="Accent.TButton", command=lambda: answer(True)).pack(
-            side="right", padx=(0, 6))
-        win.protocol("WM_DELETE_WINDOW", lambda: answer(False))
-        win.bind("<Return>", lambda e: answer(True))
-        win.bind("<Escape>", lambda e: answer(False))
-        win.update_idletasks()
-        x, y = win.winfo_screenwidth() // 2, win.winfo_screenheight() // 2
-        rect = ctypes.wintypes.RECT()
-        if leader.hwnd and ctypes.windll.user32.GetWindowRect(leader.hwnd, ctypes.byref(rect)):
-            x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 3
-        win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{y - win.winfo_reqheight() // 2}")
-        popups.dress(win, self.app)
-        bring_to_front(win)
-        win._timer = win.after(ASK_FOR_MS, lambda: answer(False))
-
-    def close_ask(self):
-        win, self.asking = self.asking, None
-        if win is not None:
-            try:
-                win.after_cancel(win._timer)          # its "closes by itself" timer goes with it
-            except (AttributeError, tk.TclError, ValueError):
-                pass
-            try:
-                win.destroy()
-            except tk.TclError:
-                pass
-
-    def follow_next(self, place):
-        """Warp the next follower; with none left, give the leader's game the focus back."""
-        while self.followers:
-            client = self.followers.pop(0)
-            if client.name and client in getattr(self.app, "clients", {}).values():
-                self.go(client, place, following=True)
-                return
-        leader, self.leader = self.leader, None
-        if leader is not None and getattr(leader, "hwnd", None):
-            try:
-                force_foreground(leader.hwnd)
-            except Exception:
-                pass
 
     def poll(self):
         try:

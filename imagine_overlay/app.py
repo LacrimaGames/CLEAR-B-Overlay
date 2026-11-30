@@ -49,7 +49,7 @@ from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
-from . import enemy_casts as EC, popups
+from . import enemy_casts as EC, popups, slots as SL
 from .mixer.page import MixerPage
 from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
@@ -74,8 +74,7 @@ GLOBAL_DEFAULTS = {
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
-    "easter_egg": True,                # a falling metal pipe when your character or demon dies (easter_egg.py)
-    "teleport_follow_ask": True,  # teleport hotbar: after a warp, ask whether the other clients follow
+    "easter_egg": False,               # a falling metal pipe when your character or demon dies (easter_egg.py)
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
@@ -129,6 +128,7 @@ CHARACTER_DEFAULTS = {
     "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
+    "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
@@ -137,7 +137,7 @@ OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled"
                 "gear_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # What every new character starts with, whatever the older "new_character" template says.
-NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair")
+NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair", "last_seen")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
 # The durability warnings' highest values (as the Repair tab allows): at most the range's maximum.
@@ -293,6 +293,10 @@ def number(text, current, units=True):
 
 # ---------------------------------------------------------------- one client
 
+EASTER_HINT = ("Next time Black Frost spawns in Babel and you eat one of their knuckle sandwiches, "
+               "you'll find the easter egg.")
+
+
 class Client:
     """One open IMAGINE client, and its overlays."""
 
@@ -447,6 +451,8 @@ class App:
         self.update_events = queue.Queue()   # from the update check and download threads
         self.dialog = None                   # the update dialog that is downloading, if any
         self.class_picker = None             # the open class picker, if any
+        self.slots_window = None             # the open character slots window, if any
+        self.slots_asked = set()             # characters told this run that they have no slot
         self.mouse_down = False      # a mouse button was down at the last look
         self.picker = None           # the open buff picker, if any
         self.closing = False         # set by quit(): the update loops stop rescheduling
@@ -483,15 +489,25 @@ class App:
     # ------------------------------------------------------------ settings
 
     def char_settings(self, name):
-        """The settings of character `name`, created from the starting settings the first time."""
+        """The settings of character `name`, created from the starting settings the first time,
+        while a character slot is free (slots.py). Without one: the defaults, not kept."""
         if not name:
             return copy.deepcopy(CHARACTER_DEFAULTS)
         characters = self.settings["characters"]
         if name not in characters:
+            if len(characters) >= SL.SLOTS:
+                return copy.deepcopy(CHARACTER_DEFAULTS)
             characters[name] = copy.deepcopy(self.settings["new_character"])
             characters[name].update({k: copy.deepcopy(CHARACTER_DEFAULTS[k]) for k in NEW_CHARACTER_KEYS})
             self.save_settings()
         return characters[name]
+
+    def live_names(self):
+        return {c.name for c in self.clients.values() if c.name}
+
+    def allowed(self, name):
+        """Whether `name` has a character slot (or can take a free one): overlays and features."""
+        return SL.allowed(self.settings["characters"], name, self.live_names())
 
     def save_settings(self):
         try:
@@ -516,11 +532,11 @@ class App:
         self.char_list = tk.Frame(side, bg=T.SIDEBAR)
         self.char_list.pack(fill="x", pady=(6, 0))
         self.char_rows = {}
-        self.v_easter = tk.BooleanVar(value=self.settings["easter_egg"])
-        ttk.Checkbutton(side, text="Activate easter egg", style="Side.TCheckbutton", variable=self.v_easter,
-                        command=self._toggle_easter_egg).pack(anchor="w", padx=18, pady=(8, 0))
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
+        self.v_easter = tk.BooleanVar(value=self.settings["easter_egg"])
+        ttk.Checkbutton(bottom, text="Activate easter egg", style="Side.TCheckbutton", variable=self.v_easter,
+                        command=self._toggle_easter_egg).pack(anchor="w", padx=4, pady=(0, 8))
         ttk.Button(bottom, text="Found issues?\nHave suggestions?", style="Discord.TButton",
                    command=self._show_feedback_section).pack(fill="x", pady=(0, 8))
         ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
@@ -840,11 +856,18 @@ class App:
         self._layout()
 
     def _names(self):
-        live = {c.name for c in self.clients.values() if c.name}
-        return sorted(live | set(self.settings["characters"]), key=lambda n: (n not in live, n.lower())), live
+        """The registered characters (logged-in first), and those logged in. One that logged in
+        without a slot isn't shown (slots.py)."""
+        live = self.live_names()
+        names = set(self.settings["characters"])
+        return sorted(names, key=lambda n: (n not in live, n.lower())), live
 
-    def _client_of(self, name):
-        return next((c for c in self.clients.values() if c.name == name), None)
+    def _client_of(self, name, locked_too=False):
+        """The client `name` is logged in on; None for a character without a slot, unless `locked_too`."""
+        client = next((c for c in self.clients.values() if c.name == name), None)
+        if client is not None and not locked_too and not self.allowed(name):
+            return None
+        return client
 
     def _refresh_sidebar(self):
         names, live = self._names()
@@ -885,14 +908,15 @@ class App:
                 self._select(names[0])
             else:
                 self._layout()
+        have = SL.in_slots(self.settings["characters"], live)
         for name, row in self.char_rows.items():
-            selected, online = name == self.current, name in live
+            selected, online, locked = name == self.current, name in live, name not in have
             bg = T.ACCENT_SOFT if selected else T.SIDEBAR
             for w in row["parts"]:
                 w.configure(bg=bg)
             row["bar"].configure(bg=T.ACCENT_HI if selected else T.SIDEBAR)
-            row["dot"].configure(fg=T.GREEN if online else T.FAINT)
-            row["sub"].configure(text="in game" if online else "offline")
+            row["dot"].configure(fg=T.FAINT if locked else T.GREEN if online else T.FAINT)
+            row["sub"].configure(text=("locked: no slot" if locked else "in game" if online else "offline"))
 
     def _leave_row(self, row, bin_):
         """The ✕ hides once the cursor is off the row (not just onto one of its parts)."""
@@ -911,20 +935,21 @@ class App:
         finally:
             menu.grab_release()
 
-    def _delete_character(self, name):
+    def _delete_character(self, name, parent=None):
         """Forget a character: its settings, its picture, and what enemy skills did to it. Not
-        while it is logged in (its overlays would make its settings again at once)."""
-        if self._client_of(name):
+        while it is logged in (its overlays would make its settings again at once). True if deleted."""
+        parent = parent or self.root
+        if self._client_of(name, locked_too=True):
             messagebox.showinfo(APP_NAME, f"{name} is logged in. Log out of {name} first, then delete it.",
-                                parent=self.root)
-            return
+                                parent=parent)
+            return False
         if not messagebox.askyesno(
                 APP_NAME, f"Delete {name}?\n\nThis forgets everything CLEAR-B Overlay keeps about {name}: its "
                           "settings (watched buffs, overlay places and sizes, repair settings, classes), its "
                           "picture, and what enemy skills did to it.\n\n"
                           "This can't be undone. If you log in as it again, it starts with new settings.",
-                icon="warning", default="no", parent=self.root):
-            return
+                icon="warning", default="no", parent=parent):
+            return False
         self.settings["characters"].pop(name, None)
         self.save_settings()
         casts = getattr(self, "casts", None)
@@ -946,6 +971,7 @@ class App:
             self.current = None
         self._refresh_view()
         self._layout()
+        return True
 
     def _refresh_view(self):
         self._refresh_sidebar()
@@ -960,7 +986,8 @@ class App:
             partner = client.partner()
         else:
             self.h_dot.configure(fg=T.FAINT)
-            self.h_status.configure(text="Not in game")
+            self.h_status.configure(text="Not in game" if self.allowed(name) else
+                                    "Locked: no character slot (two characters at most)")
             partner = None
         if partner:
             pname, plevel = partner
@@ -1324,10 +1351,15 @@ class App:
             return
         if P.merge_settings(self.settings["new_character"]):
             self.save_settings()
-        for client in self.clients.values():
+        for client in list(self.clients.values()):
             if not client.name:
                 continue
+            if not self.allowed(client.name):
+                self._no_slot(client.name)
+                continue
             s = self.char_settings(client.name)
+            if SL.seen(s):
+                self.save_settings()
             if P.merge_settings(s):            # same-name buffs are one entry now
                 self.save_settings()
             if not s["defaults_given"]:
@@ -1353,9 +1385,26 @@ class App:
         if self.class_picker is not None:
             return
         for client in self.clients.values():
-            if client.name and not self.char_settings(client.name)["classes"]:   # a class is required
-                self.open_classes(client.name)
+            if client.name and self.allowed(client.name) and not self.char_settings(client.name)["classes"]:
+                self.open_classes(client.name)    # a class is required
                 return
+
+    def _no_slot(self, name):
+        """`name` logged in without a character slot: say so, once a run (slots.py)."""
+        if name in self.slots_asked or self.slots_window is not None:
+            return
+        self.slots_asked.add(name)
+        registered = name in self.settings["characters"]
+        log.info("a character without a slot logged in (%s)", "registered, locked" if registered else "new")
+        self.slots_window = SL.SlotsWindow(self, None if registered else name)
+
+    def _ask_slots_at_start(self):
+        """Settings from before slots with more characters than slots: ask to delete down to two."""
+        if self.closing or self.slots_window is not None:
+            return
+        if len(self.settings["characters"]) > SL.SLOTS:
+            self.slots_asked |= set(self.settings["characters"])
+            self.slots_window = SL.SlotsWindow(self)
 
     # ------------------------------------------------------------ status names
 
@@ -1450,6 +1499,10 @@ class App:
             while not self.events.empty():
                 self.handle(*self.events.get())
             for client in list(self.clients.values()):
+                if client.name and not self.allowed(client.name):
+                    client.repair.hide()        # no character slot: no overlays (slots.py)
+                    client.buffs._hide()
+                    continue
                 for update in (client.repair.follow, client.buffs.tick):
                     try:            # one overlay failing must not stop the others
                         update()
@@ -1466,7 +1519,7 @@ class App:
         """Once a second: each character's level, and its picture when the game's Information
         window shows it (reading only)."""
         for client in list(self.clients.values()):
-            if not client.name:
+            if not client.name or not self.allowed(client.name):
                 continue
             try:
                 lv = world.level(client)
@@ -1483,7 +1536,7 @@ class App:
             self.class_picker = None             # gone without Apply (it can't be closed): ask again
         if self.class_picker is None:
             for client in self.clients.values():
-                if client.name and not self.char_settings(client.name)["classes"]:
+                if client.name and self.allowed(client.name) and not self.char_settings(client.name)["classes"]:
                     self.open_classes(client.name)
                     break
 
@@ -1497,7 +1550,29 @@ class App:
         self.settings["easter_egg"] = bool(self.v_easter.get())
         self.save_settings()
         if self.settings["easter_egg"]:
-            self.pipe.play()                # a taste of what's to come
+            self._easter_hint()
+
+    def _easter_hint(self):
+        """Turned on: a hint where to find it (the sound itself stays a surprise)."""
+        win = tk.Toplevel(self.root)
+        win.title("Easter egg")
+        win.configure(bg=T.BG)
+        win.resizable(False, False)
+        body = tk.Frame(win, bg=T.BG, padx=20, pady=16)
+        body.pack()
+        T.label(body, EASTER_HINT, bg=T.BG, wraplength=380, justify="left").pack(anchor="w")
+        ok = ttk.Button(body, text="OK", style="Accent.TButton", command=win.destroy)
+        ok.pack(anchor="e", pady=(14, 0))
+        win.bind("<Return>", lambda e: win.destroy())
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.transient(self.root)
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + self.root.winfo_width() // 2 - win.winfo_reqwidth() // 2
+        y = self.root.winfo_rooty() + self.root.winfo_height() // 2 - win.winfo_reqheight() // 2
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        popups.dress(win, self)
+        ok.focus_set()
+        return win
 
     def easter_egg(self, client):
         """Every read of `client` (BuffOverlay.tick): the pipe when its character or demon died."""
@@ -1574,6 +1649,8 @@ class App:
     # ------------------------------------------------------------ Repair All
 
     def start_repair(self, client):
+        if not self.allowed(client.name):
+            return
         if self.busy is not None:
             client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
             return
@@ -1743,6 +1820,7 @@ class App:
         if self.settings["start_in_tray"] and self.tray and self.tray.shown:
             self.root.withdraw()
         self.scan()
+        self.root.after(1500, self._ask_slots_at_start)
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)

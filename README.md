@@ -159,10 +159,10 @@ Item Mix), puts the two ingredients in, mixes, and starts again.
 
 Your favourite Ariadne's Thread destinations as buttons over the game. A click opens the Thread's
 destination list, scrolls to the place, double-clicks it and confirms, in about two seconds.
-Afterwards it can ask whether your other clients **follow** you there.
 
 - **The Thread or the skill**: it uses an Ariadne's Thread from your inventory, or, if you have
-  the Ariadne skill (from Diaspora), presses the skill-bar key you put it on. With no Thread, or
+  the Ariadne skill (from Diaspora), presses the key you put it on: click **Set key** and press
+  it (remapped keys work). With no Thread, or
   an expired one, it plays a "failed" sound and says so in the hotbar's header.
 - **Your own places**: the Teleport tab lists every destination by its group (Home III,
   Dungeons, Shibuya Field...), so the three *Terminal*s don't get mixed up; add the ones you
@@ -244,8 +244,12 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
   (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
   mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
-  names the place picked, and the one skill-bar key you name. The tests check that no other way
+  names the place picked, and the one key you set for the Ariadne skill. The tests check that no other way
   exists.
+- **Two character slots.** Only two characters may be logged in at once: three clients or
+  characters at the same time is against the community guidelines and may lead to bans. So the app
+  registers two characters; a third gets no overlays or features until you delete one of the
+  two ([guide](GUIDE.md#two-character-slots)).
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
   SHA-256). Settings, learned durations, what enemy skills did to you, and the log stay in

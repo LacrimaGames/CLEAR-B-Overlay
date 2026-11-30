@@ -160,6 +160,10 @@ class RepairButton:
                 overlay_style(self.top)
                 self.visible = True
         elif self.visible:
+            self.hide()
+
+    def hide(self):
+        if self.visible:
             self.top.withdraw()
             self.visible = False
 

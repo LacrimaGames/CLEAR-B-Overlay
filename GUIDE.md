@@ -23,7 +23,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
    Overlay reads the game through it (through the bot bundle IMAGINATION downloads when it
    starts). Without it, CLEAR-B Overlay doesn't start, and says so.
 2. Start `CLEAR-B Overlay.exe` and log in to the game. Your characters appear on the left of the
-   app window, each with its own settings.
+   app window, each with its own settings. The app has **two character slots** (see
+   [Two character slots](#two-character-slots)).
 3. Every character needs its **classes**: the first time it shows up (or the first time after
    an update, if it has none yet), the app asks for them, and won't go on until at least one
    is ticked. Tick the ones you play and click **Apply**: the buffs those classes care about
@@ -52,17 +53,35 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 
 ## The app window
 
-On the left: your characters (a green dot means logged in), then the **Guide** (this page),
-the version and **Check now**, which looks for an update right away. The app's own settings
-are in the [Settings tab](#settings-tab).
+On the left: your characters (a green dot means logged in); at the bottom **Activate easter
+egg**, **Found issues? Have suggestions?**, the **Guide** (this page), the version and **Check
+now**, which looks for an update right away. The app's own settings are in the
+[Settings tab](#settings-tab).
 
-**Activate easter egg** (on), under your characters: a falling metal pipe whenever your
-character or your demon dies. Untick it for silence.
+**Activate easter egg** (off): tick it and the app gives you a hint where to find it. Untick it
+for silence.
 
 **Deleting a character**: point at it on the left and click the **✕** on its right (or right-click
 it, *Delete*). After asking, this forgets everything kept about that character: its settings,
 its picture, and what enemy skills did to it. Your other characters are not touched. Not while
 it is logged in; log out of it first. Logging in as it again starts it with new settings.
+
+### Two character slots
+
+Only two characters may be logged in at the same time: having three clients or characters open
+at once is against the community guidelines and may lead to bans. So the app registers two
+characters, and no more.
+
+- The first two characters you log in with take the two slots.
+- A third character that logs in gets **no overlays and no other features** (no Repair All, no
+  Auto mixing, no teleport hotbar), and isn't added on the left. A window says why and lists
+  your two characters: **Delete** one (it must be logged out) and the new character takes its
+  slot, or click **Don't register** to leave it without the app. The window comes once per start
+  of the app.
+- Had more than two characters before slots came? At start a window lists them all with a
+  **Delete** button each; delete characters until two are left (**Later** asks again at the next
+  start). Until then, the two you played last keep their overlays and features; the others say
+  *locked: no slot* on the left and get none.
 
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
 icon, which Windows treats as closing) quits the app.
@@ -76,8 +95,8 @@ The character at a glance: a banner with its picture, name, level and classes, a
   *Digitalize* (the game's DIGITALIZE SYSTEM window), *Compendium* (the Demonic Compendium's
   metal and green), *Golden Ark Casino* (obsidian and gold), *Ruined Tokyo* (night city) or
   *Clean CLEAR-B* (the app's own look). The app's small windows follow it too: the buff and
-  class pickers, the overlays' quick settings, Learn a recipe, the mixing bar, the repair-kit and
-  follow questions, and the update, feedback and debug-dump windows. (Windows' own yes/no boxes
+  class pickers, the overlays' quick settings, Learn a recipe, the mixing bar, the repair-kit
+  question, and the update, feedback and debug-dump windows. (Windows' own yes/no boxes
   keep Windows' look.)
 - **The picture** comes from the game: open **Status** (the Information window) and click its
   **VA Costume** tab, and a moment later the app copies the character from it, with its dark
@@ -299,8 +318,10 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
 - **Show the teleport hotbar** (on): it shows once it has places. Its ⚙ (in the game) sets the
   picture size and how many per row, and unlocks it to drag.
 - **I have the Ariadne skill (from Diaspora)**: then it opens the list with the skill instead of
-  an item. Put the skill on your skill bar and pick its key (**It's on the skill-bar key**: 1 to 0
-  or F1 to F12). That key is the only one it ever presses.
+  an item. Put the skill on your skill bar, click **Set key** and press the key it is on: a
+  digit, a letter or F1 to F12, as you mapped them in the game (Escape cancels). A key combination
+  (Shift+4) can't be used: give the skill a key of its own. That key is the only one it ever
+  presses.
 - Without the skill it uses an **Ariadne's Thread from your inventory** (any version that opens
   the destination list). With none, or if it doesn't open the list (an expired one), it plays a
   low "failed" sound and says why in the hotbar's header and here. It never uses another item.
@@ -308,10 +329,6 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   Babel, Dungeons, Other Dungeons, the fields...): a place is known by its group, so Home III's
   Terminal and Arcadia's are different buttons. **Add** (or double-click), **Remove**, **Up** and
   **Down**; at most 20. Places marked ● have a picture; the others show their initials.
-- **After a warp, ask whether my other clients follow** (on, for all characters): a small window
-  over the game asks whether your other logged-in characters should warp to the same place. Yes
-  warps them one after another, each with its own Thread or skill, then gives your game back
-  the focus. No, Escape, or 15 seconds without an answer: they stay.
 - Which destinations a character has depends on how far along the story it is. Until a
   character has warped with the hotbar once, the left list shows every destination; after
   that, its own. A place it doesn't have fails with *isn't in this character's destination

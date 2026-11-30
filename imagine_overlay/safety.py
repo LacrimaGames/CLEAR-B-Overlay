@@ -34,7 +34,7 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 the shown Choose Destination window (a row, its scroll bar, its Cancel | Warp
                 buttons; a double click on a row), Yes in the warp question that follows, only when it names the place
                 picked, a click at a point only on that window's scroll bar, and one key: the
-                skill-bar key (1-0, F1-F12) the player said the Ariadne skill is on. No drags, no
+                key (a digit, a letter or F1-F12) the player set for the Ariadne skill. No drags, no
                 held buttons, nothing in the inventory window.
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
@@ -424,8 +424,9 @@ def _plain(text):
 # Ariadne's Thread in every version that opens the destination list: the only items teleporting
 # may ever use (not its voucher, 27758, nor the Demon Dungeon one, 43005).
 THREAD_ITEMS = frozenset({263, 5555, 5588, 5716, 5717, 12047, 12768, 12769, 12793, 12972, 38101, 38105})
-# The keys of the game's skill bar the Ariadne skill may sit on: the only keys ever pressed.
-SKILL_KEYS = tuple("1234567890") + tuple(f"f{i}" for i in range(1, 13))
+# The keys the Ariadne skill may sit on (the game lets players remap their skill bar): a digit,
+# a letter or F1-F12. Only the one the player set is ever pressed.
+SKILL_KEYS = tuple("1234567890") + tuple("abcdefghijklmnopqrstuvwxyz") + tuple(f"f{i}" for i in range(1, 13))
 TELEPORT_GAME_READS = GAME_READS | {"inventory_slots", "open_inventory"}
 MOST_NOTCHES = 40                      # wheel turns in one go (3 rows each in the game)
 WHEEL_GAP = 0.03                       # seconds between turns (12 ms lost some)

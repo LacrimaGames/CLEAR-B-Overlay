@@ -102,7 +102,8 @@ class TeleportingIsHeldIn(unittest.TestCase):
                 inp.click_control(102, what="x", window=100)
             inp.press_skill("5")
             inp.press_skill("f3")
-            for key in ("escape", "enter", "i", "delete", "alt", "x"):
+            inp.press_skill("q")                         # a skill bar remapped to letters
+            for key in ("escape", "enter", "delete", "alt", "space", "tab", "shift", "f13", "1+2"):
                 with self.assertRaises(S.Forbidden, msg=key):
                     inp.press_skill(key)
             for name in ("click_at", "press_key", "hold_key", "click_ground", "_down_up", "click_world"):
@@ -111,7 +112,7 @@ class TeleportingIsHeldIn(unittest.TestCase):
         finally:
             S.shown = shown
         self.assertEqual(clicked, [102])
-        self.assertEqual(keys, ["5", "f3"])
+        self.assertEqual(keys, ["5", "f3", "q"])
 
 
 @unittest.skipUnless(bundle_installed(), "IMAGINATION's bundle isn't installed")
@@ -646,36 +647,6 @@ class Settings(unittest.TestCase):
         self.assertIn("failed", sounds.NOTES)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class Following(unittest.TestCase):
-    """After a warp: the other clients follow one after another, then the first gets the focus."""
-
-    def test_followers_go_in_turn_and_the_leader_gets_the_game_back(self):
-        from types import SimpleNamespace as NS
-        from imagine_overlay.teleport import page as PG
-        a, b, c = (NS(name=n, pid=i, hwnd=i, label=lambda n=n: n) for i, n in ((1, "A"), (2, "B"), (3, "C")))
-        gone = NS(name="", pid=4, hwnd=4, label=lambda: "?")
-        went, focused = [], []
-        tab = PG.TeleportPage.__new__(PG.TeleportPage)
-        tab.app = NS(clients={1: a, 2: b, 3: c, 4: gone}, settings={"teleport_follow_ask": True})
-        tab.go = lambda client, place, following=False: went.append((client.name, place, following))
-        real, PG.force_foreground = PG.force_foreground, focused.append
-        try:
-            self.assertEqual([x.name for x in tab.others(a)], ["B", "C"])     # not itself, not logged out
-            tab.leader, tab.followers = a, tab.others(a)
-            tab.follow_next(("Home III", "Terminal"))
-            tab.follow_next(("Home III", "Terminal"))
-            self.assertEqual(went, [("B", ("Home III", "Terminal"), True), ("C", ("Home III", "Terminal"), True)])
-            self.assertEqual(focused, [])
-            tab.follow_next(("Home III", "Terminal"))                      # all done
-            self.assertEqual((focused, tab.leader), ([1], None))
-        finally:
-            PG.force_foreground = real
-
-
 class UpdatePulse(unittest.TestCase):
     """A newer version makes Check now pulse; a quiet check opens no window; skipped ones don't pulse."""
 
@@ -721,3 +692,69 @@ class UpdatePulse(unittest.TestCase):
         self.assertIsNone(self.app.pulse_at)
         self.app._update_event("checked", self.newer, True, False)     # asked by hand: shown anyway
         self.assertEqual(self.opened, ["99.0.0"])
+
+
+class SetKey(unittest.TestCase):
+    """The Ariadne skill's key is set by pressing it in the app."""
+
+    def setUp(self):
+        import tkinter as tk
+        from types import SimpleNamespace as NS
+        from imagine_overlay import theme as T
+        from imagine_overlay.teleport import page as PG
+        self.PG = PG
+        self.root = tk.Tk()
+        self.root.withdraw()
+        T.setup(self.root)
+        self.addCleanup(self.root.destroy)
+        s = {"teleport_skill": True, "teleport_key": "", "teleport_enabled": True}
+        tab = PG.TeleportPage.__new__(PG.TeleportPage)
+        tab.app = NS(root=self.root, current="Hero", char_settings=lambda n: s, save_settings=lambda: None,
+                     settings={})
+        tab.listening, tab.loading = None, False
+        tab.v_enabled, tab.v_skill, tab.v_key = tk.BooleanVar(value=True), tk.BooleanVar(value=True), tk.StringVar()
+        tab.key_label, tab.status, tab.how = tk.Label(self.root), tk.Label(self.root), tk.Label(self.root)
+        tab.key_button = tk.Button(self.root)
+        self.tab, self.s = tab, s
+
+    def press(self, keysym, state=0):
+        from types import SimpleNamespace as NS
+        return self.tab._pressed(NS(keysym=keysym, state=state))
+
+    def test_the_key_names(self):
+        k = self.PG.key_of
+        self.assertEqual([k("4"), k("F2"), k("q"), k("Q"), k("F12")], ["4", "f2", "q", "q", "f12"])
+        for keysym in ("Escape", "Return", "space", "Tab", "Delete", "Up", "minus", "KP_1", "F13"):
+            self.assertIsNone(k(keysym), keysym)
+
+    def test_pressing_a_key_sets_it(self):
+        self.tab.listen()
+        self.assertIsNotNone(self.tab.listening)
+        self.press("Shift_L")                               # a modifier alone: still waiting
+        self.assertIsNotNone(self.tab.listening)
+        self.press("e")
+        self.assertEqual(self.s["teleport_key"], "e")
+        self.assertIsNone(self.tab.listening)               # stops listening
+        self.assertEqual(self.tab.key_label.cget("text"), "E")
+
+    def test_combinations_and_other_keys_are_refused(self):
+        self.tab.listen()
+        self.press("4", state=0x0004)                       # Ctrl+4
+        self.press("4", state=0x0001)                       # Shift+4
+        self.press("Return")
+        self.assertEqual(self.s["teleport_key"], "")
+        self.assertIsNotNone(self.tab.listening)            # still waiting for a usable key
+        self.press("F5")
+        self.assertEqual(self.s["teleport_key"], "f5")
+
+    def test_escape_cancels(self):
+        self.s["teleport_key"] = "3"
+        self.tab.v_key.set("3")
+        self.tab.listen()
+        self.press("Escape")
+        self.assertIsNone(self.tab.listening)
+        self.assertEqual(self.s["teleport_key"], "3")
+
+
+if __name__ == "__main__":
+    unittest.main()

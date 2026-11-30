@@ -1,8 +1,8 @@
 """Pop-up windows in the Dashboard theme's colours (Settings tab: Dashboard theme).
 
 The app's windows are built in its own palette (theme.py). dress(window, app) turns a pop-up
-(the buff and class pickers, quick settings, Learn a recipe, the mixing bar, the repair-kit and
-follow questions, the update, feedback and debug-dump windows) into the theme's: every colour
+(the buff and class pickers, quick settings, Learn a recipe, the mixing bar, the repair-kit
+question, the update, feedback and debug-dump windows) into the theme's: every colour
 of the app's palette becomes the theme's counterpart, buttons, boxes and lists get a copy of
 their style in the theme's colours, and headings its font. What a colour means stays (green, red,
 the inventory picture's game colours), like on the overlays (overlays/look.py).

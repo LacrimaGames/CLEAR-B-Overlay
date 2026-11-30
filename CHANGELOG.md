@@ -3,6 +3,19 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.9.2
+
+- **Two character slots.** Only two characters may be logged in at once: three clients or
+  characters at the same time is against the community guidelines and may lead to bans. The app
+  registers two characters; a third gets no overlays and no other features, and a window offers
+  to free a slot by deleting one of the two (the new one then takes it) or to leave it
+  unregistered. With more than two characters from before, a window at start asks to delete down
+  to two; until then the two played last keep their overlays and the others are locked.
+- Teleport hotbar: the Ariadne skill's key is set by pressing it (**Set key**), so remapped keys
+  work: a digit, a letter or F1 to F12. Your other clients no longer follow a warp.
+- **Activate easter egg** is off for new users, sits above Found issues? Have suggestions?, and
+  ticking it gives a hint where to find it.
+
 ## 1.9.1
 
 - A new class, **Synther / SIer / Crafter / Other**, for characters that don't fight much: it adds

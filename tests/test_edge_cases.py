@@ -638,7 +638,7 @@ class DeletingACharacter(unittest.TestCase):
             settings={"characters": {"Hero": {"level": 90}, "Other": {"level": 50}}}, current="Hero",
             root=None, saved=[], views=[], clients={})
         app.save_settings = lambda: app.saved.append(1)
-        app._client_of = lambda name: object() if logged_in else None
+        app._client_of = lambda name, locked_too=False: object() if logged_in else None
         app._refresh_view = lambda: app.views.append(app.current)
         app._layout = lambda: None
         with open(PT.path_of("Hero"), "wb") as f:
@@ -1233,10 +1233,10 @@ class EasterEgg(unittest.TestCase):
         p.play()
         self.assertFalse(any(c.startswith("play") for c in sent))
 
-    def test_the_setting_is_on_by_default_and_gates_the_sound(self):
+    def test_the_setting_is_off_by_default_and_gates_the_sound(self):
         import types
         from imagine_overlay import app as A
-        self.assertTrue(A.GLOBAL_DEFAULTS["easter_egg"])         # on by default
+        self.assertFalse(A.GLOBAL_DEFAULTS["easter_egg"])        # off by default
         played = []
         app = types.SimpleNamespace(settings={"easter_egg": False}, pipe=types.SimpleNamespace(play=lambda: played.append(1)))
         client = types.SimpleNamespace(deaths=types.SimpleNamespace(died=lambda c: True), label=lambda: "Hero")
