@@ -22,7 +22,7 @@ DEFAULT_LIST = {k: L.COLORS[k] for k in LIST_KEYS}
 # Okabe-Ito palette, which stays apart for every kind of colour blindness: running out orange
 # (not red), critical yellow, debuffs reddish purple, HP blue turning orange; and every icon
 # gets a letter tag (F.BADGES), since some of the game's icons differ only in colour.
-COLORBLIND_FLOATING = {"ok": "#56b4e9", "glow": "#e69f00", "low": "#e69f00", "blink": "#f0e442", "hp": "#3d8fd1", "hp_low": "#e69f00",
+COLORBLIND_FLOATING = {"ok": "#56b4e9", "glow": "#e69f00", "low": "#e69f00", "blink": "#f0e442", "ready": "#56b4e9", "hp": "#3d8fd1", "hp_low": "#e69f00",
                        "debuff": "#cc79a7", "reflect": "#e69f00", "weak": "#56b4e9", "reflect_bg": "#a14a00",
                        "mine": "#f0e442"}
 COLORBLIND_LIST = {"ok": "#2f8fc4", "warn": "#e69f00", "critical": "#f0e442", "missing": "#cc79a7",

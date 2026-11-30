@@ -43,6 +43,10 @@ The first tab inside the Overlays tab.
     or on both.
 - Your **classes** add their buffs by themselves. Every character picks at least one class the
   first time it shows up.
+- **Countdown sounds**: give a buff a sound of its own (the ♪ by it) and its last 5 seconds count
+  down: once at 5, twice at 4, ... five times at 1.
+- **All overlays off** (Overlays, General, or the tray icon), with or without the sounds.
+- **Windows' own sounds** instead of the app's chimes, if you like.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -84,6 +88,10 @@ if needed. This is especially useful for classes that need to keep up many short
 inside their rotation. Which buffs go here: the classes' rotation buffs, anything that lasts
 no longer than the setting *Buffs up to (seconds) are counted as rotation buffs*, and whatever you
 move here in Choose buffs (*Where*: bar, list, or both).
+
+**Skill cooldowns**: pick skills (Rotation bar tab, **Add skills...**) and they show in a row of
+their own with the time until they're ready again, read straight from the game, so your cooldown
+reduction is already counted.
 
 ### Target frame
 

@@ -64,11 +64,37 @@ KEY_NAMES = {k: k.upper() for k in S.SKILL_KEYS}
 MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Win_L", "Win_R", "Caps_Lock"}
 
 
-def key_of(keysym):
-    """The bundle's name for the key Tk calls `keysym` ("4", "F2", "q", "Q"), if it is one the
-    Ariadne skill may sit on (safety.SKILL_KEYS), else None."""
+SYMBOLS = {"equal": "=", "minus": "-", "plus": "+", "comma": ",", "period": ".", "slash": "/",
+           "backslash": "\\", "semicolon": ";", "apostrophe": "'", "quoteright": "'", "grave": "`",
+           "quoteleft": "`", "bracketleft": "[", "bracketright": "]", "space": "Space", "Prior": "Page Up",
+           "Next": "Page Down", "Insert": "Insert", "Delete": "Delete", "Home": "Home", "End": "End"}
+
+
+def key_of(keysym, keycode=None):
+    """The name the app keeps for the key Tk calls `keysym` (Windows key code `keycode`): the
+    bundle's ("4", "f2", "q") for a digit, a letter or F1-F12, else "vk:N"; None for a key the
+    Ariadne skill may not sit on (safety.skill_key_ok: Enter, Escape, Tab, modifiers...)."""
     key = str(keysym).lower()
-    return key if key in S.SKILL_KEYS else None
+    if key in S.SKILL_KEYS:
+        return key
+    if keycode:
+        key = f"vk:{int(keycode)}"
+        return key if S.skill_key_ok(key) else None
+    return None
+
+
+def key_label(keysym):
+    """How a key is shown: "=", "Num 1", "Page Up", "F13"."""
+    if keysym.startswith("KP_"):
+        rest = keysym[3:]
+        return "Num " + {"Add": "+", "Subtract": "-", "Multiply": "*", "Divide": "/", "Decimal": "."}.get(rest, rest)
+    return SYMBOLS.get(keysym, keysym if len(keysym) > 1 else keysym.upper())
+
+
+def shown_key(s):
+    """The key as the tab shows it."""
+    key = s.get("teleport_key") or ""
+    return s.get("teleport_key_name") or KEY_NAMES.get(key, "") if key.startswith("vk:") else KEY_NAMES.get(key, "")
 
 
 def entries_of(settings):
@@ -95,8 +121,9 @@ class TeleportPage:
                             "and the only key it presses is the one you name below. Hands off for the second it "
                             "takes.")
         self.v_enabled = tk.BooleanVar()
-        ttk.Checkbutton(body, text="Show the teleport hotbar", style="Card.TCheckbutton", variable=self.v_enabled,
+        ttk.Checkbutton(body, text="Enable teleport hotbar", style="Card.TCheckbutton", variable=self.v_enabled,
                         command=self.save).grid(row=2, column=0, columnspan=4, sticky="w", pady=3)
+        top_body = body
         self.v_skill = tk.BooleanVar()
         ttk.Checkbutton(body, text="I have the Ariadne skill (from Diaspora)", style="Card.TCheckbutton",
                         variable=self.v_skill, command=self.save).grid(row=3, column=0, columnspan=2, sticky="w",
@@ -148,6 +175,9 @@ class TeleportPage:
         self.chosen.bind("<Double-1>", lambda e: self.remove())
         body.columnconfigure(0, weight=1, uniform="p")
         body.columnconfigure(2, weight=1, uniform="p")
+        # what "Enable teleport hotbar" greys out while it is off
+        self.depends = [w for w in top_body.grid_slaves() if int(w.grid_info()["row"]) > 2
+                        and w is not self.status] + [body]
         self.frame.after(POLL_MS, self.poll)
 
     # ---------------------------------------------------------------- the character's settings
@@ -163,7 +193,7 @@ class TeleportPage:
         self.v_enabled.set(s["teleport_enabled"])
         self.v_skill.set(s["teleport_skill"])
         self.stop_listening()
-        self.v_key.set(KEY_NAMES.get(s["teleport_key"], ""))
+        self.v_key.set(shown_key(s))
         self.key_label.configure(text=self.v_key.get() or "none")
         self.loading = False
         self.fill_tree(s)
@@ -176,8 +206,6 @@ class TeleportPage:
             return
         s["teleport_enabled"] = bool(self.v_enabled.get())
         s["teleport_skill"] = bool(self.v_skill.get())
-        key = self.v_key.get().lower()
-        s["teleport_key"] = key if key in S.SKILL_KEYS else ""
         self.app.save_settings()
         self.show_how(s)
 
@@ -218,23 +246,28 @@ class TeleportPage:
             self.status.configure(text="The app can only press single keys, not combinations with Shift, Ctrl "
                                        "or Alt: put the skill on a key of its own.", fg=T.RED)
             return "break"
-        key = key_of(e.keysym)
+        key = key_of(e.keysym, getattr(e, "keycode", None))
         if key is None:
-            self.status.configure(text=f"{e.keysym} can't be used: pick a letter, a digit or F1 to F12.",
-                                  fg=T.RED)
+            self.status.configure(text=f"{key_label(e.keysym)} can't be used (Enter, Escape, Tab and Shift, Ctrl "
+                                       "or Alt alone can't): put the skill on another key.", fg=T.RED)
             return "break"
-        self.v_key.set(KEY_NAMES[key])
+        name = KEY_NAMES.get(key) or key_label(e.keysym)
+        s = self.settings()
+        if s is not None:
+            s["teleport_key"], s["teleport_key_name"] = key, name
+        self.v_key.set(name)
         self.stop_listening()
-        self.status.configure(text=f"The Ariadne skill's key: {KEY_NAMES[key]}", fg=T.TEXT)
+        self.status.configure(text=f"The Ariadne skill's key: {name}", fg=T.TEXT)
         self.save()
         return "break"
 
     def show_how(self, s):
-        self.key_button.configure(state="normal" if s["teleport_skill"] else "disabled")
+        T.set_enabled(self.depends, s["teleport_enabled"])
+        self.key_button.configure(state="normal" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         if s["teleport_skill"] and not s["teleport_key"]:
             text = "Click Set key, then press the key your Ariadne skill is on."
         elif s["teleport_skill"]:
-            text = (f"It presses {s['teleport_key'].upper()} to open the destination list: keep the Ariadne skill "
+            text = (f"It presses {shown_key(s)} to open the destination list: keep the Ariadne skill "
                     "there.")
         else:
             text = ("It uses an Ariadne's Thread from your inventory. Without one, or if yours has expired, it "
@@ -438,7 +471,8 @@ class TeleportPage:
 
         def work():
             try:
-                result = core.run(self.game(client), place, key, pid=pid)
+                result = core.run(self.game(client), place, key, pid=pid,
+                                  double=self.app.settings.get("teleport_double_click", True))
             except Exception as e:
                 log.exception("teleport crashed")
                 result = (False, f"{type(e).__name__}: {e}")
@@ -451,6 +485,11 @@ class TeleportPage:
     def done(self, client, place, result):
         self.running = None
         ok, data = result
+        if not ok and data == core.NO_DOUBLE_CLICK:       # this PC: one click and Warp from now on
+            self.app.settings["teleport_double_click"] = False
+            self.app.save_settings()
+            data = ("Windows didn't take the double click on this PC: from now on the hotbar picks the place "
+                    "and presses Warp. Click the place again")
         if ok:
             s = self.app.char_settings(client.name)
             seen = [[n, h] for n, h in data]

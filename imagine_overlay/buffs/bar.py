@@ -7,11 +7,29 @@ while its buff is off. A buff goes here on its own once its full duration is kno
 the buff picker can send any buff here, or keep it in the list. Its gear sets the icon and text
 sizes.
 """
-from ..overlays.floating import COLORS, Floating, seconds_text  # noqa: F401  (seconds_text: used by tests)
+import math
+
+from .. import cooldowns as CD
+from ..overlays.floating import COLORS, Floating, seconds_text
 from .presets import in_rotation
 
 GLOW_BELOW = 3.0          # seconds: the icon's frame turns red and blinks
+SOON = 3.0                # seconds: a skill's cooldown is nearly over (orange)
 PAD, GAP = 6, 8
+
+
+def sweep(x, y, size, share):
+    """The polygon over the part of a `size` square icon at (x, y) still cooling down: `share`
+    of a turn, clockwise from twelve o'clock (what is left of the cooldown)."""
+    cx, cy, half = x + size / 2, y + size / 2, size / 2
+    points = [cx, cy]
+    steps = max(2, int(72 * share))
+    for i in range(steps + 1):
+        a = 2 * math.pi * share * i / steps
+        dx, dy = math.sin(a), -math.cos(a)
+        t = half / max(abs(dx), abs(dy))          # to the square's edge
+        points += [cx + dx * t, cy + dy * t]
+    return points
 
 
 def on_bar(row, settings):
@@ -42,12 +60,45 @@ class RotationBar(Floating):
     def __init__(self, overlay):
         super().__init__(overlay)
         self.rows = []         # [(who, [Row])]
+        self.skill_items = []  # [(skill, name, icon, seconds left, full cooldown, about)]: the skill row
 
     def enabled(self):
         return self.settings()["bar_enabled"]
 
     def has_content(self):
-        return any(rows for _, rows in self.rows)
+        return any(rows for _, rows in self.rows) or bool(self.skill_items)
+
+    def cooldowns(self):
+        """The tracked skills (Rotation bar tab) with their time left, as the game counts it."""
+        s = self.settings()
+        skills = list(s.get("cooldown_skills") or [])
+        if not (skills and s.get("cooldown_enabled", True)):
+            return []
+        client = self.overlay.client
+        try:
+            left = CD.left_of(client, skills)
+        except Exception:
+            return []
+        learned = getattr(self.app, "cooldowns", None)
+        out = []
+        for n in skills:
+            if n not in left:
+                continue
+            if learned is not None:
+                learned.observe(n, left[n])
+            full = learned.full.get(n) if learned is not None else None
+            out.append((n, CD.name_of(self.app, client, n), CD.icon_of(client, n), left[n], full,
+                        CD.about_of(client, n)))
+        if learned is not None:
+            learned.save()
+        return out
+
+    def show(self):
+        try:
+            self.skill_items = self.cooldowns()
+        except Exception:
+            self.skill_items = []
+        super().show()
 
     def _dims(self):
         s = self.settings()
@@ -58,7 +109,10 @@ class RotationBar(Floating):
 
     def size(self):
         icon, small, row_h, cell = self._dims()
-        lines = [rows for _, rows in self.rows if rows] or [[]]
+        lines = [rows for _, rows in self.rows if rows]
+        if self.skill_items:
+            lines.append(self.skill_items)
+        lines = lines or [[]]
         most = max(max(len(r) for r in lines), 3 if not self.has_content() else 1)
         return most * cell - GAP + 2 * PAD, len(lines) * row_h + 2 * PAD
 
@@ -87,6 +141,33 @@ class RotationBar(Floating):
             if who == "partner":
                 self.text(c, PAD + 4, y + 6, "P", COLORS["text"], self.font(8, True))
             y += row_h
+        if self.skill_items:
+            self._paint_skills(c, y, icon, small, cell)
+
+    def _paint_skills(self, c, y, icon, small, cell):
+        """The tracked skills: lit with a green frame while ready; while cooling down, a dark
+        sweep over what is left of the cooldown and the seconds left (orange in the last ones)."""
+        big = self.font(max(8, icon // 3), True)
+        x = PAD
+        for n, name, icon_no, left, full, about in self.skill_items:
+            ix = x + (cell - GAP - icon) // 2
+            c.create_image(ix, y, image=self.app.skill_icon(icon_no, icon), anchor="nw")
+            cooling = left > 0.05
+            soon = cooling and left <= SOON
+            if cooling:
+                share = min(1.0, left / full) if full else 1.0
+                c.create_polygon(*sweep(ix, y, icon, share), fill="#000000", stipple="gray50", outline="")
+                self.text(c, ix + icon / 2, y + icon / 2, seconds_text(left),
+                          COLORS["low"] if soon else COLORS["text"], big)
+                frame = COLORS["low"] if soon else COLORS["off"]
+            else:
+                frame = COLORS["ready"]
+                self.text(c, ix + icon / 2, y + icon + 5 + small.metrics("linespace") / 2, "ready",
+                          COLORS["ready"], small)
+            c.create_rectangle(ix - 1, y - 1, ix + icon, y + icon, outline=frame, width=1 if cooling else 2)
+            self.hits.append((ix - 2, y - 2, ix + icon + 2, y + icon + 2, ("cooldown", name, about),
+                              left if cooling else None))
+            x += cell
 
     def show_rows(self, rows):
         self.rows = rows

@@ -694,6 +694,111 @@ class UpdatePulse(unittest.TestCase):
         self.assertEqual(self.opened, ["99.0.0"])
 
 
+class AnyKey(unittest.TestCase):
+    """The Ariadne skill can sit on any key (the game lets players remap them all), but Enter,
+    Escape, Tab and Shift, Ctrl, Alt or the Windows keys alone."""
+
+    def test_which_keys(self):
+        from imagine_overlay import safety as S
+        from imagine_overlay.teleport import page as PG
+        self.assertEqual(PG.key_of("equal", 187), "vk:187")
+        self.assertEqual(PG.key_of("KP_1", 97), "vk:97")
+        self.assertEqual(PG.key_of("q", 81), "q")                    # (named: the bundle presses it)
+        for keysym, vk in (("Return", 13), ("Tab", 9), ("Shift_L", 16), ("Win_L", 91), ("BackSpace", 8)):
+            self.assertIsNone(PG.key_of(keysym, vk), keysym)
+        self.assertEqual([PG.key_label(k) for k in ("equal", "KP_1", "Prior", "F13")], ["=", "Num 1", "Page Up", "F13"])
+        self.assertTrue(S.skill_key_ok("vk:187"))
+        for bad in ("vk:13", "vk:27", "vk:1", "vk:x", "vk:999", "enter", "escape"):
+            self.assertFalse(S.skill_key_ok(bad), bad)
+
+    def test_a_key_by_its_code_is_pressed_here(self):
+        import types
+        from imagine_overlay import safety as S
+        pressed = []
+        real = S._press_vk
+        S._press_vk = lambda vk: pressed.append(vk)
+        self.addCleanup(setattr, S, "_press_vk", real)
+        inp = S.TeleportInput.__new__(S.TeleportInput)
+        inp._inp = types.SimpleNamespace(press_key=lambda key: pressed.append(key))
+        inp.press_skill("vk:187")
+        inp.press_skill("0")
+        self.assertEqual(pressed, [187, "0"])
+        with self.assertRaises(S.Forbidden):
+            inp.press_skill("vk:13")
+
+
+class NoDoubleClick(unittest.TestCase):
+    def test_a_double_click_windows_didnt_take_switches_to_click_and_warp(self):
+        import types
+        from imagine_overlay.teleport import core, page as PG
+        real = core.Teleporter.warp
+        core.Teleporter.warp = lambda self, place, key="", double=True: (_ for _ in ()).throw(core.NoDoubleClick("x"))
+        self.addCleanup(setattr, core.Teleporter, "warp", real)
+        g = types.SimpleNamespace(m=None)
+        real_gui = core.I.Gui
+        core.I.Gui = lambda m: None
+        self.addCleanup(setattr, core.I, "Gui", real_gui)
+        self.assertEqual(core.run(g, ("Home III", "Terminal")), (False, core.NO_DOUBLE_CLICK))
+        told = []
+        tab = PG.TeleportPage.__new__(PG.TeleportPage)
+        tab.app = types.SimpleNamespace(settings={}, save_settings=lambda: None)
+        tab.tell = lambda client, text, failed=False: told.append(text)
+        tab.running = object()
+        try:
+            tab.done(types.SimpleNamespace(name="Hero", label=lambda: "Hero"), ("Home III", "Terminal"),
+                     (False, core.NO_DOUBLE_CLICK))
+        except Exception:
+            pass
+        self.assertFalse(tab.app.settings["teleport_double_click"])
+
+
+class F10MenuMode(unittest.TestCase):
+    """F10 is Windows' menu key: after pressing it, the game's menu mode is ended (else it swallows
+    the next click: a warp with the skill on F10 stopped with "Windows took no input")."""
+
+    def test_f10_ends_menu_mode_and_other_keys_dont_look(self):
+        import types
+        from imagine_overlay import safety as S, winutil
+        pressed, looked = [], []
+        real = winutil.leave_menu_mode
+        winutil.leave_menu_mode = lambda: looked.append(1) or True
+        self.addCleanup(setattr, winutil, "leave_menu_mode", real)
+        inp = S.TeleportInput.__new__(S.TeleportInput)
+        inp._inp = types.SimpleNamespace(press_key=lambda key: pressed.append(key))
+        inp.press_skill("f10")
+        inp.press_skill("4")
+        self.assertEqual(pressed, ["f10", "4"])
+        self.assertEqual(len(looked), 1)                 # only after F10, once it was found
+
+    def test_leaving_menu_mode_only_when_in_it(self):
+        from imagine_overlay import winutil
+        real = winutil.user32
+        posted = []
+
+        class Fake:
+            def GetForegroundWindow(self):
+                return 42
+
+            def GetWindowThreadProcessId(self, hwnd, pid):
+                return 7
+
+            def GetGUIThreadInfo(self, thread, info):
+                info._obj.flags = self.flags
+                return 1
+
+            def PostMessageW(self, hwnd, msg, w, l):
+                posted.append(msg)
+                return 1
+        fake = Fake()
+        winutil.user32 = fake
+        self.addCleanup(setattr, winutil, "user32", real)
+        fake.flags = 0
+        self.assertFalse(winutil.leave_menu_mode())
+        fake.flags = winutil.GUI_INMENUMODE
+        self.assertTrue(winutil.leave_menu_mode())
+        self.assertEqual(posted, [winutil.WM_CANCELMODE])
+
+
 class SetKey(unittest.TestCase):
     """The Ariadne skill's key is set by pressing it in the app."""
 
@@ -715,6 +820,7 @@ class SetKey(unittest.TestCase):
         tab.v_enabled, tab.v_skill, tab.v_key = tk.BooleanVar(value=True), tk.BooleanVar(value=True), tk.StringVar()
         tab.key_label, tab.status, tab.how = tk.Label(self.root), tk.Label(self.root), tk.Label(self.root)
         tab.key_button = tk.Button(self.root)
+        tab.depends = []
         self.tab, self.s = tab, s
 
     def press(self, keysym, state=0):
@@ -753,6 +859,13 @@ class SetKey(unittest.TestCase):
         self.press("F10", state=0x20000)                    # (Windows: a system key)
         self.assertEqual(self.s["teleport_key"], "f10")
         self.assertEqual(self.root.bind_all("<Key-F10>"), before)
+
+    def test_any_other_key_by_its_code(self):
+        from types import SimpleNamespace as NS
+        self.tab.listen()
+        self.tab._pressed(NS(keysym="equal", state=0, keycode=187))
+        self.assertEqual((self.s["teleport_key"], self.s["teleport_key_name"]), ("vk:187", "="))
+        self.assertEqual(self.tab.key_label.cget("text"), "=")
 
     def test_escape_cancels(self):
         self.s["teleport_key"] = "3"

@@ -77,9 +77,87 @@ def check(file):
     return None
 
 
+COUNTDOWN_FROM = 5      # a buff's own sound counts down its last seconds: 1 play at 5 left, 2 at 4 ...
+
+
+def countdown(left):
+    """(plays, milliseconds apart) for the second a buff is in, `left` seconds before it ends: 5 left
+    plays once, 4 twice 500 ms apart, 3 three times 333 ms apart, 2 four times, 1 five times 200 ms
+    apart; None outside the last 5 seconds."""
+    import math
+    second = math.ceil(left)
+    if not 1 <= second <= COUNTDOWN_FROM:
+        return None
+    plays = COUNTDOWN_FROM + 1 - second
+    return plays, 1000 // plays
+
+
+# "Use Windows' sounds instead of the app's chimes" (Buffs tab, Sounds; for all characters): one of
+# Windows' own sounds for each kind (picked from the list Windows' Sound settings have), played by
+# its name ("SystemAsterisk", "Notification.Reminder"...).
+WINDOWS = {"on": False, "low": "SystemAsterisk", "ended": "SystemExclamation"}
+WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand"}
+_listed = []
+
+
+def windows_sounds():
+    """[(name as Windows' Sound settings show it, its event name)] of the sounds set on this PC,
+    by name: the events of the default scheme that have a sound file."""
+    if _listed:
+        return _listed[0]
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"AppEvents\Schemes\Apps\.Default") as events:
+            i = 0
+            while True:
+                try:
+                    event = winreg.EnumKey(events, i)
+                except OSError:
+                    break
+                i += 1
+                try:
+                    with winreg.OpenKey(events, event + r"\.Current") as current:
+                        if not winreg.QueryValue(current, None):
+                            continue
+                except OSError:
+                    continue
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "AppEvents\\EventLabels\\" + event) as label:
+                        name = winreg.QueryValue(label, None)
+                except OSError:
+                    name = ""
+                if not name or name.startswith("@"):            # (a pointer into a DLL: its key instead)
+                    name = event.replace("Notification.", "").replace("System", "")
+                out.append((name, event))
+    except Exception as e:
+        log.warning("can't list Windows' sounds: %s", e)
+    out.sort(key=lambda p: p[0].lower())
+    for kind, event in (("low", "SystemAsterisk"), ("ended", "SystemExclamation")):
+        if not any(e == event for _, e in out):
+            out.append((event.replace("System", ""), event))
+    _listed.append(out)
+    return out
+
+
+def play_windows(event):
+    """One of Windows' sounds, by its event name."""
+    try:
+        winsound.PlaySound(event, winsound.SND_ALIAS | winsound.SND_ASYNC)
+    except Exception as e:
+        log.warning("can't play Windows' %s sound: %s", event, e)
+
+
 def play(kind, custom=""):
     """Play `kind` ("low", "ended" or "failed") without waiting for it to finish: the user's own `custom`
     .wav file if one is set and still there, else the built-in chime."""
+    if not (custom and not _remote(custom) and os.path.isfile(custom)) and WINDOWS["on"]:
+        try:
+            winsound.PlaySound(WINDOWS.get(kind) or WINDOWS_SOUNDS.get(kind, "SystemAsterisk"),
+                               winsound.SND_ALIAS | winsound.SND_ASYNC)
+            return
+        except Exception as e:
+            log.warning("can't play Windows' %s sound: %s", kind, e)
     file = custom if custom and not _remote(custom) and os.path.isfile(custom) else path(kind)
     try:
         winsound.PlaySound(file, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)

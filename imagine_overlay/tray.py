@@ -52,7 +52,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 CALLBACK = WM_APP + 1
 SHOW = WM_APP + 2          # from a second copy of the app: show this copy's window instead
-OPEN, QUIT = 1, 2
+OPEN, QUIT, OVERLAYS = 1, 2, 3
 CLASS_NAME = "CLEARBOverlayTray"
 
 ICON_PATH = asset("clear-b.ico")
@@ -83,7 +83,8 @@ class Tray:
     def __init__(self, tooltip):
         self.tooltip = tooltip
         self.icon_path = ICON_PATH
-        self.events = queue.Queue()          # "open", "quit", "toggle"
+        self.events = queue.Queue()          # "open", "quit", "toggle", "overlays"
+        self.overlays_on = True              # what the menu says (Hide / Show the overlays)
         self.hwnd = None
         self.shown = False
         self._ready = threading.Event()
@@ -151,6 +152,7 @@ class Tray:
     def _menu(self):
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING, OPEN, f"Open {self.tooltip}")
+        user32.AppendMenuW(menu, MF_STRING, OVERLAYS, "Hide the overlays" if self.overlays_on else "Show the overlays")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, QUIT, "Quit")
         point = W.POINT()
@@ -162,6 +164,8 @@ class Tray:
         user32.DestroyMenu(menu)
         if choice == OPEN:
             self.events.put("open")
+        elif choice == OVERLAYS:
+            self.events.put("overlays")
         elif choice == QUIT:
             self.events.put("quit")
 

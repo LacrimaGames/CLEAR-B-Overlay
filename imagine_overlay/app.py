@@ -49,7 +49,7 @@ from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
-from . import enemy_casts as EC, popups, previews as PV, slots as SL
+from . import cooldowns as CD, enemy_casts as EC, popups, previews as PV, slots as SL
 from .mixer.page import MixerPage
 from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
@@ -74,6 +74,12 @@ GLOBAL_DEFAULTS = {
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
+    "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
+    "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
+    "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
+    "windows_sounds": False,           # Windows' own sounds instead of the app's chimes (Buffs tab, Sounds)
+    "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
+    "windows_sound_ended": "SystemExclamation", # ... and for one that has run out
     "color_warn": "",                  # the colour of buffs running low ("": the overlays' own, orange)
     "color_blink": "",                 # ... and of those about to end, blinking ("": red)
     "easter_egg": False,               # a falling metal pipe when your character or demon dies (easter_egg.py)
@@ -124,6 +130,10 @@ CHARACTER_DEFAULTS = {
     "party_names": False,      # the party frames' buffs with their names
     "target_names": False,     # the target frame's effects with their names, one per line
     "target_style": "slim",    # the target frame's look: "slim", "cast" (on top) or "minimal"
+    "cooldown_enabled": True,  # the rotation bar's skill row: the tracked skills' cooldowns (cooldowns.py)
+    "repair_button": True,     # the Repair All button in repair windows (Repair tab)
+    "buff_sounds": {},         # {"status ID": a .wav, or "" for the chime}: counts down its last 5 seconds
+    "cooldown_skills": [],     # ... the skills tracked, by number, in their order
     "party_width": 200, "party_icon": 20, "party_text": 9,
     # the equipment durability overlay, and when a piece warns (gear.warn_at): at a durability
     # left, by its maximum (up to 15, 16 to 25, 26 to 39, 40 and more)
@@ -133,6 +143,7 @@ CHARACTER_DEFAULTS = {
     # opens (an Ariadne's Thread, or the Ariadne skill on a skill-bar key), and this character's
     # own destination list as last seen in the game ([[name, is a group heading], ...])
     "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
+    "teleport_key_name": "",   # how its key is shown ("=", "Num 1"), for one pressed by its key code
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
@@ -193,7 +204,7 @@ def _clean(key, value):
         return value if value in OFF_MODES else "all"
     if key in CHOICES:
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
-    if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")):
+    if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")) or key == "cooldown_skills":
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "buff_place":
         return {str(k): v for k, v in value.items()
@@ -206,7 +217,7 @@ def _clean(key, value):
     if key == "teleport_places":
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
-        return value if value in SKILL_KEYS else ""
+        return value if S.skill_key_ok(value) else ""
     if key == "teleport_list":
         return [[str(v[0]), bool(v[1])] for v in value if isinstance(v, list) and len(v) == 2
                 and isinstance(v[0], str) and isinstance(v[1], bool)]
@@ -447,6 +458,7 @@ class App:
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
         self.casts = types.SimpleNamespace(book=EC.SkillBook(), learned=EC.Learned())   # enemy casts
+        self.cooldowns = CD.Learned()            # skills' full cooldowns (the rotation bar's skill row)
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
         self.pipe = EE.Pipe()                    # the easter egg's sound
@@ -488,6 +500,7 @@ class App:
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
+            self.tray.overlays_on = bool(self.settings.get("overlays_on", True))
             # Minimizing sends the window to the tray (the icon there brings it back).
             self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
                            and self.root.after(0, self.root.withdraw))
@@ -574,6 +587,7 @@ class App:
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
         self.ov_vars = {}                 # settings shown on the Overlays tab
+        self.enable_groups = {}           # {"Enable ..." settings key: the widgets it greys out}
         self.dashboard = Dashboard(self, main)
         self.pages = {"home": self.dashboard.frame, "overlays": self._build_overlays_page(main),
                       "repair": self._build_repair_page(main)}
@@ -636,6 +650,33 @@ class App:
 
         self.v_sound = tk.BooleanVar()
         body = self._section(left, "Sounds")
+        self.v_windows_sounds = tk.BooleanVar(value=self.settings.get("windows_sounds", False))
+        sounds.WINDOWS["on"] = bool(self.settings.get("windows_sounds", False))
+        ttk.Checkbutton(body, text="Use Windows' sounds instead of the app's chimes",
+                        style="Card.TCheckbutton", variable=self.v_windows_sounds,
+                        command=lambda: self._toggle_app_option("windows_sounds", self.v_windows_sounds)).grid(
+            row=9, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.win_sound_rows = tk.Frame(body, bg=T.CARD)
+        self.win_sound_rows.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        listed = sounds.windows_sounds()
+        names = {event: name for name, event in listed}
+        self.v_win_sounds = {}
+        for i, (kind, title) in enumerate((("low", "Running low"), ("ended", "Ended"))):
+            T.label(self.win_sound_rows, title).grid(row=i, column=0, sticky="w", pady=2)
+            event = self.settings.get(f"windows_sound_{kind}") or sounds.WINDOWS[kind]
+            sounds.WINDOWS[kind] = event
+            var = tk.StringVar(value=names.get(event, event))
+            box = ttk.Combobox(self.win_sound_rows, textvariable=var, state="readonly", width=28,
+                               values=[name for name, _ in listed])
+            box.grid(row=i, column=1, sticky="w", padx=(10, 0), pady=2)
+            box.bind("<<ComboboxSelected>>", lambda e, k=kind: self._pick_windows_sound(k))
+            ttk.Button(self.win_sound_rows, text="▶", style="Small.TButton",
+                       command=lambda k=kind: sounds.play_windows(sounds.WINDOWS[k])).grid(
+                row=i, column=2, sticky="w", padx=(6, 0))
+            self.v_win_sounds[kind] = var
+        T.paragraph(body, "A sound file you chose above still wins. For all characters.",
+                    fg=T.FAINT, font=T.FONT_SMALL).grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        T.set_enabled([self.win_sound_rows], bool(self.settings.get("windows_sounds", False)))
         ttk.Checkbutton(body, text="Play sounds for watched buffs", style="Card.TCheckbutton",
                         variable=self.v_sound, command=self._save_form).grid(
             row=1, column=0, columnspan=4, sticky="w", pady=(4, 2))
@@ -678,28 +719,34 @@ class App:
                              "A button next to Repair in any repair window. It repairs every item the "
                              "window offers, one by one, and checks each payment.")
         self.v_max, self.v_close = tk.StringVar(), tk.BooleanVar()
-        T.label(body, "Stop once it has spent").grid(row=2, column=0, sticky="w", pady=(6, 3))
+        self.v_repair_on = tk.BooleanVar()
+        ttk.Checkbutton(body, text="Enable Repair All button", style="Card.TCheckbutton",
+                        variable=self.v_repair_on, command=self._save_form).grid(row=2, column=0, columnspan=2,
+                                                                                 sticky="w", pady=3)
+        T.label(body, "Stop once it has spent").grid(row=3, column=0, sticky="w", pady=(6, 3))
         spent = tk.Frame(body, bg=T.CARD)
-        spent.grid(row=2, column=1, sticky="e", pady=(6, 3))
+        spent.grid(row=3, column=1, sticky="e", pady=(6, 3))
         e = ttk.Entry(spent, textvariable=self.v_max, width=14, justify="right")
         e.pack(side="left")
         e.bind("<FocusOut>", lambda _: self._save_form())
         e.bind("<Return>", lambda _: self._save_form())
         T.label(spent, "Macca", fg=T.MUTED).pack(side="left", padx=(6, 0))
         ttk.Checkbutton(body, text="Close the repair window afterwards", style="Card.TCheckbutton",
-                        variable=self.v_close, command=self._save_form).grid(row=3, column=0, columnspan=2,
+                        variable=self.v_close, command=self._save_form).grid(row=4, column=0, columnspan=2,
                                                                              sticky="w", pady=3)
         self.v_only_low = tk.BooleanVar()
         ttk.Checkbutton(body, text="Only repair pieces at or below their warning (see Equipment durability)",
                         style="Card.TCheckbutton", variable=self.v_only_low, command=self._save_form).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=3)
+            row=5, column=0, columnspan=2, sticky="w", pady=3)
         body.columnconfigure(0, weight=1)
+        self.enable_groups["repair_button"] = self._below(body, 2)
         body = self._section(content, "Equipment durability",
                              "The durability overlay over the game lists every item with a durability; a "
                              "piece warns (blinking, in red) once its durability is at or below its "
                              "warning, which depends on the piece's maximum durability. The list's "
                              "Restore durability with Repair kits uses your kits right away.")
         self.v_gear_on = tk.BooleanVar()
+
         ttk.Checkbutton(body, text="Enable Equipment Durability overlay", style="Card.TCheckbutton",
                         variable=self.v_gear_on, command=self._save_form).grid(row=2, column=0, columnspan=2,
                                                                                sticky="w", pady=(6, 0))
@@ -719,6 +766,7 @@ class App:
             e.bind("<Return>", lambda _: self._save_form())
             T.label(line, f"/  {text}", fg=T.MUTED).pack(side="left", padx=(8, 0))
         body.columnconfigure(0, weight=1)
+        self.enable_groups["gear_enabled"] = self._below(body, 2)
         body = self._section(content, "Repair kits",
                              "A repair can fail on single durability points, and each failed point "
                              "lowers the item's maximum durability. Repair kits win it back. Using one "
@@ -857,6 +905,7 @@ class App:
         self.v_close.set(s["close_after"])
         self.v_only_low.set(s["repair_only_low"])
         self.v_gear_on.set(s["gear_enabled"])
+        self.v_repair_on.set(s.get("repair_button", True))
         for key, var in self.v_gear.items():
             var.set(str(s[key]))
         self.v_kits.set(s["kits_after_repair"])
@@ -1024,7 +1073,7 @@ class App:
                      for who, _, enabled in lists),
                tuple(s["buff_show_off"]), tuple(sorted(s["buff_place"].items())), s["bar_enabled"],
                s["bar_max_seconds"], s["party_enabled"], tuple(s["buff_watch_party"]),
-               tuple(sid for sid in watched if self.durations.full(sid)))
+               tuple(sid for sid in watched if self.durations.full(sid)), tuple(sorted(s.get("buff_sounds", {}).items())))
         if key == self.watch_key:
             return
         self.watch_key = key
@@ -1056,12 +1105,55 @@ class App:
                         tags.append(("reminder", T.MUTED))
                     if not full:
                         tags.append(("no bar yet", T.FAINT))
+                own = s.get("buff_sounds", {}).get(str(sid))
+                note = T.label(line, "♪", fg=T.ACCENT_HI if own is not None else T.FAINT,
+                               font=("Segoe UI Symbol", 10), cursor="hand2")
+                note.pack(side="right", padx=(8, 0))
+                note.bind("<Button-1>", lambda e, k=sid: self._buff_sound_menu(e, k))
                 for text, color in reversed(tags):
                     T.label(line, text, fg=color, font=T.FONT_SMALL).pack(side="right", padx=(8, 0))
         if s["party_enabled"] and s["buff_watch_party"]:
             T.label(self.watch_box, "PARTY", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(6, 2))
             names = [(table[sid].name if sid in table else f"Status {sid}") for sid in s["buff_watch_party"]]
             T.paragraph(self.watch_box, ", ".join(names), fg=T.MUTED, font=T.FONT_SMALL).pack(fill="x")
+
+    def _buff_sound_menu(self, e, sid):
+        """The ♪ by a watched buff: a sound of its own that counts down its last 5 seconds."""
+        s = self.char_settings(self.current)
+        chosen = s.setdefault("buff_sounds", {})
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="Count down its last 5 seconds with the chime",
+                         command=lambda: self._set_buff_sound(sid, ""))
+        menu.add_command(label="Count down with a sound file...", command=lambda: self._choose_buff_sound(sid))
+        if str(sid) in chosen:
+            menu.add_command(label="Play it", command=lambda: sounds.play("low", chosen.get(str(sid), "")))
+            menu.add_separator()
+            menu.add_command(label="No countdown", command=lambda: self._set_buff_sound(sid, None))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _choose_buff_sound(self, sid):
+        path = filedialog.askopenfilename(parent=self.root, title="A sound for this buff's countdown",
+                                          filetypes=[("WAV sound", "*.wav")])
+        if not path:
+            return
+        problem = sounds.check(path)
+        if problem:
+            messagebox.showerror(APP_NAME, f"Can't use this file:\n\n{problem}", parent=self.root)
+            return
+        self._set_buff_sound(sid, path)
+
+    def _set_buff_sound(self, sid, path):
+        chosen = self.char_settings(self.current).setdefault("buff_sounds", {})
+        if path is None:
+            chosen.pop(str(sid), None)
+        else:
+            chosen[str(sid)] = path
+            sounds.play("low", path)
+        self.save_settings()
+        self._refresh_view()
 
     # ------------------------------------------------------------ saving the form
 
@@ -1074,6 +1166,7 @@ class App:
         s["close_after"] = bool(self.v_close.get())
         s["repair_only_low"] = bool(self.v_only_low.get())
         s["gear_enabled"] = bool(self.v_gear_on.get())
+        s["repair_button"] = bool(self.v_repair_on.get())
         for key, var in self.v_gear.items():
             s[key] = max(1, min(GEAR_WARN_LIMITS[key], number(var.get(), s[key], units=False)))
             var.set(str(s[key]))
@@ -1084,6 +1177,7 @@ class App:
         self.v_max.set(f"{s['max_macca']:,}")
         self.save_settings()
         self._show_sounds()          # the "when" text follows the red threshold
+        self._apply_enabled()
 
     def _toggle_unlock(self):
         """Unlock (or lock) the shown character's overlays for dragging."""
@@ -1189,7 +1283,22 @@ class App:
                 e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
             self.ov_vars[key] = (kind, var)
         body.columnconfigure(0, weight=1)
+        first, kind = options[0][0], options[0][1]
+        if kind == "check" and first.endswith("_enabled"):       # "Enable ...": the rest depends on it
+            self.enable_groups[first] = self._below(body, 2)
         return body
+
+    def _below(self, body, row):
+        """The widgets in a card under grid row `row` (what its "Enable ..." tick greys out)."""
+        return [w for w in body.grid_slaves() if int(w.grid_info()["row"]) > row]
+
+    def _apply_enabled(self):
+        """Grey out the options under each "Enable ..." that is unticked."""
+        if not self.current:
+            return
+        s = self.char_settings(self.current)
+        for key, widgets in self.enable_groups.items():
+            T.set_enabled(widgets, bool(s.get(key, True)))
 
     # its own tabs: one per overlay (its settings, and a preview of it), and General
     OVERLAY_TABS = (("buffs", "Buffs"), ("list", "Buff list"), ("bar", "Rotation bar"), ("target", "Target frame"),
@@ -1215,6 +1324,8 @@ class App:
             left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
             right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
             self._option_card(left, title, text, options)
+            if key == "bar":
+                self._build_cooldowns_card(left)
             body = self._section(right, "Preview", "How it looks in the game with these settings, with "
                                                     "made-up buffs.")
             scene = tk.Frame(body, bg=PV.SCENE, padx=16, pady=16)
@@ -1273,6 +1384,18 @@ class App:
                           "left. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
+        body = self._section(mouse, "All overlays", "Every overlay over the game, for all characters. The "
+                                                    "app's icon in the notification area has the same switch.")
+        self.v_overlays_on = tk.BooleanVar(value=self.settings.get("overlays_on", True))
+        ttk.Checkbutton(body, text="Show the overlays", style="Card.TCheckbutton", variable=self.v_overlays_on,
+                        command=lambda: self._set_overlays(self.v_overlays_on.get())).grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
+        self.v_hidden_sounds = tk.BooleanVar(value=self.settings.get("sounds_when_hidden", True))
+        ttk.Checkbutton(body, text="Play sounds even while all overlays are hidden", style="Card.TCheckbutton",
+                        variable=self.v_hidden_sounds,
+                        command=lambda: self._toggle_app_option("sounds_when_hidden", self.v_hidden_sounds)).grid(
+            row=3, column=0, sticky="w", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
         body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
                                                   "window is in front.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
@@ -1308,6 +1431,8 @@ class App:
         """The colour picker for buffs running low ("warn") or about to end ("blink"); for all
         characters."""
         from tkinter import colorchooser
+        if getattr(self.color_swatches[key], "greyed", False):
+            return
         current = self.color_swatches[key].cget("bg")
         title = "Colour of buffs running low" if key == "warn" else "Colour of buffs about to end (blinking)"
         picked = colorchooser.askcolor(color=current, title=title, parent=self.root)[1]
@@ -1320,11 +1445,93 @@ class App:
         self._draw_preview()
 
     def _default_colors(self):
+        if getattr(self.color_swatches.get("blink"), "greyed", False):
+            return
         self.settings["color_warn"] = self.settings["color_blink"] = ""
         self.save_settings()
         self.apply_overlay_look()
         self._show_colors()
         self._draw_preview()
+
+    # ------------------------------------------------------------ the rotation bar's skill cooldowns
+
+    def _build_cooldowns_card(self, parent):
+        body = self._section(parent, "Skill cooldowns",
+                             "Skills you pick show on the rotation bar, in a row of their own, with how long "
+                             "until they can be used again: the time the game itself counts, with your "
+                             "cooldown reduction in it.")
+        var = tk.BooleanVar()
+        ttk.Checkbutton(body, text="Enable skill cooldowns on the rotation bar", style="Card.TCheckbutton",
+                        variable=var, command=lambda: self._save_overlay("cooldown_enabled")).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=2)
+        self.ov_vars["cooldown_enabled"] = ("check", var)
+        style = ttk.Style(self.root)
+        style.configure("Cooldowns.Treeview", rowheight=24)
+        self.cd_list = ttk.Treeview(body, show="tree", height=5, selectmode="browse", style="Cooldowns.Treeview")
+        self.cd_list.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        self.cd_list.bind("<Double-1>", lambda e: self._remove_cooldown())
+        side = tk.Frame(body, bg=T.CARD)
+        side.grid(row=3, column=1, sticky="n", padx=(8, 0), pady=(6, 0))
+        from . import skill_picker
+        for text, command in (("Add skills...", lambda: skill_picker.open_picker(self)),
+                              ("Remove", self._remove_cooldown), ("Up", lambda: self._move_cooldown(-1)),
+                              ("Down", lambda: self._move_cooldown(1))):
+            ttk.Button(side, text=text, style="Small.TButton", command=command, width=11).pack(pady=2)
+        T.paragraph(body, "The full cooldown, for the sweep over the icon, is learned the first time a skill is "
+                          "used while the app runs. Picking skills needs the character logged in.",
+                    fg=T.FAINT, font=T.FONT_SMALL).grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        body.columnconfigure(0, weight=1)
+        self.enable_groups["cooldown_enabled"] = self._below(body, 2)
+        self.cd_images = []
+
+    def _fill_cooldowns(self):
+        lst = getattr(self, "cd_list", None)
+        if lst is None:
+            return
+        lst.delete(*lst.get_children())
+        self.cd_images = []
+        if not self.current:
+            return
+        client = self._client_of(self.current)
+        for n in self.char_settings(self.current).get("cooldown_skills") or []:
+            known = self.cooldowns.names.get(n)
+            if client is not None and getattr(client, "switches", None) is not None and CD.addresses(client.switches):
+                name, icon = CD.name_of(self, client, n), CD.icon_of(client, n)
+            else:
+                name, icon = known if known else (f"Skill {n}", 0)
+            image = self.skill_icon(icon, 20)
+            self.cd_images.append(image)
+            full = self.cooldowns.full.get(n)
+            lst.insert("", "end", iid=f"cd{n}", text=f"  {name}" + (f"   ({full:.0f} s)" if full else ""),
+                       image=image)
+
+    def cooldowns_changed(self):
+        self._fill_cooldowns()
+        self._draw_preview()
+
+    def _remove_cooldown(self):
+        pick = self.cd_list.selection()
+        if not pick or not self.current:
+            return
+        skills = self.char_settings(self.current).get("cooldown_skills") or []
+        n = int(pick[0][2:])
+        if n in skills:
+            skills.remove(n)
+            self.save_settings()
+            self.cooldowns_changed()
+
+    def _move_cooldown(self, step):
+        pick = self.cd_list.selection()
+        if not pick or not self.current:
+            return
+        skills = self.char_settings(self.current).get("cooldown_skills") or []
+        n = int(pick[0][2:])
+        i = skills.index(n) if n in skills else -1
+        if 0 <= i and 0 <= i + step < len(skills):
+            skills[i], skills[i + step] = skills[i + step], skills[i]
+            self.save_settings()
+            self.cooldowns_changed()
+            self.cd_list.selection_set(f"cd{n}")
 
     def _show_overlay_tab(self, key):
         self.ov_tab = key
@@ -1366,6 +1573,8 @@ class App:
                 var.set(s[key] if kind == "check" else str(s[key]))
         client = self._client_of(self.current)
         self.v_unlocked.set(bool(client and client.buffs and client.buffs.unlocked))
+        self._fill_cooldowns()
+        self._apply_enabled()
 
     def _save_overlay(self, key):
         if not self.current:
@@ -1383,6 +1592,8 @@ class App:
             var.set(str(s[key]))
         self.save_settings()
         self._refresh_view()
+        if key in self.enable_groups:
+            self._apply_enabled()
         if key in ("buff_warn_minutes", "buff_critical_seconds"):
             self._show_sounds()          # the "when" text follows the red threshold
         self._draw_preview()
@@ -1401,7 +1612,7 @@ class App:
                 frame = getattr(ov, "target", None)
                 if frame is None or not client.name or not self.allowed(client.name) or not frame.enabled():
                     continue
-                if not ov.game_shown() or ov.talking or ov.mixing():
+                if not ov.game_shown() or ov.talking or ov.mixing() or self.overlays_hidden():
                     continue
                 try:
                     eid = client.reads.target()
@@ -1668,7 +1879,8 @@ class App:
                 self._update_event(*self.update_events.get())
             while self.tray and not self.tray.events.empty():     # clicks on the tray icon
                 action = self.tray.events.get()
-                {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit}[action]()
+                {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit,
+                 "overlays": lambda: self._set_overlays(not self.settings["overlays_on"])}[action]()
                 if self.closing:                # quit from the tray: everything is gone already
                     return
             while not self.events.empty():
@@ -1678,7 +1890,11 @@ class App:
                     client.repair.hide()        # no character slot: no overlays (slots.py)
                     client.buffs._hide()
                     continue
-                for update in (client.repair.follow, client.buffs.tick):
+                repair = client.repair.follow
+                no_button = bool(client.name) and not self.char_settings(client.name).get("repair_button", True)
+                if (self.overlays_hidden() or no_button) and self.busy is not client:
+                    repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
+                for update in (repair, client.buffs.tick):
                     try:            # one overlay failing must not stop the others
                         update()
                     except Exception:
@@ -1754,6 +1970,36 @@ class App:
         if self.settings.get("easter_egg") and client.deaths.died(client):
             log.info("%s: a death: the pipe", client.label())
             self.pipe.play()
+
+    # ------------------------------------------------------------ all overlays; notifications
+
+    def overlays_hidden(self):
+        """Whether all overlays are switched off (General tab, the tray icon's menu)."""
+        return not self.settings.get("overlays_on", True)
+
+    def _set_overlays(self, on):
+        self.settings["overlays_on"] = bool(on)
+        self.save_settings()
+        if hasattr(self, "v_overlays_on"):
+            self.v_overlays_on.set(bool(on))
+        if self.tray:
+            self.tray.overlays_on = bool(on)
+
+    def _toggle_app_option(self, key, var):
+        self.settings[key] = bool(var.get())
+        self.save_settings()
+        sounds.WINDOWS["on"] = bool(self.settings.get("windows_sounds"))
+        if key == "windows_sounds":
+            T.set_enabled([self.win_sound_rows], sounds.WINDOWS["on"])
+
+    def _pick_windows_sound(self, kind):
+        """One of Windows' sounds for buffs running low or ended: kept, and played to hear it."""
+        name = self.v_win_sounds[kind].get()
+        event = next((e for n, e in sounds.windows_sounds() if n == name), None)
+        if event:
+            self.settings[f"windows_sound_{kind}"] = sounds.WINDOWS[kind] = event
+            self.save_settings()
+            sounds.play_windows(event)
 
     def _toggle_colorblind(self):
         self.settings["colorblind"] = bool(self.v_colorblind.get())

@@ -424,9 +424,51 @@ def _plain(text):
 # Ariadne's Thread in every version that opens the destination list: the only items teleporting
 # may ever use (not its voucher, 27758, nor the Demon Dungeon one, 43005).
 THREAD_ITEMS = frozenset({263, 5555, 5588, 5716, 5717, 12047, 12768, 12769, 12793, 12972, 38101, 38105})
-# The keys the Ariadne skill may sit on (the game lets players remap their skill bar): a digit,
-# a letter or F1-F12. Only the one the player set is ever pressed.
+# The keys the Ariadne skill may sit on (the game lets players remap every key): a digit, a letter
+# or F1-F12 by name (the bundle presses those), or any other key by its Windows key code, "vk:187"
+# (pressed here, by its scan code) - but never Enter (it could answer a question window), Escape,
+# Tab, or Shift, Ctrl, Alt and the Windows keys on their own. Only the one the player set is ever
+# pressed.
 SKILL_KEYS = tuple("1234567890") + tuple("abcdefghijklmnopqrstuvwxyz") + tuple(f"f{i}" for i in range(1, 13))
+NEVER_VK = frozenset({0x08, 0x09, 0x0D, 0x10, 0x11, 0x12, 0x14, 0x1B, 0x5B, 0x5C, 0x5D,
+                      0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})   # backspace, tab, enter, modifiers, escape...
+
+
+def skill_key_ok(key):
+    """Whether `key` may be the Ariadne skill's key: a named one (SKILL_KEYS) or "vk:N" for a key
+    that isn't one of the NEVER_VK."""
+    if key in SKILL_KEYS:
+        return True
+    if isinstance(key, str) and key.startswith("vk:") and key[3:].isdigit():
+        vk = int(key[3:])
+        return 0 < vk < 0xFF and vk not in NEVER_VK and not 0x01 <= vk <= 0x06      # (mouse buttons)
+    return False
+
+
+class _KeyInput(ctypes.Structure):
+    _fields_ = [("wVk", W.WORD), ("wScan", W.WORD), ("dwFlags", W.DWORD), ("time", W.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _KeyEvent(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [("ki", _KeyInput), ("pad", ctypes.c_byte * 32)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", W.DWORD), ("u", _U)]
+
+
+EXTENDED_VK = frozenset({0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x6F, 0x90})
+
+
+def _press_vk(vk):
+    """One press of the key with Windows key code `vk`, by its scan code (as the game reads keys)."""
+    scan = ctypes.windll.user32.MapVirtualKeyW(vk, 0)        # MAPVK_VK_TO_VSC
+    flags = 0x0008 | (0x0001 if vk in EXTENDED_VK else 0)   # KEYEVENTF_SCANCODE (| EXTENDEDKEY)
+    for up in (0, 0x0002):                                  # down, then KEYEVENTF_KEYUP
+        event = _KeyEvent(type=1)                           # INPUT_KEYBOARD
+        event.ki = _KeyInput(0, scan, flags | up, 0, 0)
+        ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_KeyEvent))
+        time.sleep(0.05)
 TELEPORT_GAME_READS = GAME_READS | {"inventory_slots", "open_inventory"}
 MOST_NOTCHES = 40                      # wheel turns in one go (3 rows each in the game)
 WHEEL_GAP = 0.03                       # seconds between turns (12 ms lost some)
@@ -506,6 +548,13 @@ class TeleportInput:
     def click_control(self, control, what, window):
         self._check(control, window)
         return self._inp.click_control(control, what=what)
+
+    def click_place(self, row, what, window):
+        """One click on a row of the shown Choose Destination window: picks the place."""
+        self._check(row, window)
+        if not _is(self._gui, row, WARP_ROW_CLASS):
+            raise Forbidden("clicks on a place are only allowed on a row of the destination list")
+        return self._inp.click_control(row, what=what)
 
     def double_click_place(self, row, what, window):
         """A double click on a row of the shown Choose Destination window (the game's way to pick
@@ -627,6 +676,14 @@ class TeleportInput:
 
     def press_skill(self, key):
         """Press `key` once: the skill-bar key the player put the Ariadne skill on."""
-        if key not in SKILL_KEYS:
+        if not skill_key_ok(key):
             raise Forbidden(f"{key!r} is not a skill-bar key; not pressing it")
-        return self._inp.press_key(key)
+        done = self._inp.press_key(key) if key in SKILL_KEYS else _press_vk(int(key[3:]))
+        if key == "f10":                 # Windows' menu key: it leaves the game in menu mode, which
+            from .winutil import leave_menu_mode       # would swallow the next click
+            for _ in range(10):
+                time.sleep(0.03)
+                if leave_menu_mode():
+                    logging.getLogger("teleport").info("F10 put the game in Windows' menu mode: ended it")
+                    break
+        return done

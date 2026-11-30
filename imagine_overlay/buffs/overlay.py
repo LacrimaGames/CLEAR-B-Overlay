@@ -17,6 +17,7 @@ list; the target and party frames (frames.py) come with it. Each has its own gea
 """
 import logging
 import os
+import math
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -212,11 +213,12 @@ class BuffOverlay(HasButtons):
         if self.app.settings.get("verbose_log"):
             self._log_decisions(targets, s)
         self.app.durations.flush()
-        if alerts and s["buff_sound"]:
+        if alerts and s["buff_sound"] and self.sounds_allowed():
             kind = "ended" if any(k == "ended" for k, _ in alerts) else "low"
             sounds.play(kind, s[f"sound_{kind}"])
         for kind, row in alerts:
             log.info("%s: %s %s", client.label(), row.name, "is running low" if kind == "low" else "ended")
+
 
     def _log_decisions(self, targets, s):
         """Log what each watched buff does on the overlay, and the effects on you and your
@@ -633,6 +635,10 @@ class BuffOverlay(HasButtons):
                 self.talking = bool(client.game.in_conversation()) or trading(client)
             except Exception as e:
                 log.debug("%s: conversation read failed: %s", client.label(), e)
+        self.count_down(s)
+        if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
+            self._hide()
+            return
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
         if not (self.game_shown() or unlocked or self.focused) or (self.talking and not unlocked):
@@ -656,6 +662,40 @@ class BuffOverlay(HasButtons):
         self.hotbar.show()
         if self.panel:
             self.panel.refresh()
+
+    def sounds_allowed(self):
+        """Sounds play, unless all overlays are hidden and "Play sounds even while all overlays are
+        hidden" is off (General tab)."""
+        app = self.app
+        hidden = getattr(app, "overlays_hidden", lambda: False)()
+        return not hidden or app.settings.get("sounds_when_hidden", True)
+
+    def count_down(self, s):
+        """Buffs with a sound of their own (Buffs tab: ♪) count down their last 5 seconds with it:
+        once at 5 left, twice at 4, ... five times at 1 (sounds.countdown)."""
+        chosen = s.get("buff_sounds") or {}
+        if not chosen or not self.sounds_allowed():
+            return
+        counted = self.__dict__.setdefault("counted", {})
+        since = time.monotonic() - self.read_at
+        for rows in self.rows.values():
+            for row in rows:
+                if str(row.sid) not in chosen or row.state in ("missing", "untimed") or row.left is None:
+                    counted.pop(row.sid, None)
+                    continue
+                left = row.left - since
+                if left > sounds.COUNTDOWN_FROM + 1:
+                    counted.pop(row.sid, None)       # (refreshed: count down again next time)
+                    continue
+                beat = sounds.countdown(left)
+                second = math.ceil(left)
+                if beat is None or counted.get(row.sid) == second:
+                    continue
+                counted[row.sid] = second
+                plays, gap = beat
+                path = chosen[str(row.sid)]
+                for i in range(plays):
+                    self.top.after(i * gap, lambda p=path: sounds.play("low", p))
 
     def _hide_list(self):
         self.lose_hover()

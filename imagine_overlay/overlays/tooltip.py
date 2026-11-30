@@ -23,7 +23,9 @@ def enabled(app):
 def describe(app, what, left):
     """(name, what it does, how long it has left) for a hit's `what`."""
     if isinstance(what, tuple):
-        _, name, about = what
+        kind, name, about = what
+        if kind == "cooldown":           # a skill on the rotation bar's skill row
+            return name, about, "ready" if left is None else f"ready in {F.seconds_text(left)}"
         return name, about, "switch skill · on"
     status = app.status_table().get(what)
     name = status.name if status else f"Status {what}"

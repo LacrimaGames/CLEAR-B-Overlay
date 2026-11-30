@@ -166,6 +166,7 @@ class Previews:
         if s["buffs_partner"] and shown_watch(s, "partner"):
             keyed.append(("partner", self._rows(s, "partner", elapsed, last)))
         ov.sections, ov.bar.rows = arrange(s, self.client.label(), keyed)
+        ov.bar.skill_items = self._cooldowns(s, elapsed) if kind == "bar" else []
         ov.switches = self._switches() if s.get("list_switches", True) else []
         # the target: its watched effects on it (all but one), a few seconds into a cast at you
         effects, left = made_up_times(s["buff_watch_target"], s, elapsed)
@@ -192,6 +193,19 @@ class Previews:
         strip = ov.party._strip_h() * (2 if ov.party._debuffs(ally) else 1)   # room for the debuffs' line
         ov.party.rows = [(GameRow("Ally", (0, 0, 162, 37), (0, 2, 37, 37)), ally),
                          (GameRow("Friend", (0, 37 + strip + 8, 162, 37), (0, 39 + strip + 8, 37, 37)), friend)]
+
+    def _cooldowns(self, s, elapsed):
+        """The skill row: the tracked skills (or examples), one ready, one cooling, one nearly done."""
+        if not s.get("cooldown_enabled", True):
+            return []
+        names = getattr(getattr(self.app, "cooldowns", None), "names", {}) or {}
+        tracked = [(n, *names.get(n, (f"Skill {n}", 0))) for n in (s.get("cooldown_skills") or [])]
+        icons = sorted(getattr(getattr(self.app, "icons", None), "skill_files", {}) or {})[10:13] or [0, 0, 0]
+        examples = tracked or [(i + 1, name, icon) for i, (name, icon) in
+                               enumerate(zip(("Gambler's Ruin", "Tetrakarn", "Concentrate"), icons))]
+        states = [(0.0, 90.0), (90.0 - elapsed % 60, 90.0), (max(0.1, 3.0 - elapsed % 3), 30.0)]
+        return [(n, name, icon, *states[i % len(states)], "A skill you track: ready again in the time shown.")
+                for i, (n, name, icon) in enumerate(examples[:6])]
 
     def _debuffs(self):
         """A few debuffs from the game's status table (Poison, Panic, ...), for the party."""

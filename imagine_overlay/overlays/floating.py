@@ -23,7 +23,7 @@ GEAR = 18
 HEAD_H = 20               # the header strip: the overlay's name, and its gear
 BLINK_EVERY = 0.25
 COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f6f8", "faint": "#5d7080",
-          "low": "#e39b2d", "blink": "#ff4b3e",
+          "low": "#e39b2d", "blink": "#ff4b3e", "ready": "#5fd08a",
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",

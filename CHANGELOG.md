@@ -3,6 +3,25 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.11.0
+
+- **Skill cooldowns on the rotation bar**: pick your active skills (Rotation bar tab, **Add
+  skills...**: your own, the ones used since you logged in first; **Also items** for items like
+  Hustle Drink) and they show in a row of their own with the time until they're ready again, read
+  straight from the game, so your cooldown reduction is already counted. A dark sweep shows how
+  much of the cooldown is left; ready ones get a green frame.
+- **A countdown sound per buff**: the ♪ by a watched buff gives it the chime or a sound file of its
+  own, played once at 5 seconds left, twice at 4, ... five times at 1.
+- **Windows' own sounds** instead of the app's chimes, one picked for *Running low* and one for
+  *Ended* from what Windows' Sound settings have.
+- **All overlays off** at once (Overlays, General, or right-click the tray icon), with **Play sounds
+  even while all overlays are hidden**; and **Enable Repair All button** (Repair tab).
+- Options under an unticked **Enable ...** are greyed out.
+- **Teleport hotbar**: the Ariadne skill can sit on any key (=, numpad keys, F13...), but Enter,
+  Escape, Tab and Shift, Ctrl, Alt alone. On PCs where Windows doesn't take the double click on a
+  place, the hotbar switches to one click and **Warp**. F10 no longer leaves the game in Windows'
+  menu mode.
+
 ## 1.10.0
 
 - **The Overlays tab, reorganized.** Its own tabs: **Buffs** (watched buffs, sounds; it was a tab

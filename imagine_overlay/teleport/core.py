@@ -63,6 +63,9 @@ def turns_to(top, index, shown, most, want):
     return min(fits, key=lambda n: (abs(land(n) - want), abs(n))) if fits else 0
 
 
+NO_DOUBLE_CLICK = "no double click"
+
+
 class Teleporter:
     def __init__(self, game, notify=None, pid=None):
         self.g = game
@@ -70,6 +73,18 @@ class Teleporter:
         self.notify = notify
         self.inp = None
         self.numbers = NUMBERS.setdefault(pid, {}) if pid is not None else {}
+        self.no_input = False            # the bundle said "Windows took no input" (notified)
+        given = notify
+
+        def noted(*args, **kw):
+            text = " ".join(map(str, args))
+            if "took no input" in text:
+                self.no_input = True
+            if given:
+                given(*args, **kw)
+            else:
+                logging.getLogger("teleport").info(text)
+        self.notify = noted
 
     @property
     def _number(self):
@@ -294,7 +309,7 @@ class Teleporter:
             log.info("scroll: %s, %d -> %s (wanted %d)", how, top, self.top_or_none(win, entries), want)
         raise Stop("couldn't scroll to the place")
 
-    def warp(self, place, skill_key=""):
+    def warp(self, place, skill_key="", double=True):
         """Teleport to `place` (group, name). Returns the character's list [(name, is a heading)]."""
         if self.window() and self.question():          # (it only ever opens over the list)
             raise Stop("a warp question is open in the game: answer it first")
@@ -304,11 +319,21 @@ class Teleporter:
         if index is None:
             raise Stop(f"{P.label(place)} isn't in this character's destination list")
         row = self.scroll_to(win, index, entries)
-        log.info("picking %s (entry %d of %d)", P.label(place), index + 1, len(entries))
-        self.input().double_click_place(row, what=place[1], window=win)     # picks it and asks
+        log.info("picking %s (entry %d of %d)%s", P.label(place), index + 1, len(entries),
+                 "" if double else ", then Warp")
+        if double:                       # a double click picks it and asks
+            self.no_input = False
+            try:
+                self.input().double_click_place(row, what=place[1], window=win)
+            except Exception as e:
+                if self.no_input:        # this PC's Windows didn't take the double click
+                    raise NoDoubleClick(str(e) or type(e).__name__) from None
+                raise
+        else:                            # or one click picks it, and Warp asks
+            self.input().click_place(row, what=place[1], window=win)
         try:
-            popup = self.until(self.question, "the warp question", ASK_TIMEOUT)
-        except Stop:                     # the double click only picked it: Warp asks
+            popup = self.until(self.question, "the warp question", ASK_TIMEOUT if double else 0.6)
+        except Stop:                     # only picked: Warp asks
             top, rows = self.settled_top(win, entries)
             if not top <= index < top + len(rows) or rows[index - top][0] != row:
                 raise Stop("the list moved after picking the place: not warping")
@@ -330,10 +355,20 @@ def attach(pid):
     return g
 
 
-def run(g, place, skill_key="", notify=None, pid=None):
-    """Warp `g`'s character to `place`. Returns (True, entries) or (False, why)."""
+class NoDoubleClick(Stop):
+    """Windows took no input for the double click on a place (seen on some PCs, while single clicks
+    work): from then on the hotbar picks a place with one click and presses Warp."""
+
+
+def run(g, place, skill_key="", notify=None, pid=None, double=True):
+    """Warp `g`'s character to `place`. Returns (True, entries) or (False, why); why is
+    NO_DOUBLE_CLICK when the double click wasn't taken (the caller switches to single clicks)."""
     try:
-        return True, Teleporter(g, notify, pid).warp(place, skill_key)
+        return True, Teleporter(g, notify, pid).warp(place, skill_key, double)
+    except NoDoubleClick as e:
+        log.warning("teleport to %s: Windows took no input for the double click (%s): single clicks from now on",
+                    P.label(place), e)
+        return False, NO_DOUBLE_CLICK
     except Stop as e:
         log.warning("teleport to %s stopped: %s", P.label(place), e)
         return False, str(e)

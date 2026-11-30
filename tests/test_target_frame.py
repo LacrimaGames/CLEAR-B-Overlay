@@ -98,7 +98,7 @@ class FastCastLoop(unittest.TestCase):
                                        reads=types.SimpleNamespace(target=lambda: target["eid"]))
         app = types.SimpleNamespace(closing=False, clients={1: client}, allowed=lambda n: True,
                                     root=types.SimpleNamespace(after=lambda ms, f: calls.append(("after", ms))),
-                                    _cast_tick=None)
+                                    _cast_tick=None, overlays_hidden=lambda: False)
         A.App._cast_tick(app)
         self.assertEqual(calls[:2], ["read", ("show", True)])      # 9 isn't 5: read now
         calls.clear()

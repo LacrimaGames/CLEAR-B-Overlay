@@ -141,12 +141,13 @@ def setup(root):
         s.configure(f"{name}.TCheckbutton", background=bg, foreground=TEXT, indicatorbackground=CARD_HI,
                     indicatorforeground="#ffffff", indicatormargin=(0, 0, 6, 0),
                     upperbordercolor=BORDER, lowerbordercolor=BORDER)
-        s.map(f"{name}.TCheckbutton", background=[("active", bg)],
-              indicatorbackground=[("selected", ACCENT), ("pressed", ACCENT_HI)],
+        s.map(f"{name}.TCheckbutton", background=[("active", bg)], foreground=[("disabled", FAINT)],
+              indicatorbackground=[("disabled", bg), ("selected", ACCENT), ("pressed", ACCENT_HI)],
               upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
     s.configure("TEntry", fieldbackground=CARD_HI, foreground=TEXT, insertcolor=TEXT,
                 bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER, padding=(6, 3))
-    s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)])
+    s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],
+          foreground=[("disabled", FAINT)], fieldbackground=[("disabled", CARD)])
     s.configure("Accent.TButton", background=ACCENT, foreground="#ffffff", font=FONT_BOLD,
                 bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(12, 5))
     s.map("Accent.TButton", background=[("active", ACCENT_HI), ("pressed", ACCENT)])
@@ -155,15 +156,16 @@ def setup(root):
     s.map("Discord.TButton", background=[("active", DISCORD_HI), ("pressed", DISCORD)])
     s.configure("Ghost.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(10, 4))
-    s.map("Ghost.TButton", background=[("active", CARD_HI)])
+    s.map("Ghost.TButton", background=[("active", CARD_HI)], foreground=[("disabled", FAINT)])
     s.configure("Small.TButton", background=CARD, foreground=TEXT, bordercolor=BORDER,
                 lightcolor=CARD, darkcolor=CARD, padding=(6, 1), font=FONT_SMALL, width=0)
-    s.map("Small.TButton", background=[("active", CARD_HI)])
+    s.map("Small.TButton", background=[("active", CARD_HI)], foreground=[("disabled", FAINT)])
     s.configure("Pulse.Small.TButton", foreground="#ffffff")       # Check now, when an update is out
     s.map("Pulse.Small.TButton", background=[("active", ACCENT_HI)])
     s.configure("TCombobox", fieldbackground=CARD_HI, foreground=TEXT, background=CARD, arrowcolor=MUTED,
                 bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(6, 2))
-    s.map("TCombobox", fieldbackground=[("readonly", CARD_HI)], foreground=[("readonly", TEXT)],
+    s.map("TCombobox", fieldbackground=[("disabled", CARD), ("readonly", CARD_HI)],
+          foreground=[("disabled", FAINT), ("readonly", TEXT)],
           selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
     root.option_add("*TCombobox*Listbox.background", CARD_HI)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
@@ -213,6 +215,27 @@ def pill(parent, text, color=ACCENT_HI, bg=CARD):
     """A small rounded-looking tag with a coloured outline, like "Summoned" or "30% stats"."""
     return tk.Label(parent, text=text, bg=bg, fg=color, font=FONT_SMALL, padx=7, pady=1,
                     highlightthickness=1, highlightbackground=color, bd=0)
+
+
+def set_enabled(widgets, on):
+    """Grey out (`on` False) the widgets and everything in them, so they can't be used, or bring
+    them back: what an "Enable ..." tick does to the options under it."""
+    stack = list(widgets)
+    while stack:
+        w = stack.pop()
+        stack.extend(w.winfo_children())
+        try:
+            if isinstance(w, ttk.Combobox):
+                w.configure(state="readonly" if on else "disabled")
+            elif isinstance(w, (ttk.Checkbutton, ttk.Button, ttk.Entry, ttk.Spinbox, ttk.Treeview)):
+                w.state(["!disabled"] if on else ["disabled"])
+            elif isinstance(w, tk.Label) and not w.cget("image"):
+                if not hasattr(w, "live_fg"):
+                    w.live_fg = w.cget("fg")
+                w.configure(fg=w.live_fg if on else FAINT)
+            w.greyed = not on
+        except tk.TclError:
+            pass
 
 
 def label(parent, text="", bg=CARD, fg=TEXT, font=FONT, **kw):

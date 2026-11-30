@@ -11,6 +11,31 @@ WS_EX_TRANSPARENT = 0x20        # the mouse goes through it
 WS_EX_LAYERED = 0x80000
 
 
+class _GuiThreadInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("hwndActive", ctypes.c_void_p),
+                ("hwndFocus", ctypes.c_void_p), ("hwndCapture", ctypes.c_void_p),
+                ("hwndMenuOwner", ctypes.c_void_p), ("hwndMoveSize", ctypes.c_void_p),
+                ("hwndCaret", ctypes.c_void_p), ("rcCaret", ctypes.c_long * 4)]
+
+
+GUI_INMENUMODE, WM_CANCELMODE = 0x4, 0x001F
+
+
+def leave_menu_mode():
+    """F10 is Windows' menu key: pressed in a window with a title bar, Windows puts it in menu mode,
+    which swallows the next click. If the window in front is in menu mode, end it (WM_CANCELMODE,
+    the message that cancels it; nothing is pressed or clicked). True if it was."""
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
+    thread = user32.GetWindowThreadProcessId(hwnd, None)
+    if not user32.GetGUIThreadInfo(thread, ctypes.byref(info)) or not info.flags & GUI_INMENUMODE:
+        return False
+    user32.PostMessageW(ctypes.c_void_p(info.hwndMenuOwner or hwnd), WM_CANCELMODE, 0, 0)
+    return True
+
+
 def game_window(pid):
     """The visible IMAGINE window of process `pid`, or None."""
     found = []

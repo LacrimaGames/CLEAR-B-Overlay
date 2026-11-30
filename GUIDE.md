@@ -121,7 +121,9 @@ The tab has its own tabs: **Buffs** (what you watch, sounds: [below](#buffs-in-t
 then **Buff list**, **Rotation bar**, **Target frame** and **Party frames**, each with that
 overlay's settings and a **Preview** of it, and **General** (the mouse, colour-blind mode,
 tooltips, two monitors). Each overlay's settings end with **What happens to inactive buffs?**:
-Greyed out, Hide or Reminders (see [The words](#the-words)). A preview is the overlay as the game would show it with the
+Greyed out, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
+(the buff list, rotation bar, skill cooldowns, target and party frames, and on the Repair and
+Teleport tabs), the options under it are greyed out. A preview is the overlay as the game would show it with the
 settings next to it, drawn the same way, with made-up buffs. Every preview has an example of
 each state: a buff running, one running low (orange), one about to end (red, blinking), one that
 is off and a reminder, one that is off and not a reminder (so *that are off* shows what each
@@ -145,6 +147,16 @@ run, and pointing at an icon shows its tooltip.
   besides the rotation buffs, buffs lasting this long or less go on the bar (default 60). An icon
   glows red and blinks in its last 3 seconds; a long buff you put here by hand (Where) turns
   orange while it runs low, like in the list. *My buffs that are inactive*.
+- **Rotation bar: Skill cooldowns**: skills you pick show in a row of their own on the rotation
+  bar, with the time until they can be used again, as the game itself counts it (your cooldown
+  reduction and intelligence are in it). Ready: a green frame and *ready*; cooling down: a dark
+  sweep over what is left and the seconds, orange in the last 3. **Enable skill cooldowns on the
+  rotation bar** (on); **Add skills...** opens your active skills (Gambler's Ruin, Desperado,
+  Boogie-Woogie, the shots...: no passive skills or emotes; the character must be logged in),
+  the ones used since you logged in first; type to search. **Also items** adds items' skills (Muscle Drink, Hustle Drink...), which have
+  cooldowns too. Double-click to add, at most 12. **Remove**, **Up**, **Down**. The full cooldown, for the
+  sweep, is learned the first time a skill is used while the app runs (kept in
+  `cooldowns.json`).
 - **Target frame**: **Enable target overlay**. **Style**: **Slim bar** (the default: the name
   with what it reflects and is weak to and its HP percent on one line, a wide HP bar with the
   numbers, the cast as a line over a thin bar), **Cast on top** (the cast first, over a thicker
@@ -205,6 +217,10 @@ run, and pointing at an icon shows its tooltip.
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
   move them; a click into the game locks them again.
+- **All overlays** (for all characters): **Show the overlays** (on) turns every overlay over the
+  game on or off at once; the app's icon in the notification area has the same switch (right-click
+  it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
+  hidden** (on): untick it for silence too while they are off.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -225,6 +241,15 @@ The first tab inside the Overlays tab: what this character watches, the sounds, 
   *Ended* plays once when a watched buff runs out. Buffs on the rotation bar, and any buff
   lasting a minute or less, play no sounds (short buffs come and go all the time).
 - **▶** plays the sound, **Choose...** picks your own `.wav`, **Default** goes back to the app's chime.
+- **Use Windows' sounds instead of the app's chimes** (off; for all characters): pick one of
+  Windows' own sounds for *Running low* and for *Ended* (the list is what Windows' Sound settings
+  have on your PC: Asterisk, Exclamation, Notification, Calendar Reminder...; ▶ plays it). A sound
+  file you chose above still wins.
+- **A sound of its own** (the **♪** by a buff in *Watched buffs*): the buff counts down its last 5
+  seconds with it: once at 5 seconds left, twice at 4 (500 ms apart), three times at 3 (333 ms),
+  four times at 2 (250 ms) and five times at 1 (200 ms). Pick *the chime* or *a sound file*; *Play
+  it* tries it, *No countdown* takes it away. The ♪ is lit for a buff that has one. This plays
+  whether or not *Play sounds for watched buffs* is ticked.
 
 **Watched buffs**
 
@@ -260,6 +285,7 @@ Click a column in a buff's row:
 **Repair All** puts a button next to *Repair* in any repair window. It repairs every item the
 window offers, one by one, and checks each payment.
 
+- **Enable Repair All button** (on): untick it and no Repair All button shows in repair windows.
 - **Stop once it has spent** (Macca): no new repair starts once this much is spent.
 - **Close the repair window afterwards** (on for new characters).
 - **Only repair pieces at or below their warning** (off): Repair All repairs just the pieces
@@ -366,10 +392,10 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
 - **Show the teleport hotbar** (on): it shows once it has places. Its ⚙ (in the game) sets the
   picture size and how many per row, and unlocks it to drag.
 - **I have the Ariadne skill (from Diaspora)**: then it opens the list with the skill instead of
-  an item. Put the skill on your skill bar, click **Set key** and press the key it is on: a
-  digit, a letter or F1 to F12, as you mapped them in the game (Escape cancels). A key combination
-  (Shift+4) can't be used: give the skill a key of its own. That key is the only one it ever
-  presses.
+  an item. Put the skill on your skill bar, click **Set key** and press the key it is on, as you
+  mapped it in the game: any key (=, Num 1, F13...) but Enter, Tab, and Shift, Ctrl, Alt or the
+  Windows key alone (Escape cancels). A key combination (Shift+4) can't be used: give the skill a
+  key of its own. That key is the only one it ever presses.
 - Without the skill it uses an **Ariadne's Thread from your inventory** (any version that opens
   the destination list). With none, or if it doesn't open the list (an expired one), it plays a
   low "failed" sound and says why in the hotbar's header and here. It never uses another item.
@@ -383,6 +409,12 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   what you want, and that becomes the picture. Either way its middle square is used, made 96
   pixels, and kept in `%LOCALAPPDATA%\CLEAR-B Overlay\places` for all characters, over the
   app's own picture. **Default** goes back to the app's picture (or the initials).
+- **F10** works as the Ariadne skill's key too. It is Windows' menu key, which puts a window in
+  "menu mode" that swallows the next click; the app ends that mode right after pressing it.
+- **Picking the place**: a double click on it, which picks it and asks in one go. On some PCs
+  Windows doesn't take that double click ("Windows took no input"); the warp then stops, and from
+  then on the app picks the place with one click and presses **Warp**, which takes a moment
+  longer. Click the place again.
 - Which destinations a character has depends on how far along the story it is. Until a
   character has warped with the hotbar once, the left list shows every destination; after
   that, its own. A place it doesn't have fails with *isn't in this character's destination
