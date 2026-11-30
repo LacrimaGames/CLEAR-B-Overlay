@@ -7,9 +7,9 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 - [The words](#the-words)
 - [The app window](#the-app-window)
   - [Dashboard tab](#dashboard-tab)
-  - [Buffs tab](#buffs-tab)
-  - [Choose buffs](#choose-buffs)
   - [Overlays tab](#overlays-tab)
+  - [Buffs (in the Overlays tab)](#buffs-in-the-overlays-tab)
+  - [Choose buffs](#choose-buffs)
   - [Repair tab](#repair-tab)
   - [Auto mixing tab](#auto-mixing-tab)
   - [Teleport tab](#teleport-tab)
@@ -43,9 +43,9 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 | **Party** | Buffs you keep up on your party members (and their demons). Shown in the party frames. Mostly for supports such as Enhancement and Support Bullet. |
 | **Target** | Effects on whatever you have targeted, usually an enemy's debuffs. The target frame shows every effect on the target anyway; the ones you watch here come first, outlined, and can stay visible greyed out while they're off. |
 | **Watched** | A buff you ticked under You, Partner, Party or Target. Only watched buffs show on the overlays (the target frame shows everything). |
-| **Where** | Where a watched buff of yours or your partner shows: on the **rotation bar** (big icons near the middle) or in the **list** (by the edge of the screen). *auto* means: rotation buffs and buffs lasting 60 seconds or less go on the bar, everything else in the list. |
-| **Remind** | Keep showing this buff, greyed out, while it's off, so you notice it's missing. Matters where an overlay is set to *Only reminders*. |
-| **Show greyed out / Hide / Only reminders** | What an overlay does with watched buffs that are off: **Show greyed out** shows all of them, greyed; **Hide** shows only buffs that are on; **Only reminders** shows just the ones ticked under *Remind*. |
+| **Where** | Where a watched buff of yours or your partner shows: on the **rotation bar** (big icons near the middle), in the **list** (by the edge of the screen), or on **both**. *auto* means: rotation buffs and buffs lasting 60 seconds or less go on the bar, everything else in the list. |
+| **Remind** | Keep showing this buff, greyed out, while it's off, so you notice it's missing. Matters where an overlay is set to *Reminders*. |
+| **Greyed out / Hide / Reminders** | What an overlay does with watched buffs that are off (inactive): **Greyed out** shows all of them, greyed; **Hide** shows only buffs that are on; **Reminders** shows just the ones ticked under *Remind*. |
 | **Rotation buffs** | Short buffs that are part of a rotation (Momentum, Steel Focus, High Noon, ...). They always go on the rotation bar unless you set *Where* to *list*. |
 | **"any version"** | One entry for a buff the game has several of: *Momentum (any element)* counts any element's Momentum, *Ironclad (any version)* any of the game's Ironclads. *Kajas (all 4)* counts only when all four -kajas are on. Effects the game has several times under the same name (Panic, Poison, Charm, ...) are one entry too, counting any of them. |
 | **Debuff** | An effect that harms who has it: ailments, enemy-only debuffs, "... Down" effects. Debuffs have a red frame on the overlays. |
@@ -112,13 +112,112 @@ The character at a glance: a banner with its picture, name, level and classes, a
 - **The level** is read from the game while the character is logged in, and kept for when it
   isn't.
 
-### Buffs tab
+### Overlays tab
 
-**Buff overlay**
+Which overlays show, and what each does with watched buffs that are off. Each overlay's switch
+also hides it while unlocked for dragging.
 
-- **Show my buffs** / **Show my partner's buffs**: the *You* and *Partner* parts of the buff list.
-- **Orange below (minutes)**: a buff turns orange when it has less time left than this (default 5).
-- **Red and blinking below (seconds)**: and red and blinking under this (default 60).
+The tab has its own tabs: **Buffs** (what you watch, sounds: [below](#buffs-in-the-overlays-tab)),
+then **Buff list**, **Rotation bar**, **Target frame** and **Party frames**, each with that
+overlay's settings and a **Preview** of it, and **General** (the mouse, colour-blind mode,
+tooltips, two monitors). Each overlay's settings end with **What happens to inactive buffs?**:
+Greyed out, Hide or Reminders (see [The words](#the-words)). A preview is the overlay as the game would show it with the
+settings next to it, drawn the same way, with made-up buffs. Every preview has an example of
+each state: a buff running, one running low (orange), one about to end (red, blinking), one that
+is off and a reminder, one that is off and not a reminder (so *that are off* shows what each
+choice does), and one without a timer. It uses the shown character's watched buffs, with
+examples added where it watches fewer; nothing is saved. Also a target with effects, affinities
+and a cast, and two party members with demons. It changes as you change a setting, its timers
+run, and pointing at an icon shows its tooltip.
+
+- **Buff list**: your and your partner's longer buffs. **Enable my list of buffs** (your own
+  buffs); **Enable my partner's buffs display** (the *Partner* part of the list).
+  **Warning at and below** (5 minutes) and **Blinks at and below** (60 seconds): when a buff
+  counts as running low (orange) and as about to end (red, blinking), on every overlay. The
+  square in front of each opens a colour picker for that colour; **default colours** goes back
+  to orange and red (the colours are for all characters, the times per character). *My buffs
+  that are inactive* and *Partner's buffs that are inactive*. The buffs without a timer, which
+  only say *on*, come last, under a **TOGGLE BUFFS** heading. **Enable toggle buffs display** (on; also in the list's ⚙): the
+  switch skills you have switched on (Radiant Hands, Lord of Armor, bullet modes...) as a strip
+  of their icons at the end of your buffs. A switch isn't a buff, so the app finds them in the
+  client's skills, once per client in the background (a few seconds after logging in).
+- **Rotation bar**: **Enable rotation bar**; *Buffs up to (seconds) are counted as rotation buffs*:
+  besides the rotation buffs, buffs lasting this long or less go on the bar (default 60). An icon
+  glows red and blinks in its last 3 seconds; a long buff you put here by hand (Where) turns
+  orange while it runs low, like in the list. *My buffs that are inactive*.
+- **Target frame**: **Enable target overlay**. **Style**: **Slim bar** (the default: the name
+  with what it reflects and is weak to and its HP percent on one line, a wide HP bar with the
+  numbers, the cast as a line over a thin bar), **Cast on top** (the cast first, over a thicker
+  bar, then the name and HP) or **Minimal** (a coloured edge on the left, red while a cast is
+  aimed at you; a thin HP bar without numbers, small effect icons). The cast line says the skill,
+  its element and modifier, *→ you* when it's aimed at you, about what it did to you before, and
+  the seconds until it lands (once its time is learned). The cast is looked at about 30 times a
+  second, and a new target shows at once. **Show (de)buff names** (off): each effect on its own line, with its name and time
+  left, instead of a grid of icons. Its time turns orange while it runs low and red, blinking,
+  near the end (the same limits as your buffs: Buff list tab).
+- **Target frame**: **Enable enemy's casting bar** (on): a bar under the HP while the target uses a skill:
+  its name, element and damage modifier (*×405*), filling until it lands. Red and *→ you* when
+  it's aimed at you, blue otherwise. The game's data names enemy skills in Japanese: the
+  well-known spells (Agi, Bufu, Zio, Zan, Hama, Mudo, Megido, the breaths...) show in English
+  with their element; the others keep the game's name, and their element isn't guessed. How long
+  a skill takes to land isn't in the data: the first time it's seen, the bar has no fill; after
+  that it fills over the time it took. The same goes for its damage: when a cast aimed at you
+  lands, the HP you lose is noted for that character and skill, and later casts show about how
+  much it did (*~3,210*). Both are kept in `enemy_casts.json`.
+- **Target frame**: **Enable Reflect, Drain and Weakness display** (on): chips under the HP bar, from
+  the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
+  drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
+  two weaknesses with the damage they take (green outline). The codes: SLSH Slash, THRU Thrust,
+  BLNT Blunt, HGUN Handgun, PENE Penetrate, SPRD Spread, FIRE, ICE, ELEC Electric, FRCE Force,
+  XPEL Expel, DETH Death, MYST Mystic, NERV Nerve, MIND Mind, WRDS Words of Power. *Enemy
+  (de)buffs that are inactive*: what to do with watched target effects that aren't on (*Hide*
+  for new characters).
+- **Party frames**: **Enable party overlay** (on for Enhancement and Support Bullet, off
+  otherwise), **Display their demons**, **Highlight debuffs on party members (red)** (every
+  debuff on a member, in a row of its own under their buffs, so you see what to cleanse; on for
+  Enhancement and Support Bullet),
+  **Merge SMT party window with the overlay** (on), **Enable HP Focus** (off), *Party buffs that
+  are inactive*.
+  - **Merge SMT party window with the overlay**: no names or bars of its own. Instead, under each member's
+    row in the game's own party list, a box with the buffs you watch on them and, beside it, a
+    box with their demon's name, HP and buffs. A buff's time turns orange while it runs low and
+    red, blinking, near the end, as on your own buffs. Click a name (or the demon's small picture) in the game's list
+    to target them, also with a skill queued: the game does that, the app clicks nothing. The
+    strips follow the game's list and hide while that list is closed; they can't be dragged.
+    A member's debuffs get a second line under their buffs. Where the game's rows leave no room
+    under them, the strips go beside the rows instead, with smaller icons, the debuffs after the
+    buffs. A strip under a row is as wide as the row; with nothing to show it says so (*too far
+    away*, *no party buffs watched*). Untick it for the party frames' own window.
+  - **Enable HP Focus** (off; with the merged party window): each member's HP in big numbers over
+    their row in the game's party list (all but the demon's picture), red at 30 % or less, with
+    a thin HP bar under it. Clicks still go through to the game's row.
+- **Equipment durability** (on; switched on and off on the Repair tab, **Enable Equipment
+  Durability overlay**): one line, like the game's own, *Equipment Durability (75%)*:
+  all your gear's durability together. Its **▾** opens every item with a durability, worst
+  first, as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
+  the game closes it. Once a piece reaches its warning (the Repair tab), the line blinks red:
+  *Warning: Grid Top at 7 / 30*, and pieces at or below their warning are red in the list.
+  **Restore durability with Repair kits**, under the list, uses your repair kits right away
+  (the same run as after Repair All, with the Repair tab's settings): the list closes, the
+  inventory opens, and the durability line says how it goes. Keep the mouse still meanwhile.
+  The durability is read from the game as you play; item names are looked up once in the
+  background (a minute at most) and kept, so a new item shows as *Item 12345* until then.
+- **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
+  ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
+  move them; a click into the game locks them again.
+- **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
+  characters). Usually a client's overlays show only while its game window is in front. With
+  this on, every client's overlays show while any of your game clients is in front, for a
+  client on each monitor. They don't show while another program is in front, on a minimized
+  client, or on a client whose game window is mostly covered by another window (Discord, a
+  browser, the other game: a quarter of it or more). Overlays are drawn above every window, so
+  if the game windows overlap a little, one client's overlays can still cover the other's
+  game: that can look odd or get in the way. Turning it on asks first.
+
+### Buffs (in the Overlays tab)
+
+The first tab inside the Overlays tab: what this character watches, the sounds, and what
+*inactive* means.
 
 **Sounds**
 
@@ -130,7 +229,7 @@ The character at a glance: a banner with its picture, name, level and classes, a
 **Watched buffs**
 
 The list of what this character watches. Next to a buff:
-*bar* (it shows on the rotation bar), *reminder* (Remind is ticked), *no bar yet* (its length
+*bar* (it shows on the rotation bar; *bar + list* on both), *reminder* (Remind is ticked), *no bar yet* (its length
 isn't learned yet), *ticked off* (watched, but switched off in the overlay's quick settings).
 The live time left is on the overlay in the game, not here.
 
@@ -153,77 +252,26 @@ Click a column in a buff's row:
 | **PARTY** | watch it on party members (party frames) |
 | **TARGET** | watch it on your target (target frame) |
 | **FULL DURATION** | (shows the learned length, or *not learned yet*) |
-| **WHERE** | switch between *auto*, *bar* and *list* (see [The words](#the-words)) |
+| **WHERE** | switch between *auto*, *bar*, *list* and *both* (see [The words](#the-words)) |
 | **REMIND** | keep it showing, greyed out, while it's off |
-
-### Overlays tab
-
-Which overlays show, and what each does with watched buffs that are off. Each overlay's switch
-also hides it while unlocked for dragging.
-
-- **Buff list**: your and your partner's longer buffs. *My buffs that are off* and *Partner's
-  that are off* (Show greyed out / Hide / Only reminders). *A line above the buffs that are just
-  "on"* (on; also in the list's ⚙): the buffs without a timer, which only say *on*, come last,
-  below a thin line. *My switch skills that are on (as icons)* (on; also in the list's ⚙): the
-  switch skills you have switched on (Radiant Hands, Lord of Armor, bullet modes...) as a strip
-  of their icons at the end of your buffs. A switch isn't a buff, so the app finds them in the
-  client's skills, once per client in the background (a few seconds after logging in).
-- **Rotation bar**: *Buffs that are off*; *Also buffs up to (seconds)*: besides the rotation
-  buffs, buffs lasting this long or less go on the bar (default 60).
-- **Target frame**: **What it's casting** (on): a bar under the HP while the target uses a skill:
-  its name, element and damage modifier (*×405*), filling until it lands. Red and *→ you* when
-  it's aimed at you, blue otherwise. The game's data names enemy skills in Japanese: the
-  well-known spells (Agi, Bufu, Zio, Zan, Hama, Mudo, Megido, the breaths...) show in English
-  with their element; the others keep the game's name, and their element isn't guessed. How long
-  a skill takes to land isn't in the data: the first time it's seen, the bar has no fill; after
-  that it fills over the time it took. The same goes for its damage: when a cast aimed at you
-  lands, the HP you lose is noted for that character and skill, and later casts show about how
-  much it did (*~3,210*). Both are kept in `enemy_casts.json`.
-- **Target frame**: **Its reflects, drains and weaknesses** (on): chips under the HP bar, from
-  the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
-  drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
-  two weaknesses with the damage they take (green outline). The codes: SLSH Slash, THRU Thrust,
-  BLNT Blunt, HGUN Handgun, PENE Penetrate, SPRD Spread, FIRE, ICE, ELEC Electric, FRCE Force,
-  XPEL Expel, DETH Death, MYST Mystic, NERV Nerve, MIND Mind, WRDS Words of Power. *Effects that
-  are off*: what to do with watched target effects that aren't on (*Hide* for new characters).
-- **Party frames**: **Show party** (on for Enhancement and Support Bullet, off otherwise),
-  **With their demons**, **Also every debuff on them** (every debuff on a member, red, so you
-  see what to cleanse; on for Enhancement and Support Bullet), *Buffs that are off*.
-- **Equipment durability** (on): one line, like the game's own, *Equipment Durability (75%)*:
-  all your gear's durability together. Its **▾** opens every item with a durability, worst
-  first, as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
-  the game closes it. Once a piece reaches its warning (the Repair tab), the line blinks red:
-  *Warning: Grid Top at 7 / 30*, and pieces at or below their warning are red in the list.
-  The durability is read from the game as you play; item names are looked up once in the
-  background (a minute at most) and kept, so a new item shows as *Item 12345* until then.
-- **Buffs that are off**: the short version of [The words](#the-words).
-- **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
-  ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
-  move them; a click into the game locks them again.
-- **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
-  characters). Usually a client's overlays show only while its game window is in front. With
-  this on, every client's overlays show while any of your game clients is in front, for a
-  client on each monitor. They don't show while another program is in front, on a minimized
-  client, or on a client whose game window is mostly covered by another window (Discord, a
-  browser, the other game: a quarter of it or more). Overlays are drawn above every window, so
-  if the game windows overlap a little, one client's overlays can still cover the other's
-  game: that can look odd or get in the way. Turning it on asks first.
 
 ### Repair tab
 
 **Repair All** puts a button next to *Repair* in any repair window. It repairs every item the
 window offers, one by one, and checks each payment.
 
-- **Stop once it has spent (macca)**: no new repair starts once this much is spent.
+- **Stop once it has spent** (Macca): no new repair starts once this much is spent.
 - **Close the repair window afterwards** (on for new characters).
 - **Only repair pieces at or below their warning** (off): Repair All repairs just the pieces
   the durability overlay warns about, and leaves the rest.
 
-**Equipment durability.** When a piece warns, in the durability overlay and for *Only repair
-pieces at or below their warning*, by its maximum durability:
+**Equipment durability** (right under Repair All). **Enable Equipment Durability overlay** (on):
+the durability line over the game (only here: its ⚙ has its sizes). **Durability warnings**: when a piece
+warns, in the durability overlay and for *Only repair pieces at or below their warning*, by its
+maximum durability:
 
-- **Maximum up to 15: warn at durability** (6): rings and the like, with little durability.
-- **Maximum 16 to 25**, **26 to 39**, **40 and more: warn at durability** (8 each).
+- **[6] / up to 15 Durability**: rings and the like, with little durability.
+- **[8] / between 16-25**, **between 26-40** and **41+ Durability**.
 
 Each is the durability left at which a piece warns (up to 15 for the first, as no piece in it
 has more).
@@ -328,7 +376,13 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
 - **Places on the hotbar**: the list on the left is grouped as in the game (Home III, Shinjuku
   Babel, Dungeons, Other Dungeons, the fields...): a place is known by its group, so Home III's
   Terminal and Arcadia's are different buttons. **Add** (or double-click), **Remove**, **Up** and
-  **Down**; at most 20. Places marked ● have a picture; the others show their initials.
+  **Down**; at most 20. The list shows each place with its picture; places without one show
+  their initials on the hotbar.
+- **Picture** (for the place picked on the right): **Add image** takes a PNG or GIF file;
+  **Screenshot** opens Windows' screen snip (as Windows key + Shift + S does): draw a box around
+  what you want, and that becomes the picture. Either way its middle square is used, made 96
+  pixels, and kept in `%LOCALAPPDATA%\CLEAR-B Overlay\places` for all characters, over the
+  app's own picture. **Default** goes back to the app's picture (or the initials).
 - Which destinations a character has depends on how far along the story it is. Until a
   character has warped with the hotbar once, the left list shows every destination; after
   that, its own. A place it doesn't have fails with *isn't in this character's destination
@@ -392,10 +446,12 @@ The app's own settings, the same for every character:
   it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
-  want, every debuff on them. Hover an icon for what it is.
+  want, every debuff on them; or, with **Merge SMT party window with the overlay** (on by default),
+  those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.
 - **Teleport hotbar** (bottom middle, once it has places): see [Teleport tab](#teleport-tab).
 
-Every overlay has a **⚙** in its header, on the right: its quick settings. *Unlock to drag*, switch it on or off,
+Every overlay has a **⚙** on the right (in its header, or at the end of its first line): its quick
+settings. *Unlock to drag*, switch it on or off (the durability overlay: on the Repair tab only),
 its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
 for now (*ticked off*) and their **Remind** boxes, and the party frames' ⚙ your party buffs.
 **Drag a buff by its ≡** to change its place: the overlays show buffs in this order (the buff

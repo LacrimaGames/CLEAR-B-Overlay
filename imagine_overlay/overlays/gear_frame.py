@@ -78,13 +78,22 @@ class GearFrame(Floating):
         self.first_line = bold.metrics("linespace") + 10
         return self.settings()["gear_width"], self.first_line
 
+    def kits_note(self):
+        """How a kits run started from the list goes, or how it ended (for a few seconds)."""
+        note = getattr(self.overlay.client, "kits_note", None)
+        return note[0] if note and time.monotonic() < note[1] else None
+
     def paint(self, c, w, h):
         s = self.settings()
         bold, normal = self._fonts()
         c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
         low = GR.low(self.items, s)
         y = self.first_line / 2
-        if low:
+        note = self.kits_note()
+        if note:
+            c.create_text(PAD + 16, y, text=self.fit(note, bold, w - 2 * PAD - 38), anchor="w",
+                          fill=COLORS["text"], font=bold)
+        elif low:
             g = low[0]
             more = f"  (+{len(low) - 1} more)" if len(low) > 1 else ""
             if not self.blink_off():

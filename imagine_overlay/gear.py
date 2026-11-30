@@ -62,8 +62,8 @@ class Gear:
 BRACKETS = [
     (15, "gear_warn_small"),     # low maximum (rings, up to 15)
     (25, "gear_warn_medium"),    # medium (around 20)
-    (39, "gear_warn_upper"),     # upper medium (around 30)
-    (None, "gear_warn_high"),    # high (40 and more)
+    (40, "gear_warn_upper"),     # upper medium (26 to 40)
+    (None, "gear_warn_high"),    # high (41 and more)
 ]
 
 
@@ -175,7 +175,7 @@ def find_names(data, items):
 def parse(raw):
     """(current, maximum) durability from an item record's bytes, or None without one."""
     cur = struct.unpack_from("<H", raw, CUR_AT)[0]
-    most = struct.unpack_from("<H", raw, MAX_AT)[0]       # u16: the next two bytes are something else
+    most = raw[MAX_AT]       # one byte: the next one is something else (it isn't always 0)
     if not 0 < most <= MOST_MAX or cur > most * 1000:
         return None
     return cur / 1000, most

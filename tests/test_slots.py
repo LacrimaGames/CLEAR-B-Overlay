@@ -103,6 +103,39 @@ class NoThirdIsRegistered(unittest.TestCase):
         self.assertEqual(opened, ["Third"])
 
 
+class KitsFromTheDurabilityList(unittest.TestCase):
+    def app(self, busy=None):
+        started, said = [], []
+        app = types.SimpleNamespace(busy=busy, allowed=lambda n: True, settings={"characters": {}},
+                                    mixer=types.SimpleNamespace(busy=lambda: False),
+                                    teleports=types.SimpleNamespace(busy=lambda: False),
+                                    char_settings=lambda n: {"kits_most": 5, "kits_use_hyper": False},
+                                    work_kits=lambda c, s: started.append(s), clients={})
+        app._kits_said = lambda c, text, result=False: A.App._kits_said(app, c, text, result)
+        client = types.SimpleNamespace(name="Hero", label=lambda: "Hero",
+                                       repair=types.SimpleNamespace(say=lambda t, result=False: said.append(t),
+                                                                    draw=lambda: None))
+        app.clients = {1: client}
+        return app, client, started, said
+
+    def test_it_starts_the_kits_and_the_line_says_so(self):
+        app, client, started, said = self.app()
+        A.App.start_kits(app, client, from_list=True)
+        import time
+        time.sleep(0.05)
+        self.assertIs(app.busy, client)
+        self.assertEqual(len(started), 1)
+        self.assertEqual(client.kits_note[0], "Using kits, hands off...")
+
+    def test_not_while_something_else_runs(self):
+        other = types.SimpleNamespace(label=lambda: "Other")
+        app, client, started, said = self.app(busy=other)
+        A.App.start_kits(app, client, from_list=True)
+        self.assertEqual(started, [])
+        self.assertIn("Busy", client.kits_note[0])
+        self.assertFalse(client.kits_from_list)
+
+
 class TheSlotsWindow(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

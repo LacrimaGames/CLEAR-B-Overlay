@@ -8,6 +8,7 @@ hotbar's header and the tab.
 import logging
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -15,6 +16,7 @@ from .. import safety as S
 from .. import theme as T
 from ..buffs import sounds
 from . import core
+from . import own_pictures as OWN
 from . import places as P
 from .hotbar import Pictures
 
@@ -22,6 +24,42 @@ log = logging.getLogger("teleport")
 
 POLL_MS = 100
 MOST_PLACES = 20
+THUMB = 28                    # the pictures in the hotbar's list, in pixels
+
+
+class ChosenList(ttk.Treeview):
+    """The places on the hotbar, each with its picture: a Treeview (a Listbox can't show pictures)
+    that answers like the Listbox it replaced (insert, delete, curselection, selection_set)."""
+
+    def __init__(self, master, **kw):
+        style = ttk.Style(master)
+        style.configure("Places.Treeview", rowheight=THUMB + 6)
+        super().__init__(master, show="tree", selectmode="browse", style="Places.Treeview", **kw)
+        self.blank = tk.PhotoImage(master=master, width=THUMB, height=THUMB)
+        self.images = []              # kept, or Tk drops them
+
+    def delete(self, *args):
+        if args == (0, "end"):
+            super().delete(*self.get_children())
+            self.images = []
+        else:
+            super().delete(*args)
+
+    def insert(self, where, text, image=None):
+        self.images.append(image)
+        return super().insert("", "end", text="  " + text, image=image or self.blank)
+
+    def curselection(self):
+        items = self.get_children()
+        return tuple(items.index(i) for i in self.selection() if i in items)
+
+    def selection_set(self, index):
+        items = self.get_children()
+        if not items:
+            return
+        item = items[-1] if index == "end" else items[min(int(index), len(items) - 1)]
+        super().selection_set(item)
+        self.see(item)
 KEY_NAMES = {k: k.upper() for k in S.SKILL_KEYS}
 MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Win_L", "Win_R", "Caps_Lock"}
 
@@ -97,12 +135,15 @@ class TeleportPage:
         for text, command in (("Add  ›", self.add), ("Remove", self.remove), ("Up", lambda: self.move(-1)),
                               ("Down", lambda: self.move(1))):
             ttk.Button(mid, text=text, style="Small.TButton", command=command, width=9).pack(pady=2)
+        T.label(mid, "Picture", fg=T.MUTED, font=T.FONT_SMALL).pack(pady=(14, 2))
+        for text, command in (("Add image", self.add_image), ("Screenshot", self.take_screenshot),
+                              ("Default", self.default_picture)):
+            ttk.Button(mid, text=text, style="Small.TButton", command=command, width=11).pack(pady=2)
+        self.snip = None                 # (place, clipboard number, until) while a screenshot is awaited
         right = tk.Frame(body, bg=T.CARD)
         right.grid(row=2, column=2, columnspan=2, sticky="nsew")
-        T.label(right, "On the hotbar (● with a picture)", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
-        self.chosen = tk.Listbox(right, height=16, bg=T.CARD_HI, fg=T.TEXT, relief="flat", highlightthickness=0,
-                                 selectbackground=T.ACCENT_SOFT, selectforeground=T.TEXT, activestyle="none",
-                                 font=T.FONT)
+        T.label(right, "On the hotbar", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+        self.chosen = ChosenList(right, height=10)
         self.chosen.pack(fill="both", expand=True)
         self.chosen.bind("<Double-1>", lambda e: self.remove())
         body.columnconfigure(0, weight=1, uniform="p")
@@ -149,10 +190,17 @@ class TeleportPage:
         self.key_label.configure(text="press it…")
         self.status.configure(text="Press the key your Ariadne skill is on (Escape: cancel).", fg=T.TEXT)
         self.listening = self.app.root.bind_all("<KeyPress>", self._pressed, add="+")
+        # Tk has its own F10 binding (Windows' menu key), which would win over <KeyPress>: F10
+        # comes here too while listening, and gets Tk's back afterwards
+        self.old_f10 = self.app.root.bind_all("<Key-F10>")
+        self.app.root.bind_all("<Key-F10>", self._pressed)
 
     def stop_listening(self):
         if self.listening is not None:
             self.app.root.unbind_all("<KeyPress>")
+            self.app.root.unbind_all("<Key-F10>")
+            if getattr(self, "old_f10", None):
+                self.app.root.tk.call("bind", "all", "<Key-F10>", self.old_f10)
             self.listening = None
         self.key_button.configure(text="Set key")
         self.key_label.configure(text=self.v_key.get() or "none")
@@ -164,7 +212,9 @@ class TeleportPage:
             self.stop_listening()
             self.status.configure(text="")
             return "break"
-        if e.state & 0x0001 and not e.keysym.isalpha() or e.state & 0x0004 or e.state & 0x20000:
+        system_key = e.keysym == "F10"      # (Windows reports F10 as a system key, like Alt+something)
+        if not system_key and (e.state & 0x0001 and not e.keysym.isalpha() or e.state & 0x0004
+                               or e.state & 0x20000):
             self.status.configure(text="The app can only press single keys, not combinations with Shift, Ctrl "
                                        "or Alt: put the skill on a key of its own.", fg=T.RED)
             return "break"
@@ -210,7 +260,7 @@ class TeleportPage:
         for k in s["teleport_places"]:
             place = P.from_key(k)
             if place:
-                self.chosen.insert("end", ("● " if P.icon_path(place) else "   ") + P.label(place))
+                self.chosen.insert("end", P.label(place), image=self.pictures.get(place, THUMB))
 
     def add(self):
         s = self.settings()
@@ -248,6 +298,88 @@ class TeleportPage:
             self.app.save_settings()
             self.fill_chosen(s)
             self.chosen.selection_set(j)
+
+    # ---------------------------------------------------------------- own pictures
+    def picked_place(self):
+        s = self.settings()
+        pick = self.chosen.curselection()
+        if s is None or not pick:
+            self.status.configure(text="Pick a place on the hotbar (right) first.", fg=T.RED)
+            return None
+        return P.from_key(s["teleport_places"][pick[0]])
+
+    def _picture_done(self, place, text):
+        self.fill_chosen(self.settings())
+        s = self.settings()
+        keys = s["teleport_places"]
+        if P.key(place) in keys:
+            self.chosen.selection_set(keys.index(P.key(place)))
+        self.status.configure(text=text, fg=T.TEXT)       # (the hotbars show it at their next draw)
+
+    def add_image(self):
+        """A picture file for the picked place (PNG or GIF): its middle square, made 96 pixels."""
+        from tkinter import filedialog
+        place = self.picked_place()
+        if place is None:
+            return
+        path = filedialog.askopenfilename(parent=self.frame, title=f"A picture for {P.label(place)}",
+                                          filetypes=[("Pictures (PNG, GIF)", "*.png *.gif")])
+        if not path:
+            return
+        try:
+            OWN.save(self.frame, place, OWN.from_file(self.frame, path))
+        except (tk.TclError, OSError, ValueError) as e:
+            log.warning("can't use that picture: %s", e)
+            self.status.configure(text="Can't read that picture: use a PNG or GIF (or Screenshot).", fg=T.RED)
+            return
+        self._picture_done(place, f"New picture for {P.label(place)}.")
+
+    def take_screenshot(self):
+        """Windows' screen snip for the picked place: draw a box, and the snip is its picture."""
+        place = self.picked_place()
+        if place is None:
+            return
+        try:
+            OWN.start_snip()
+        except OSError as e:
+            log.warning("can't open the screen snip: %s", e)
+            self.status.configure(text="Windows' screen snip didn't open (Windows key + Shift + S works "
+                                       "too: then come back here).", fg=T.RED)
+        self.snip = (place, OWN.clipboard_number(), time.monotonic() + OWN.WAIT_FOR_SNIP)
+        self.status.configure(text=f"Draw a box around the picture for {P.label(place)}...", fg=T.TEXT)
+
+    def _watch_snip(self):
+        """While a screenshot is awaited: a new picture on the clipboard is it."""
+        place, number, until = self.snip
+        if time.monotonic() > until:
+            self.snip = None
+            self.status.configure(text="No screenshot came: click Screenshot to try again.", fg=T.MUTED)
+            return
+        if OWN.clipboard_number() == number:
+            return
+        self.snip = None
+        try:
+            image = OWN.clipboard_picture(self.frame)
+            if image is None:
+                self.status.configure(text="What was copied isn't a picture: click Screenshot to try again.",
+                                      fg=T.RED)
+                return
+            OWN.save(self.frame, place, image)
+        except (tk.TclError, OSError, ValueError) as e:
+            log.warning("can't use the screenshot: %s", e)
+            self.status.configure(text="Can't use that screenshot: try again.", fg=T.RED)
+            return
+        self._picture_done(place, f"New picture for {P.label(place)}, from your screenshot.")
+
+    def default_picture(self):
+        place = self.picked_place()
+        if place is None:
+            return
+        if OWN.forget(place):
+            self._picture_done(place, f"{P.label(place)} has the app's picture again" +
+                               ("." if P.icon_path(place) else " (none)."))
+        else:
+            self.status.configure(text=f"{P.label(place)} has no picture of yours.", fg=T.MUTED)
 
     # ---------------------------------------------------------------- warping
     def busy(self):
@@ -342,4 +474,10 @@ class TeleportPage:
             pass
         except Exception:
             log.exception("teleport page update failed")
+        if self.snip is not None:
+            try:
+                self._watch_snip()
+            except Exception:
+                self.snip = None
+                log.exception("watching for the screenshot failed")
         self.frame.after(POLL_MS, self.poll)

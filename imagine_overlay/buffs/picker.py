@@ -46,7 +46,7 @@ class BuffPicker:
 
         T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
         T.paragraph(frame, "Click You, Partner, Party or Target to watch a buff there. Where: the rotation "
-                           "bar or the list ('auto': rotation and short buffs go on the bar). Remind: keep "
+                           "bar, the list or both ('auto': rotation and short buffs go on the bar). Remind: keep "
                            "showing the buff, greyed out, while it is off, even where an overlay is set to "
                            "'Only reminders' (Overlays tab), so you notice it is missing. 'Active and "
                            "selected' lists what your open clients have on, and what this character "
@@ -179,7 +179,7 @@ class BuffPicker:
             return
         if column == "#6":           # auto -> bar -> list -> auto
             place = self.settings["buff_place"]
-            nxt = {"auto": "bar", "bar": "list", "list": "auto"}[place.get(str(sid), "auto")]
+            nxt = {"auto": "bar", "bar": "list", "list": "both", "both": "auto"}[place.get(str(sid), "auto")]
             if nxt == "auto":
                 place.pop(str(sid), None)
             else:

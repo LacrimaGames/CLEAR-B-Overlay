@@ -3,6 +3,36 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.10.0
+
+- **The Overlays tab, reorganized.** Its own tabs: **Buffs** (watched buffs, sounds; it was a tab
+  of its own), **Buff list**, **Rotation bar**, **Target frame**, **Party frames** and **General**.
+  Each overlay's tab has a **live preview**: made-up buffs in every state (running, running low,
+  about to end, off as a reminder and not), drawn exactly as the overlay draws them, with
+  tooltips. Settings renamed to say what they do ("Enable my list of buffs", "Enable HP Focus",
+  ...), and each overlay ends with **What happens to inactive buffs?**: Greyed out, Hide or
+  Reminders.
+- **Warning and blinking colours, your choice**: **Warning at and below** and **Blinks at and
+  below** (Buff list tab), each with a colour picker; party and target effects follow them too.
+- **Target frame, reworked**: three styles to pick from (Slim bar, Cast on top, Minimal). The
+  cast reads *▶ Bufudyne (Ice ×150) → you* with the seconds until it lands, and is looked at about
+  30 times a second, so short casts show from their start; a new target shows at once. **Show
+  (de)buff names** lists effects one per line.
+- **Party frames merged with the game's party list** (on by default): a strip under each member's
+  row in the game's own party list, with their buffs and their demon beside them, so you click
+  names there to target (with a skill queued, too). **Enable HP Focus** puts their HP in big
+  numbers over the game's row. Debuffs get a row of their own.
+- **Buff list**: buffs without a timer under a **TOGGLE BUFFS** heading; *Where* in Choose buffs
+  can now put a buff on **both** the rotation bar and the list.
+- **Repair tab**: the durability overlay is switched on and off here only (**Enable Equipment
+  Durability overlay**), its warnings by maximum durability (up to 15, 16-25, 26-40, 41+), and the
+  durability list has **Restore durability with Repair kits** to use your kits right away.
+- **Teleport hotbar**: your own picture for any place, from a file (**Add image**) or a
+  **Screenshot** (Windows' screen snip); the hotbar list shows each place's picture. **Set key**
+  takes F10 too.
+- Fixed: the durability overlay could stay empty for a character whose items carry a value
+  right after their maximum durability.
+
 ## 1.9.2
 
 - **Two character slots.** Only two characters may be logged in at once: three clients or

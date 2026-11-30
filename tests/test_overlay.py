@@ -1361,23 +1361,30 @@ class BuffsJustOn(unittest.TestCase):
         return [Row(1, "Doping", 200.0, 600.0, "ok"), Row(2, "Halloween Blessing", 1300.0, 1800.0, "ok"),
                 Row(3, "Affinity Release", None, None, "untimed")]
 
-    def test_a_line_above_the_buffs_just_on(self):
+    def heads(self, o):
+        return [o.canvas.itemcget(i, "text") for i in o.canvas.find_all() if o.canvas.type(i) == "text"
+                and o.canvas.itemcget(i, "state") != "hidden" and o.canvas.itemcget(i, "text") == "TOGGLE BUFFS"]
+
+    def test_toggle_buffs_get_their_heading_under_a_line(self):
         o, lines = self.draw(self.rows())
         self.assertEqual(len(lines), 1)
+        self.assertEqual(self.heads(o), ["TOGGLE BUFFS"])
         row_h = o._dims()[2]
         from imagine_overlay.buffs import overlay as OV
         y = o.canvas.coords(lines[0])[1]
-        self.assertEqual(y, OV.HEAD_H + OV.PAD + 2 * row_h + OV.SPLIT_GAP // 2)   # after the two timed buffs
+        self.assertEqual(y, OV.HEAD_H + OV.PAD + 2 * row_h + 1)          # after the two timed buffs
         self.assertEqual(o._height(), OV.HEAD_H + 2 * OV.PAD + 3 * row_h + OV.SPLIT_GAP)
 
-    def test_off_no_line(self):
+    def test_always_on_the_old_setting_is_ignored(self):
         o, lines = self.draw(self.rows(), split=False)
-        self.assertEqual(lines, [])
+        self.assertEqual(self.heads(o), ["TOGGLE BUFFS"])
 
-    def test_no_line_when_all_or_none_are_just_on(self):
+    def test_only_toggle_buffs_a_heading_but_no_line_and_none_without_them(self):
         from imagine_overlay.buffs.status import Row
-        self.assertEqual(self.draw([Row(3, "A", None, None, "untimed")])[1], [])
-        self.assertEqual(self.draw([Row(1, "B", 20.0, 60.0, "ok")])[1], [])
+        o, lines = self.draw([Row(3, "A", None, None, "untimed")])
+        self.assertEqual((lines, self.heads(o)), ([], ["TOGGLE BUFFS"]))
+        o, lines = self.draw([Row(1, "B", 20.0, 60.0, "ok")])
+        self.assertEqual((lines, self.heads(o)), ([], []))
 
 
 class SwitchStrip(unittest.TestCase):

@@ -747,6 +747,13 @@ class SetKey(unittest.TestCase):
         self.press("F5")
         self.assertEqual(self.s["teleport_key"], "f5")
 
+    def test_f10_is_taken_and_tks_own_binding_comes_back(self):
+        before = self.root.bind_all("<Key-F10>")
+        self.tab.listen()
+        self.press("F10", state=0x20000)                    # (Windows: a system key)
+        self.assertEqual(self.s["teleport_key"], "f10")
+        self.assertEqual(self.root.bind_all("<Key-F10>"), before)
+
     def test_escape_cancels(self):
         self.s["teleport_key"] = "3"
         self.tab.v_key.set("3")

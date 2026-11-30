@@ -23,7 +23,7 @@ from tkinter import ttk
 
 from . import status as B
 from . import sounds
-from .bar import RotationBar, on_bar
+from .bar import RotationBar, in_list, on_bar
 from .presets import BUNDLES, in_rotation
 from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
@@ -61,7 +61,7 @@ def silent(row, settings):
     minute or less (wherever it shows)."""
     return on_bar(row, settings) or in_rotation(row.sid) or (row.full is not None and row.full <= SILENT_UP_TO)
 DEFAULT_TOP = 190        # the list's default place: this far down, by the right edge
-SPLIT_GAP = 7       # the space the line between timed buffs and those just on takes
+SPLIT_GAP = 16      # the TOGGLE BUFFS heading above the buffs that are just on (no timer)
 SWITCH_GAP = 4      # between the switch skills' icons
 COLORS = {
     "bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "name": "#e4edf2",
@@ -98,6 +98,21 @@ def shown_watch(settings, who):
 # With "Show the overlays on every client": a game window not in front shows its overlays
 # only while less than this share of it is covered by other windows.
 COVERED_HIDES = 0.25
+
+
+def arrange(s, label, keyed_rows):
+    """(the buff list's sections [(key, title, [Row])], the rotation bar's [(key, [Row])]) from
+    each target's ("you", "partner") rows, as settings `s` want them."""
+    sections, bar = [], []
+    for key, rows in keyed_rows:
+        watch = shown_watch(s, key)
+        listed = [r for r in rows if in_list(r, s) and (r.state != "missing" or shows_off(s, key, r.sid))]
+        if listed or key == "you":
+            sections.append((key, "Partner" if key == "partner" else label, listed))
+        # the bar keeps the watch order: icons that move about can't be found at a glance
+        barred = [r for r in rows if on_bar(r, s) and (r.state != "missing" or shows_off(s, "bar", r.sid))]
+        bar.append((key, sorted(barred, key=lambda r: watch.index(r.sid) if r.sid in watch else 0)))
+    return sections, bar
 
 
 class BuffOverlay(HasButtons):
@@ -177,28 +192,21 @@ class BuffOverlay(HasButtons):
         # durations are facts about the game, the same for every character
         warn, critical = s["buff_warn_minutes"] * 60, s["buff_critical_seconds"]
         targets = []
-        if s["buffs_you"]:
-            fx = client.game.character_effects()
-            targets.append(("you", fx.get("effects", {}), fx.get("effectsLeft", {})))
+        fx = client.game.character_effects()        # your own buffs: always (the list's switch is enough)
+        targets.append(("you", fx.get("effects", {}), fx.get("effectsLeft", {})))
         if s["buffs_partner"] and shown_watch(s, "partner"):    # no empty PARTNER section
             partner = self._partner()
             if partner is not None:
                 targets.append(("partner", partner.get("effects", {}), partner.get("effectsLeft", {})))
-        sections, bar, alerts, self.rows = [], [], [], {}
+        alerts, self.rows = [], {}
         for key, effects, left in targets:
             watch = shown_watch(s, key)
             rows, new = self.trackers[key].update(effects, left, watch, table, warn, critical)
-            listed = [r for r in rows if not on_bar(r, s) and (r.state != "missing" or shows_off(s, key, r.sid))]
-            if listed or key == "you":
-                sections.append((key, "Partner" if key == "partner" else client.label(), listed))
-            # the bar keeps the watch order: icons that move about can't be found at a glance
-            barred = [r for r in rows if on_bar(r, s) and (r.state != "missing" or shows_off(s, "bar", r.sid))]
-            bar.append((key, sorted(barred, key=lambda r: watch.index(r.sid))))
             self.rows[key] = rows       # for the app window's "Watched buffs" card
             alerts += [(kind, r) for kind, r in new if not silent(r, s)]   # short buffs come and go
-        self.sections, self.bar_rows = sections, bar
+        self.sections, self.bar_rows = arrange(s, client.label(), [(key, self.rows[key]) for key, *_ in targets])
         self.switches = []
-        if s["buffs_you"] and s.get("list_switches", True) and getattr(client, "switches", None):
+        if s.get("list_switches", True) and getattr(client, "switches", None):
             sw = client.switches
             self.switches = [(n,) + sw.skill(n) for n in sw.on()]     # (number, name, about, icon)
         if self.app.settings.get("verbose_log"):
@@ -246,12 +254,9 @@ class BuffOverlay(HasButtons):
     # ------------------------------------------------------------ drawing
 
     def _split_at(self, rows):
-        """Where the line goes in `rows`: before the first buff that is just on (they come last),
-        if timed ones come before it and the setting is on; else None."""
-        if not self.settings().get("list_split_on", True):
-            return None
-        i = next((i for i, r in enumerate(rows) if r.state == "untimed"), None)
-        return i if i else None             # (not above the first row)
+        """Where the TOGGLE BUFFS heading goes in `rows`: before the first buff that is just on
+        (they come last); None if there is none."""
+        return next((i for i, r in enumerate(rows) if r.state == "untimed"), None)
 
     def _height(self):
         row_h = self._dims()[2]
@@ -303,8 +308,9 @@ class BuffOverlay(HasButtons):
             self.tooltip = Tooltip(self.app, "CLEAR-B Overlay: buffs")
         self.tooltip.follow(self.top, self.hits if self.visible else [])
 
-    def draw(self):
-        c = self.canvas
+    def draw(self, c=None):
+        """Draw the list into its own canvas, or `c` (a preview's on the Overlays tab)."""
+        c = c or self.canvas
         c.delete("all")
         width, _, row_h, *_ = self._dims()
         h = self._height()
@@ -327,9 +333,11 @@ class BuffOverlay(HasButtons):
                 y += HEAD_H - 4
             split = self._split_at(rows)
             for i, row in enumerate(rows):
-                if i == split:                     # the buffs that are just on, below a thin line
-                    c.create_line(PAD + 4, y + SPLIT_GAP // 2, width - PAD - 4, y + SPLIT_GAP // 2,
-                                  fill=COLORS["border"])
+                if i == split:                     # the buffs that are just on, under their heading
+                    if i:
+                        c.create_line(PAD + 4, y + 1, width - PAD - 4, y + 1, fill=COLORS["border"])
+                    c.create_text(PAD + 4, y + SPLIT_GAP // 2 + 1, text="TOGGLE BUFFS", anchor="w",
+                                  fill=COLORS["head"], font=head)
                     y += SPLIT_GAP
                 self._draw_row(c, row, y, blink_off)
                 self.hits.append((PAD, y, width - PAD, y + row_h, row.sid,
@@ -630,7 +638,7 @@ class BuffOverlay(HasButtons):
         if not (self.game_shown() or unlocked or self.focused) or (self.talking and not unlocked):
             self._hide()
             return
-        if s["list_enabled"] and (s["buffs_you"] or s["buffs_partner"] or unlocked):
+        if s["list_enabled"]:
             if not self.drag:
                 self._place()
             self.draw()
@@ -679,7 +687,7 @@ SIZES = {
     "list": [("list_width", "Width", 160, 600, 10), ("list_icon", "Icons", 12, 48, 1),
              ("list_text", "Text", 7, 20, 1)],
     "bar": [("bar_icon", "Icons", 16, 96, 2), ("bar_text", "Text", 7, 24, 1),
-            ("bar_max_seconds", "Short means up to (s)", 5, 600, 5)],
+            ("bar_max_seconds", "Rotation buffs: up to (s)", 5, 600, 5)],
     "target": [("target_width", "Width", 160, 700, 10), ("target_icon", "Icons", 12, 64, 2),
                ("target_text", "Text", 7, 24, 1)],
     "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
@@ -688,16 +696,18 @@ SIZES = {
     "teleport": [("teleport_icon", "Pictures", 24, 96, 4), ("teleport_per_row", "Per row", 1, 20, 1)],
 }
 SWITCHES = {
-    "list": [("buffs_partner", "Show my partner's buffs"),
-             ("list_split_on", "A line above the buffs that are just \"on\""),
-             ("list_switches", "My switch skills that are on")],
-    "bar": [("bar_enabled", "Show the rotation bar")],
-    "target": [("target_enabled", "Show the target frame"),
-               ("target_affinities", "Reflects, drains and weaknesses"),
-               ("target_casts", "What it's casting (skill, cast bar, damage)")],
-    "party": [("party_enabled", "Show the party frames"), ("party_demons", "With their demons"),
-              ("party_debuffs", "Also every debuff on them")],
-    "gear": [("gear_enabled", "Show the equipment durability")],
+    "list": [("buffs_partner", "Enable my partner's buffs display"),
+             ("list_switches", "Enable toggle buffs display")],
+    "bar": [("bar_enabled", "Enable rotation bar")],
+    "target": [("target_enabled", "Enable target overlay"), ("target_names", "Show (de)buff names"),
+               ("target_affinities", "Reflect, Drain and Weakness display"),
+               ("target_casts", "Enable enemy's casting bar")],
+    "party": [("party_enabled", "Enable party overlay"),
+              ("party_demons", "Display their demons"),
+              ("party_debuffs", "Highlight debuffs on party members"),
+              ("party_beside", "Merge SMT party window with the overlay"),
+              ("party_focus_hp", "Enable HP Focus")],
+    "gear": [],          # (switched on and off on the Repair tab only: hidden, its ⚙ is out of reach)
     "teleport": [("teleport_enabled", "Show the teleport hotbar")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
@@ -875,8 +885,20 @@ class QuickPanel:
             color = WARN if id(g) in low else T.TEXT
             T.label(grid, g.name, fg=color).grid(row=row, column=0, sticky="w", pady=1)
             T.label(grid, f"{g.shown} / {g.most}", fg=color).grid(row=row, column=1, sticky="e", padx=(16, 0))
-        T.label(self.body, "When a piece warns: the Repair tab.", fg=T.FAINT, font=T.FONT_SMALL,
-                wraplength=220, justify="left").pack(anchor="w", pady=(8, 0))
+        ttk.Button(self.body, text="Restore durability with Repair kits", style="Ghost.TButton",
+                   command=self._use_kits).pack(fill="x", pady=(10, 0))
+        T.label(self.body, "Opens the inventory and uses your kits on what lost durability (Repair tab: "
+                           "which kits, and how many). Keep the mouse still. When a piece warns: the "
+                           "Repair tab.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
+                justify="left").pack(anchor="w", pady=(8, 0))
+
+    def _use_kits(self):
+        """Restore durability with Repair kits: the list closes (it mustn't cover the inventory),
+        and the kits run starts; the durability line says how it goes."""
+        overlay = self.overlay
+        self.close()
+        overlay.give_back_focus()
+        overlay.app.start_kits(overlay.client, from_list=True)
 
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""

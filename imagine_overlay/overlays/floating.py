@@ -23,6 +23,7 @@ GEAR = 18
 HEAD_H = 20               # the header strip: the overlay's name, and its gear
 BLINK_EVERY = 0.25
 COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f6f8", "faint": "#5d7080",
+          "low": "#e39b2d", "blink": "#ff4b3e",
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
@@ -207,10 +208,38 @@ class Floating(HasButtons):
     def blink_off(self):
         return int(time.monotonic() / BLINK_EVERY) % 2 == 1
 
-    def icon(self, c, sid, x, y, size, left, on, font, glow_below=None):
-        """A status icon with its seconds left under it (greyed when off)."""
+    def status_name(self, sid):
+        status = self.app.status_table().get(sid)
+        if status is not None and status.name:
+            return status.name
+        return BUNDLES[sid].name if sid in BUNDLES else f"Status {sid}"
+
+    def limits(self):
+        """(red and blinking below, orange below), in seconds: the character's buff settings."""
+        s = self.settings()
+        return s.get("buff_critical_seconds", 60), s.get("buff_warn_minutes", 5) * 60
+
+    def name_row(self, c, sid, x, y, w, size, left, on, font, glow_below=None, warn_at=None):
+        """An effect as a line, `w` wide: its icon, its name, and its time left on the right."""
+        self.icon(c, sid, x, y, size, left, on, font, glow_below, label=False, warn_at=warn_at)
         glow = on and glow_below is not None and left is not None and left <= glow_below
-        frame = COLORS["off"] if not on else COLORS["glow"] if glow else \
+        low = on and not glow and warn_at is not None and left is not None and left <= warn_at
+        when = ("on" if left is None else seconds_text(left)) if on else "off"
+        color = COLORS["text"] if on else COLORS["faint"]
+        mid = y + size / 2
+        if not (glow and self.blink_off()):
+            self.text(c, x + w, mid, when, COLORS["blink"] if glow else COLORS["low"] if low else color, font,
+                      anchor="e")
+        room = w - size - 12 - font.measure(when)
+        self.text(c, x + size + 6, mid, self.fit(self.status_name(sid), font, room), color, font, anchor="w")
+        self.hits.append((x, y, x + w, y + size, sid, left if on else None))
+
+    def icon(self, c, sid, x, y, size, left, on, font, glow_below=None, label=True, warn_at=None):
+        """A status icon with its seconds left under it (greyed when off; `label`: the seconds):
+        red and blinking at `glow_below` seconds or less, orange at `warn_at` or less."""
+        glow = on and glow_below is not None and left is not None and left <= glow_below
+        low = on and not glow and warn_at is not None and left is not None and left <= warn_at
+        frame = COLORS["off"] if not on else COLORS["blink"] if glow else COLORS["low"] if low else \
             COLORS["debuff"] if self.app.is_debuff(sid) else COLORS["ok"]
         if not (glow and self.blink_off()):
             c.create_rectangle(x - 1, y - 1, x + size, y + size, outline=frame, width=2 if size >= 24 else 1)
@@ -219,10 +248,10 @@ class Floating(HasButtons):
             status = self.app.status_table().get(sid)
             self.tagged.append((x, y, size, status.name if status and status.name else f"Status {sid}"))
         self.hits.append((x - 2, y - 2, x + size + 2, y + size + 2, sid, left if on else None))   # (tooltip)
-        if on:
-            label = "on" if left is None else seconds_text(left)
-            self.text(c, x + size / 2, y + size + 5 + font.metrics("linespace") / 2, label,
-                      COLORS["glow"] if glow else COLORS["text"], font)
+        if on and label:
+            when = "on" if left is None else seconds_text(left)
+            self.text(c, x + size / 2, y + size + 5 + font.metrics("linespace") / 2, when,
+                      COLORS["blink"] if glow else COLORS["low"] if low else COLORS["text"], font)
 
     def hp_bar(self, c, x, y, w, h, fraction, color=None):
         c.create_rectangle(x, y, x + w, y + h, fill=COLORS["bar_bg"], outline="")
@@ -304,9 +333,27 @@ class Floating(HasButtons):
         if not self.enabled() or not (unlocked or self.has_content()):
             self.hide()
             return
+        w, h = self.render(self.canvas)
+        if not self.drag:
+            x, y = self._xy(w, h)
+            self.put(self.top, x, y, w, h, on_top=False)
+        else:
+            # being dragged: where it was dragged to, not winfo_x/winfo_y, which still report the
+            # old place until Windows has moved it (the buttons would jump back there)
+            x, y = self.dragged_to
+            self.top.geometry(f"{w}x{h}")
+        if not self.visible:
+            self.top.deiconify()
+            self.visible, self.click_through = True, None
+        self.mouse_style()
+        self._hover()
+
+    def render(self, c):
+        """Draw this overlay into canvas `c` (its own, or a preview's on the Overlays tab): its
+        size (w, h)."""
+        unlocked = self.overlay.unlocked
         w, body_h = self.size()
         h = body_h + (HEAD_H if self.header else 0)
-        c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
         self.hits, self.tagged = [], []
@@ -330,19 +377,7 @@ class Floating(HasButtons):
         self.zones = {}
         self.paint_buttons(c, w)
         c.finish()
-        if not self.drag:
-            x, y = self._xy(w, h)
-            self.put(self.top, x, y, w, h, on_top=False)
-        else:
-            # being dragged: where it was dragged to, not winfo_x/winfo_y, which still report the
-            # old place until Windows has moved it (the buttons would jump back there)
-            x, y = self.dragged_to
-            self.top.geometry(f"{w}x{h}")
-        if not self.visible:
-            self.top.deiconify()
-            self.visible, self.click_through = True, None
-        self.mouse_style()
-        self._hover()
+        return w, h
 
     # ------------------------------------------------------------ tooltips
 

@@ -179,6 +179,10 @@ class Durability(unittest.TestCase):
         self.assertEqual([w(1), w(10), w(15), w(16), w(25), w(26), w(39), w(40), w(200)],
                          [6, 6, 6, 8, 8, 8, 8, 8, 8])           # a durability in every range
 
+    def test_its_switch_is_only_on_the_repair_tab(self):
+        from imagine_overlay.buffs import overlay as OV
+        self.assertNotIn("gear_enabled", [k for k, _ in OV.SWITCHES["gear"]])   # hidden, its ⚙ is gone too
+
     def test_records_that_arent_durability(self):
         rec = lambda cur, most: bytes(30) + struct.pack("<HH", cur, most)
         self.assertIsNone(GR.parse(rec(0, 0)))                # no durability
@@ -186,6 +190,9 @@ class Durability(unittest.TestCase):
         self.assertIsNone(GR.parse(rec(31000, 30)))           # more than its maximum
         self.assertEqual(GR.parse(rec(30000, 30)), (30.0, 30))
         self.assertEqual(GR.parse(rec(0, 30)), (0.0, 30))     # broken: still listed
+        # the byte after the maximum is something else, and not always 0 (it made 30 read as 542)
+        self.assertEqual(GR.parse(bytes(30) + struct.pack("<HBB", 25993, 30, 2)), (25.993, 30))
+        self.assertIsNone(GR.parse(bytes(30) + struct.pack("<HBB", 0, 0, 2)))
 
     def test_a_broken_piece_warns_first(self):
         gear = [GR.Gear(1, 1, "A", 0.0, 30), GR.Gear(2, 2, "B", 2.0, 15), GR.Gear(3, 3, "C", 30.0, 30)]

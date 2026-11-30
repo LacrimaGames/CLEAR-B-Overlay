@@ -18,7 +18,7 @@ from . import portrait
 from . import theme as T
 from .buffs import presets as P
 from .buffs import status as B
-from .buffs.bar import on_bar
+from .buffs.bar import in_list, on_bar
 
 log = logging.getLogger("dashboard")
 
@@ -109,7 +109,10 @@ class Dashboard:
                 if sid in s[f"buff_hidden_{who}"]:
                     continue
                 row = B.Row(sid, "", None, app.durations.full(sid), "ok")
-                (bar if on_bar(row, s) else long_).append((sid, who))
+                if on_bar(row, s):
+                    bar.append((sid, who))
+                if in_list(row, s):
+                    long_.append((sid, who))
         path = portrait.path_of(name)
         try:
             shot = os.path.getmtime(path)

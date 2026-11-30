@@ -31,17 +31,18 @@ Each character at a glance, on the first tab:
 
 ## Buffs
 
-<img src="docs/images/app-buffs.png" width="700" alt="The Buffs tab">
+<img src="docs/images/app-buffs.png" width="700" alt="The Buffs tab inside the Overlays tab">
+
+The first tab inside the Overlays tab.
 
 - **Watched buffs** lists what the overlays watch for you, and for your partner.
-  - *Bar* marks a buff on the rotation bar.
+  - *Bar* marks a buff on the rotation bar (*bar + list* on both).
   - *Reminder* marks one that stays on the list as *missing* while it is off.
   - **Choose buffs** picks them: any buff, debuff or ailment the game has, for you, your
-    partner, and your party.
+    partner, your party and your target. *Where* puts a buff on the rotation bar, in the list,
+    or on both.
 - Your **classes** add their buffs by themselves. Every character picks at least one class the
   first time it shows up.
-- **Orange below** and **Red and blinking below**: when a buff counts as running low, and as
-  nearly gone, the buff starts to blink and changes colors accordingly.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -50,21 +51,28 @@ Each character at a glance, on the first tab:
 <img src="docs/images/app-overlays.png" width="700" alt="The Overlays tab">
 
 The overlays are displayed over the game window while it is in front, and hide while you talk
-to an NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙ in
-its header with quick settings (what it shows, its size). To move or rearrange them, tick
-**Unlock this character's overlays to drag them**. For each overlay you also choose what
-happens to watched buffs that are off: show them greyed out, hide them, or show only the
-reminders.
+to an NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙
+with quick settings (what it shows, its size). To move or rearrange them, tick **Unlock this
+character's overlays to drag them** (General).
+
+The Overlays tab has a tab for each overlay, with its settings and a **live preview** of it:
+made-up buffs in every state (running, running low, about to end, off), drawn exactly as the
+overlay draws them in the game, changing as you change a setting. For each overlay you also
+choose **what happens to inactive buffs**: Greyed out, Hide, or Reminders (only the ones ticked
+*Remind*).
 
 ### Buff list
 
 <img src="docs/images/overlay-buff-list.png" alt="The buff list">
 
 Your longer buffs with the game's own icons and the time left. The bar behind a buff drains as
-it runs out; it turns orange when the buff runs low and red, blinking, near the end. *on* is a
-buff without a timer, and *missing* (a reminder) one that is off. A debuff has a red frame
-round its icon. The full duration of a buff is learned the first time it is put on while the
-app runs; until then the bar is a thin grey line.
+it runs out; it turns orange when the buff runs low and red, blinking, near the end: **Warning
+at and below** (5 minutes) and **Blinks at and below** (60 seconds), each with a colour picker
+for its colour, on every overlay. Buffs without a timer come last, under **TOGGLE BUFFS**, and
+*missing* (a reminder) is one that is off. **Enable toggle buffs display** adds your switch
+skills that are on (Radiant Hands, Lord of Armor, bullet modes...) as icons at the end. A
+debuff has a red frame round its icon. The full duration of a buff is learned the first time
+it is put on while the app runs; until then the bar is a thin grey line.
 
 ### Rotation bar
 
@@ -74,20 +82,23 @@ Short buffs as big icons near the middle of the screen, with a countdown under e
 you recast in a fight. A buff turns red in its last seconds and is greyed out while it is off
 if needed. This is especially useful for classes that need to keep up many short term buffs
 inside their rotation. Which buffs go here: the classes' rotation buffs, anything that lasts
-no longer than the setting *Also buffs up to (seconds)*, and whatever you move here in Choose
-buffs.
+no longer than the setting *Buffs up to (seconds) are counted as rotation buffs*, and whatever you
+move here in Choose buffs (*Where*: bar, list, or both).
 
 ### Target frame
 
 <img src="docs/images/overlay-target-frame.png" alt="The target frame">
 
 Your target's name, HP and every effect on it, with the seconds left; hover an effect to see
-what it does. Under the HP bar: It will always show what the target reflects (red, ↩) or
-drains (purple, ♥), then its strongest weaknesses with the damage they take (green outline).
+what it does. With it: what the target reflects (red, ↩) or drains (purple, ♥), then its
+strongest weaknesses with the damage they take (green outline). Three **styles**: **Slim bar**
+(the default: name, affinities and HP % on one line over a wide HP bar), **Cast on top**, and
+**Minimal** (a red edge while a cast is aimed at you). **Show (de)buff names** lists the effects
+one per line.
 
-**What it's casting**: a bar under the HP that fills until the skill lands, with the skill's
-name, its element (when known) and damage modifier, red when it's aimed at you, with about how
-much it did to you before.
+**Enable enemy's casting bar**: *▶ Bufudyne (Ice ×150) → you* over a bar that fills until the
+skill lands, with about how much it did to you before and the seconds left. The cast is looked
+at about 30 times a second, so even a short one shows from its start.
 
 <img src="docs/images/overlay-target-cast.png" alt="The target frame with an enemy casting Ice Breath at you">
 
@@ -95,9 +106,14 @@ much it did to you before.
 
 <img src="docs/images/overlay-party-frames.png" alt="The party frames">
 
-Your party members and their demons, with HP, MP and the buffs you keep up on them (greyed
-when they are off). **Also every debuff on them** adds every debuff they carry, framed in red
-(on by default for the support classes).
+Your party members and their demons, with the buffs you keep up on them (greyed when they are
+off). **Merge SMT party window with the overlay** (on by default): no window of its own, but a
+strip under each member's row in the game's own party list, with their buffs and, beside them,
+their demon's name, HP and buffs. You click names there to target your party, as always (with a
+skill queued, too): the app clicks nothing. Untick it for the party frames' own window with HP
+and MP bars. **Highlight debuffs on party members** adds every debuff they carry, in a row of
+its own (on by default for the support classes). **Enable HP Focus** puts each member's HP in
+big numbers over their row in the game's list.
 
 ## Repair
 
@@ -105,13 +121,14 @@ when they are off). **Also every debuff on them** adds every debuff they carry, 
 
 <img src="docs/images/repair-all-button.png" alt="The Repair All button">
 
-- **Equipment durability**: an overlay line like the game's own, *Equipment Durability (75%)*.
-  Its ▾ lists every item with a durability, worst first. A piece that gets low makes the line
-  blink red, *Warning: Grid Top at 7 / 30*; when, you set in the Repair tab (rings early, at
-  a share of their maximum, the rest at a durability left).
+- **Equipment durability** (**Enable Equipment Durability overlay**, Repair tab): an overlay line
+  like the game's own, *Equipment Durability (75%)*. Its ▾ lists every item with a durability,
+  worst first, and **Restore durability with Repair kits** uses your kits right away. A piece
+  that gets low makes the line blink red, *Warning: Grid Top at 7 / 30*; when, you set in the
+  Repair tab, by the piece's maximum (up to 15, 16-25, 26-40, 41+).
 - **Repair All**: a button next to *Repair* in any repair window, drawn like the game's own. It
   repairs every item the window offers, one by one, checks each payment, and stops once it has
-  spent **Stop once it has spent (macca)**. **Close the repair window afterwards** closes it
+  spent **Stop once it has spent** (Macca). **Close the repair window afterwards** closes it
   when done. **Only repair pieces at or below their warning** leaves the rest.
 - **Repair kits**: a failed repair point lowers an item's maximum durability, and repair kits
   restore. After Repair All, once the repair window is closed, if you hold kits, a small
@@ -121,7 +138,8 @@ when they are off). **Also every debuff on them** adds every debuff they carry, 
 
   **OK** opens the inventory and uses kits on the items that lost durability, until none is
   left, the kits run out, or the most per run is reached. Repair Kits come first; *Repair Tool
-  (Hyper)* only when ticked.
+  (Hyper)* only when ticked. The durability list's **Restore durability with Repair kits** starts
+  the same run whenever you like.
 
 ## Auto mixing
 
@@ -168,8 +186,10 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
   Dungeons, Shibuya Field...), so the three *Terminal*s don't get mixed up; add the ones you
   want, in your order. Once a character has used the hotbar, the tab shows that character's own
   list: how far you are in the story decides which places it has.
-- **Pictures** of the places people go to most; the others show their initials. Hover a button
-  for the place's name. Its ⚙ sets the picture size and how many per row.
+- **Pictures** of the places people go to most; the others show their initials. Give any place
+  your own: **Add image** (a PNG or GIF) or **Screenshot** (Windows' screen snip opens: draw a
+  box around what you want). Hover a button for the place's name. Its ⚙ sets the picture size
+  and how many per row.
 
 <img src="docs/images/app-teleport.png" width="700" alt="The Teleport tab">
 
@@ -239,7 +259,8 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   automation may be against your server's rules; check them before using it.
 - **Never dropped, never sold.** It can't drag an item out of your inventory (which drops it)
   or sell anything: every action goes through `imagine_overlay/safety.py`, which only lets
-  through clicks inside the repair and repair-kit windows and using repair kits, and, for Auto
+  through clicks inside the repair and repair-kit windows and using repair kits (also when you
+  start them from the durability list), and, for Auto
   mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
   (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
@@ -252,8 +273,8 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   two ([guide](GUIDE.md#two-character-slots)).
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
-  SHA-256). Settings, learned durations, what enemy skills did to you, and the log stay in
-  `%LOCALAPPDATA%\CLEAR-B Overlay`.
+  SHA-256). Settings, learned durations, what enemy skills did to you, your own teleport
+  pictures, and the log stay in `%LOCALAPPDATA%\CLEAR-B Overlay`.
 
 ## Development
 

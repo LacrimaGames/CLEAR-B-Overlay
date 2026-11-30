@@ -21,10 +21,15 @@ def on_bar(row, settings):
         return False
     place = settings["buff_place"].get(str(row.sid))
     if place:
-        return place == "bar"
+        return place in ("bar", "both")
     if in_rotation(row.sid):
         return True
     return row.full is not None and row.full <= settings["bar_max_seconds"]
+
+
+def in_list(row, settings):
+    """Whether `row` shows in the buff list: not on the bar, or put on both by hand."""
+    return not on_bar(row, settings) or settings["buff_place"].get(str(row.sid)) == "both"
 
 
 class RotationBar(Floating):
@@ -67,14 +72,17 @@ class RotationBar(Floating):
             for row in rows:
                 ix = x + (cell - GAP - icon) // 2
                 on = row.state != "missing"
-                self.icon(c, row.sid, ix, y, icon, row.left if on else None, on, small, GLOW_BELOW)
+                warn = self.limits()[1]
+                long_ = row.full is not None and row.full > warn       # (short ones would always be orange)
+                self.icon(c, row.sid, ix, y, icon, row.left if on else None, on, small, GLOW_BELOW,
+                          warn_at=warn if long_ else None)
                 frac = row.fraction
                 if on and frac is not None:
                     by = y + icon + 2
                     c.create_rectangle(ix, by, ix + icon, by + 3, fill=COLORS["bar_bg"], outline="")
                     glow = row.left is not None and row.left <= GLOW_BELOW
                     c.create_rectangle(ix, by, ix + icon * frac, by + 3,
-                                       fill=COLORS["glow"] if glow else COLORS["ok"], outline="")
+                                       fill=COLORS["blink"] if glow else COLORS["ok"], outline="")
                 x += cell
             if who == "partner":
                 self.text(c, PAD + 4, y + 6, "P", COLORS["text"], self.font(8, True))

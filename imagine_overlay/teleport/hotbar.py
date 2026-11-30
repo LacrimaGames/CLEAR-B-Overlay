@@ -5,6 +5,7 @@ Like the other overlays it lets the mouse through to the game, except on its but
 places and the ⚙), and is dragged while the overlays are unlocked. The header names the place
 under the pointer, and what the last warp did.
 """
+import os
 import time
 import tkinter as tk
 
@@ -46,9 +47,13 @@ class Pictures:
     def get(self, place, size):
         if size != self.size:                 # a new size: the old pictures go
             self.images, self.size = {}, size
-        key = (tuple(place), size)
+        path = P.icon_path(place)
+        try:
+            changed = os.path.getmtime(path) if path else None     # (a new own picture shows at once)
+        except OSError:
+            changed = None
+        key = (tuple(place), size, path, changed)
         if key not in self.images:
-            path = P.icon_path(place)
             try:
                 self.images[key] = scaled(self.root, path, size) if path else None
             except tk.TclError:

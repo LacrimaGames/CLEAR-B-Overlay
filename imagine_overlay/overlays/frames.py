@@ -9,24 +9,52 @@ classes' debuffs, or picked by hand) come first, outlined, and can show greyed w
 Party frames: each other party member with an HP and MP bar and the buffs this character
 watches on the party, each lit with its seconds left, or greyed while missing; their demons
 too, if wanted. A member too far away for the client to see shows only its HP and MP.
+
+Or, "With the game's party list" (the default): no names or bars of our own, but a strip under
+each member's row in the game's own party list (party_list.py; beside the rows if they leave no
+room under them), with the buffs watched on them and their demon's name, HP and buffs. Clicking
+a name or demon picture there targets them, as the game does; the strips let the mouse through,
+except on the gear. "Focus on HP" also covers each of the game's rows (but its demon picture)
+with the member's HP in big numbers; clicks still go through to the row.
 """
+import logging
 import struct
 import time
 
 from .. import affinities as AF, enemy_casts as E, world
+from ..party_list import PartyList
+from .. import theme as T
 from .floating import COLORS, Floating, shows_off, watched_states
 from ..buffs.presets import BUNDLES
 
 PAD = 6
+STRIP_GAP = 2             # beside the game's party list: between its rows and our strip
+DEMON_W = 70              # ... a demon's name and HP bar
+GEAR_W = 26               # ... room for the gear at a strip's right end
+PICTURE_W = 38            # a game row's demon picture, left uncovered by Focus on HP
+DEMON_GAP = 4             # ... between a member's box and its demon's box
+MIN_BOX = 60              # ... a member's box at its narrowest
+log = logging.getLogger("overlay")
 ME_EVERY = 3.0            # seconds between looks for your own entity record (for your HP)
 
 
+HP_H = 12                 # the target's HP bar
+CAST_H = 5                # its cast bar, under the cast's line
+GEAR_ROOM = 24            # the gear at the right of the name's line
+GEAR_SIZE = 18
+
+
 class TargetFrame(Floating):
+    """A slim bar: the name (with what it reflects, drains and is weak to) and its HP percent on
+    one line, a wide HP bar with the numbers, the cast as a line of text over a thin bar that
+    fills (with the seconds left), and the effects on it. No header: the gear sits at the right
+    of the first line."""
     title = "CLEAR-B Overlay: target"
     position_key = "target_position"
     anchor = (0.5, 0.0)        # top centre
     default = (0, 90)
     kind = "target"
+    header = False
 
     def __init__(self, overlay):
         super().__init__(overlay)
@@ -75,11 +103,13 @@ class TargetFrame(Floating):
         self.cast = self.watch.update(time.monotonic(), action, me, hp, client.name or "")
         casts.learned.save()
 
-    def show(self):
-        try:
-            self.update_cast()
-        except Exception:
-            self.cast = None
+    def show(self, fresh=True):
+        """Draw it again; `fresh`: read its cast first (the fast cast loop has just read it)."""
+        if fresh:
+            try:
+                self.update_cast()
+            except Exception:
+                self.cast = None
         super().show()
 
     def has_content(self):
@@ -120,7 +150,7 @@ class TargetFrame(Floating):
         u = self.unit
         if not (u and u.demon_type is not None and self.settings()["target_affinities"]):
             return []
-        found = self.app.affinities.of(self.overlay.client, u.demon_type)
+        found = self.found_affinities()
         if not found:
             return []
         turned, weak = AF.summary(found)
@@ -153,85 +183,196 @@ class TargetFrame(Floating):
             rows.append(row)
         return rows
 
+    def found_affinities(self):
+        return self.app.affinities.of(self.overlay.client, self.unit.demon_type)
+
+    # ------------------------------------------------------------ layout: three styles
+    #
+    # "slim" (the default): the name with its affinities and its HP percent on one line, a wide
+    #   HP bar with the numbers, the cast as a line over a thin bar, the effects.
+    # "cast": the cast first, over a thicker bar; then the name, the HP bar, the affinities, the
+    #   effects.
+    # "minimal": a coloured edge on the left (red while a cast is aimed at you); the name, a thin
+    #   HP bar without numbers, the cast, then the affinities and small effect icons.
+
+    def style(self):
+        return self.settings().get("target_style", "slim")
+
+    def _chips(self, w, small, big):
+        """(chips on the name's line, rows of chips under the HP bar): on the name's line if they
+        all fit there (slim only), else in rows of their own."""
+        u = self.unit
+        if self.style() == "slim":
+            name_w = big.measure(self.fit(u.name, big, w // 2))
+            room = w - 2 * PAD - name_w - big.measure("100%") - GEAR_ROOM - 16
+            rows = self._affinity_rows(max(room, 1), small)
+            if len(rows) <= 1:
+                return (rows[0] if rows else []), []
+        return [], self._affinity_rows(w - 2 * PAD - self._edge(), small)
+
+    def _edge(self):
+        return 6 if self.style() == "minimal" else 0
+
+    def _line1(self, big, small):
+        return max(big.metrics("linespace"), small.metrics("linespace") + 2) + 4
+
+    def _effect_icon(self, icon):
+        return min(icon, 18) if self.style() == "minimal" else icon
+
+    def _effects_h(self, effects, width, icon, small):
+        if not effects:
+            return 0
+        icon = self._effect_icon(icon)
+        if self.settings().get("target_names"):
+            return 4 + len(effects) * (icon + 4)
+        per_line = max(1, (width - 2 * PAD - self._edge()) // (icon + 6))
+        return 4 + -(-len(effects) // per_line) * (icon + 6 + small.metrics("linespace") + 2)
+
+    def _hp_h(self):
+        return {"cast": 9, "minimal": 6}.get(self.style(), HP_H)
+
+    def _cast_h(self, normal):
+        bar = {"cast": 8, "minimal": 4}.get(self.style(), CAST_H)
+        return normal.metrics("linespace") + 1 + bar + 2
+
     def size(self):
         width, icon, big, normal, small = self._dims()
-        h = PAD + big.metrics("linespace") + 4 + normal.metrics("linespace") + 6
-        if self.unit:
-            h += len(self._affinity_rows(width - 2 * PAD, small)) * (small.metrics("linespace") + 6)
-        if self.cast:
-            h += normal.metrics("linespace") + 8
-        effects = self._effects() if self.unit else []
-        if effects:
-            per_line = max(1, (width - 2 * PAD) // (icon + 6))
-            lines = -(-len(effects) // per_line)
-            h += lines * (icon + 6 + small.metrics("linespace") + 2)
+        line1 = self._line1(big, small)
+        if not self.unit:
+            self.gear_y = PAD + (line1 - GEAR_SIZE) // 2
+            return width, PAD + line1 + PAD
+        h = PAD
+        if self.cast and self.style() == "cast":
+            h += self._cast_h(normal) + 4
+        self.gear_y = h + (line1 - GEAR_SIZE) // 2
+        h += line1 + self._hp_h() + 4
+        _, below = self._chips(width, small, big)
+        h += len(below) * (small.metrics("linespace") + 6)
+        if self.cast and self.style() != "cast":
+            h += 4 + self._cast_h(normal)
+        h += self._effects_h(self._effects(), width, icon, small)
         return width, h + PAD
+
+    # ------------------------------------------------------------ drawing
+
+    def paint_buttons(self, c, w):
+        """The gear, at the right of the name's line (wherever that is in the style)."""
+        x, y = w - GEAR_SIZE - 3, getattr(self, "gear_y", 4)
+        self.zones["gear"] = (x, y, x + GEAR_SIZE, y + GEAR_SIZE)
+        c.create_rectangle(x, y, x + GEAR_SIZE - 1, y + GEAR_SIZE - 1, fill=COLORS["bg"], outline="")
+        c.create_text(x + GEAR_SIZE // 2, y + GEAR_SIZE // 2, text="⚙", font=("Segoe UI Symbol", 11),
+                      fill=T.ACCENT_HI if self.button_colors("gear", self.kind) else COLORS["head"])
+
+    def _paint_chips(self, c, row, x0, y, small):
+        chip_h = small.metrics("linespace") + 2
+        for x, cw, text, fg, fill, outline in row:
+            c.create_rectangle(x0 + x, y, x0 + x + cw, y + chip_h, fill=fill, outline=outline)
+            c.create_text(x0 + x + cw / 2, y + chip_h / 2, text=text, fill=fg, font=small)
 
     def paint(self, c, w, h):
         if not self.unit:
             return
         width, icon, big, normal, small = self._dims()
-        u = self.unit
+        u, style = self.unit, self.style()
         c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        x0 = PAD + self._edge()
+        if style == "minimal":            # the edge: red while a cast is aimed at you
+            edge = COLORS["glow"] if self.cast and self.cast.at_me else COLORS["head"]
+            c.create_rectangle(1, 1, 4, h - 2, fill=edge, outline="")
         y = PAD
-        line = big.metrics("linespace")
+        if self.cast and style == "cast":
+            y = self._paint_cast(c, w, y, normal, small, x0) + 4
+        line1 = self._line1(big, small)
+        mid = y + line1 / 2
         pct = f"{u.hp_fraction * 100:.0f}%" if u.hp_fraction is not None else ""
-        c.create_text(w - PAD, y + line / 2, text=pct, anchor="e", fill=COLORS["text"], font=big)
-        c.create_text(PAD, y + line / 2, text=self.fit(u.name, big, w - 3 * PAD - big.measure("100%")),
-                      anchor="w", fill=COLORS["text"], font=big)
-        y += line + 4
-        bar_h = normal.metrics("linespace")
-        self.hp_bar(c, PAD, y, w - 2 * PAD, bar_h, u.hp_fraction)
-        if u.hp is not None and u.max_hp:
-            c.create_text(w / 2, y + bar_h / 2, text=f"{u.hp:,} / {u.max_hp:,}", fill=COLORS["text"], font=normal)
-        y += bar_h + 6
-        if self.cast:
-            y = self._paint_cast(c, w, y, normal, small) + 4
-        chip_h = small.metrics("linespace") + 2
-        for row in self._affinity_rows(w - 2 * PAD, small):
-            for x, cw, text, fg, fill, outline in row:
-                c.create_rectangle(PAD + x, y, PAD + x + cw, y + chip_h, fill=fill, outline=outline)
-                c.create_text(PAD + x + cw / 2, y + chip_h / 2, text=text, fill=fg, font=small)
-            y += chip_h + 4
-        x = PAD
-        for sid, left, mine, on in self._effects():
+        c.create_text(w - PAD - GEAR_ROOM, mid, text=pct, anchor="e", fill=COLORS["text"], font=big)
+        name = self.fit(u.name, big, w // 2)
+        c.create_text(x0, mid, text=name, anchor="w", fill=COLORS["text"], font=big)
+        inline, below = self._chips(w, small, big)
+        if inline:
+            self._paint_chips(c, inline, x0 + big.measure(name) + 10, mid - (small.metrics("linespace") + 2) / 2,
+                              small)
+        y += line1
+        hp_h = self._hp_h()
+        self.hp_bar(c, x0, y, w - x0 - PAD, hp_h, u.hp_fraction)
+        if u.hp is not None and u.max_hp and style != "minimal":
+            self.text(c, w - PAD - 4, y + hp_h / 2, f"{u.hp:,} / {u.max_hp:,}", COLORS["text"], small, anchor="e")
+        y += hp_h + 4
+        if self.cast and style == "minimal":
+            y = self._paint_cast(c, w, y + 4, normal, small, x0)
+        for row in below:
+            self._paint_chips(c, row, x0, y, small)
+            y += small.metrics("linespace") + 6
+        if self.cast and style == "slim":
+            y = self._paint_cast(c, w, y + 4, normal, small, x0)
+        effects = self._effects()
+        if not effects:
+            return
+        y += 4
+        icon = self._effect_icon(icon)
+        critical, warn = self.limits()
+        if self.settings().get("target_names"):
+            for sid, left, mine, on in effects:
+                if mine and on:
+                    c.create_rectangle(x0 - 3, y - 2, w - PAD + 2, y + icon + 1, outline=COLORS["mine"], width=1)
+                self.name_row(c, sid, x0, y, w - x0 - PAD, icon, left, on, normal, critical, warn)
+                stacks = (u.effects or {}).get(sid, 1) if on else 1
+                if stacks > 1:
+                    self.text(c, x0 + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
+                y += icon + 4
+            return
+        x = x0
+        for sid, left, mine, on in effects:
             if x + icon > w - PAD:
-                x, y = PAD, y + icon + 6 + small.metrics("linespace") + 2
+                x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
             if mine and on:
                 c.create_rectangle(x - 3, y - 3, x + icon + 2, y + icon + 2, outline=COLORS["mine"], width=2)
-            self.icon(c, sid, x, y, icon, left, on, small)
+            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn)
             stacks = (u.effects or {}).get(sid, 1) if on else 1
             if stacks > 1:           # the stack count, small, on the icon's lower right corner
                 self.text(c, x + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
             x += icon + 6
 
-
-    def _paint_cast(self, c, w, y, normal, small):
-        """The cast bar: the skill, its element and modifier, about what it did to you, and a
-        fill that reaches the end as it lands (none while its time isn't learned yet)."""
+    def cast_left(self, now=None):
+        """Seconds until the cast lands, if its time is learned; 0 while it lands; else None."""
         cast = self.cast
-        h = normal.metrics("linespace") + 2
-        x0, x1 = PAD, w - PAD
+        if cast is None:
+            return None
+        if cast.landing:
+            return 0.0
+        if not cast.expected:
+            return None
+        return max(0.0, cast.expected - ((time.monotonic() if now is None else now) - cast.started))
+
+    def _paint_cast(self, c, w, y, normal, small, x0=PAD):
+        """The cast: "▶ Bufudyne (Ice ×150) → you" with about what it did to you and its seconds
+        left on the right, over a bar that fills until it lands (none while its time isn't
+        learned yet; thicker in the "cast" style, thinner in "minimal"). Red when it's aimed at
+        you."""
+        cast = self.cast
         color = COLORS["glow"] if cast.at_me else COLORS["ok"]
-        c.create_rectangle(x0, y, x1, y + h, fill=COLORS["bar_bg"], outline=color)
-        progress = cast.progress(time.monotonic())
-        if progress is not None:
-            c.create_rectangle(x0 + 1, y + 1, x0 + 1 + (x1 - x0 - 2) * progress, y + h - 1, fill=color, outline="")
+        x1 = w - PAD
+        bar = {"cast": 8, "minimal": 4}.get(self.style(), CAST_H)
+        line = normal.metrics("linespace")
+        what = [p for p in (cast.skill.element, f"×{cast.skill.modifier}" if cast.skill.modifier else None) if p]
+        text = "▶ " + cast.skill.name + (f" ({' '.join(what)})" if what else "") + (" → you" if cast.at_me else "")
+        left = self.cast_left()
         right = []
         if cast.at_me and cast.damage:
             right.append(f"~{cast.damage:,}")
-        right_text = "  ".join(right) + (" → you" if cast.at_me else "")
-        parts = [cast.skill.name]
-        if cast.skill.element:
-            parts.append(cast.skill.element)
-        if cast.skill.modifier:
-            parts.append(f"×{cast.skill.modifier}")
-        room = x1 - x0 - 8 - (normal.measure(right_text) + 8 if right_text else 0)
-        self.text(c, x0 + 4, y + h / 2, self.fit("  ·  ".join(parts), normal, room), COLORS["text"], normal,
-                  anchor="w")
+        if left is not None:
+            right.append("lands" if left <= 0 else f"{left:.1f}s")
+        right_text = "   ".join(right)
+        room = x1 - x0 - (normal.measure(right_text) + 12 if right_text else 0)
+        self.text(c, x0, y + line / 2, self.fit(text, normal, room), color, normal, anchor="w")
         if right_text:
-            self.text(c, x1 - 4, y + h / 2, right_text, COLORS["text"], normal, anchor="e")
-        return y + h
+            self.text(c, x1, y + line / 2, right_text, COLORS["text"], normal, anchor="e")
+        y += line + 1
+        c.create_rectangle(x0, y, x1, y + bar, fill=COLORS["bar_bg"], outline="")
+        progress = cast.progress(time.monotonic())
+        if progress is not None:
+            c.create_rectangle(x0, y, x0 + (x1 - x0) * progress, y + bar, fill=color, outline="")
+        return y + bar + 2
 
 
 class PartyFrames(Floating):
@@ -244,15 +385,37 @@ class PartyFrames(Floating):
     def __init__(self, overlay):
         super().__init__(overlay)
         self.members = []
+        self.game_list = PartyList(overlay.client)
+        self.rows = []             # beside the game's list: [(its Row, the member)], top to bottom
 
     def enabled(self):
         return self.settings()["party_enabled"]
 
+    def beside(self):
+        return bool(self.settings().get("party_beside"))
+
+    @property
+    def header(self):
+        return not self.beside()
+
+    @property
+    def first_line(self):
+        return self.rows[0][0].rect[3] if self.rows else 20
+
     def has_content(self):
-        return bool(self.members)
+        return bool(self.rows) if self.beside() else bool(self.members)
 
     def read(self):
         self.members = world.party(self.overlay.client) if self.enabled() else []
+        self.rows = []
+        if self.members and self.beside():
+            try:
+                rows = self.game_list.rows()
+            except Exception as e:          # the list moving under us, a loading screen
+                log.debug("%s: the game's party list can't be read: %s", self.overlay.client.label(), e)
+                rows = []
+            by_name = {m.name: m for m in self.members}
+            self.rows = [(r, by_name[r.name]) for r in rows if r.name in by_name]
 
     def _units(self):
         demons = self.settings()["party_demons"]
@@ -267,34 +430,220 @@ class PartyFrames(Floating):
             self.font(max(6, s["party_text"] - 1), True)
 
     def _shown(self, unit):
-        """[(status ID, seconds left, on)] of the party buffs to show on `unit`, then (if the
-        settings want them) every debuff on it."""
+        """[(status ID, seconds left, on)] of the party buffs to show on `unit`."""
         s = self.settings()
+        return [(sid, left, on) for sid, left, on in watched_states(unit.effects or {}, unit.left,
+                                                                    s["buff_watch_party"])
+                if on or shows_off(s, "party", sid)]
+
+    def _debuffs(self, unit):
+        """[(status ID, seconds left, True)] of every debuff on `unit` that isn't watched, if the
+        settings want them (Highlight debuffs on party members): drawn in a row of their own."""
+        s = self.settings()
+        if not (s["party_debuffs"] and unit.effects):
+            return []
         watch = s["buff_watch_party"]
-        shown = [(sid, left, on) for sid, left, on in watched_states(unit.effects or {}, unit.left, watch)
-                 if on or shows_off(s, "party", sid)]
-        if s["party_debuffs"] and unit.effects:
-            watched = {m for sid in watch for m in (BUNDLES[sid].members if sid in BUNDLES else (sid,))}
-            shown += [(sid, unit.left.get(sid), True) for sid in unit.effects
-                      if sid not in watched and self.app.is_debuff(sid)]
-        return shown
+        watched = {m for sid in watch for m in (BUNDLES[sid].members if sid in BUNDLES else (sid,))}
+        return [(sid, unit.left.get(sid), True) for sid in unit.effects
+                if sid not in watched and self.app.is_debuff(sid)]
+
+    def _grid_h(self, n):
+        """The height of `n` icons in lines, with their seconds under them."""
+        width, icon, _, small = self._dims()
+        if not n:
+            return 0
+        per_line = max(1, (width - 2 * PAD) // (icon + 6))
+        return 2 + -(-n // per_line) * (icon + 6 + small.metrics("linespace") + 2)
+
+    def _grid(self, c, items, x0, y, w):
+        """Draw `items` [(sid, left, on)] as icons in lines from (x0, y); the y under them."""
+        _, icon, _, small = self._dims()
+        critical, warn = self.limits()
+        x, y = x0, y + 2
+        for sid, left, on in items:
+            if x + icon > w - PAD:
+                x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
+            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn)
+            x += icon + 6
+        return y + icon + 6 + small.metrics("linespace") + 2
 
     def _unit_h(self, unit, demon):
         width, icon, name, small = self._dims()
         h = name.metrics("linespace") + 2 + 6 + (0 if demon else 4)
-        watch = self._shown(unit)
-        if watch and unit.effects is not None:
-            per_line = max(1, (width - 2 * PAD) // (icon + 6))
-            h += -(-len(watch) // per_line) * (icon + 6 + small.metrics("linespace") + 2)
-        elif unit.effects is None:
+        if unit.effects is None:
             h += small.metrics("linespace")
+        else:
+            h += self._grid_h(len(self._shown(unit))) + self._grid_h(len(self._debuffs(unit)))
         return h + 6
 
     def size(self):
+        if self.beside():
+            if not self.rows:
+                return 160, 37
+            places, width = self._places()
+            return width, max(y + h for _, _, _, y, h in places)
         width = self._dims()[0]
         return width, PAD + sum(self._unit_h(u, d) for u, d in self._units()) + PAD if self.members else 50
 
+    # ------------------------------------------------------------ with the game's party list
+
+    def _strip_h(self):
+        """A strip's height under a row: an icon with its seconds under it."""
+        _, icon, _, small = self._dims()
+        return icon + 9 + small.metrics("linespace")
+
+    def _lines(self, member, under):
+        """A strip's lines: the buffs, and the debuffs on a line of their own (under the rows)."""
+        return 2 if under and self._debuffs(member) else 1
+
+    def _places(self):
+        """([(row, member, x, y, h)], window width): each member's strip in this window, whose
+        corner is the game list's left at its first row's top. Under each row, where there is
+        room before the next one (a line for its buffs, and one for its debuffs if it has some);
+        else beside the rows, as high as one, the debuffs after the buffs."""
+        rows = self.rows
+        left, top = min(r.rect[0] for r, _ in rows), rows[0][0].rect[1]
+        right = max(r.rect[0] + r.rect[2] for r, _ in rows)
+        sh = self._strip_h()
+        under = all(nxt.rect[1] - (r.rect[1] + r.rect[3]) >= sh * self._lines(m, True) + 2 * STRIP_GAP
+                    for (r, m), (nxt, _) in zip(rows, rows[1:]))
+        places = []
+        for r, m in rows:
+            if under:
+                places.append((r, m, r.rect[0] - left, r.rect[1] + r.rect[3] + STRIP_GAP - top,
+                               sh * self._lines(m, True)))
+            else:
+                places.append((r, m, right + STRIP_GAP - left, r.rect[1] - top, r.rect[3]))
+        self.under = under
+        row_w = right - left
+        width = max(x + self._strip(None, m, h, extra=GEAR_W if i == 0 else 0, least=row_w if under else 0)
+                    for i, (_, m, x, _, h) in enumerate(places))
+        # never narrower than the game's rows: HP Focus covers them (and a strip under a row is as
+        # wide as it, buffs or none)
+        return places, max(width, row_w)
+
+    def _items_w(self, items, icon):
+        return max(0, len(items) * (icon + 6) - 6)
+
+    def _strip_items(self, c, items, x, y0, icon, small):
+        critical, warn = self.limits()
+        for sid, left, on in items:
+            self.icon(c, sid, x, y0 + 3, icon, left, on, small, glow_below=critical, warn_at=warn)
+            x += icon + 6
+
+    def _strip(self, c, member, h, x0=0, y0=0, extra=0, least=0):
+        """Draw (c None: only measure) one member's strip, `h` high, at (x0, y0): a box with the
+        party buffs on them (and their debuffs: on a line under them, or after them in a strip
+        one line high) and, with their demons, a box beside it with the demon's name, HP and
+        buffs. `extra`: room at its right end (for the gear). Its width."""
+        _, icon, _, small = self._dims()
+        line_h = self._strip_h()
+        lines = 2 if h >= 2 * line_h and self._debuffs(member) else 1
+        icon = max(10, min(icon, h // lines - 7 - small.metrics("linespace")))
+        demon = member.demon if self.settings()["party_demons"] else None
+        buffs, debuffs = self._shown(member), self._debuffs(member)
+        empty = member.effects is not None and not buffs and not debuffs
+        note = "too far away" if member.effects is None else             ("no party buffs watched" if not self.settings()["buff_watch_party"] else "no party buffs on them")             if empty else None
+        if note:
+            inner = small.measure(note)
+        elif lines == 2:
+            inner = max(self._items_w(buffs, icon), self._items_w(debuffs, icon))
+        else:
+            inner = self._items_w(buffs, icon) + (12 + self._items_w(debuffs, icon) if debuffs else 0)
+        box = max(MIN_BOX, PAD + inner + PAD) + (0 if demon else extra)
+        if demon is None:
+            box = max(box, least)
+        if c is not None:
+            c.create_rectangle(x0, y0, x0 + box - 1, y0 + h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+            if note:
+                c.create_text(x0 + PAD, y0 + min(h, line_h) / 2, text=note, anchor="w", fill=COLORS["faint"],
+                              font=small)
+            elif lines == 2:
+                self._strip_items(c, buffs, x0 + PAD, y0, icon, small)
+                c.create_line(x0 + 4, y0 + h // 2, x0 + box - 4, y0 + h // 2, fill=COLORS["border"])
+                self._strip_items(c, debuffs, x0 + PAD, y0 + h // 2, icon, small)
+            else:
+                self._strip_items(c, buffs, x0 + PAD, y0, icon, small)
+                if debuffs:
+                    dx = x0 + PAD + self._items_w(buffs, icon) + (12 if buffs else 0)
+                    if buffs:
+                        c.create_line(dx - 6, y0 + 4, dx - 6, y0 + h - 4, fill=COLORS["border"])
+                    self._strip_items(c, debuffs, dx, y0, icon, small)
+        x = x0 + box
+        if demon is not None:
+            x += DEMON_GAP
+            items = self._shown(demon) if demon.effects is not None else []
+            dbox = PAD + DEMON_W + (6 + self._items_w(items, icon) if items else 0) + PAD + extra
+            if c is not None:
+                c.create_rectangle(x, y0, x + dbox - 1, y0 + h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+                line = small.metrics("linespace")
+                mid = y0 + min(h, line_h) / 2
+                c.create_text(x + PAD, mid - 3, text=self.fit(demon.name or "", small, DEMON_W), anchor="w",
+                              fill=COLORS["head"], font=small)
+                self.hp_bar(c, x + PAD, mid + line / 2 - 2, DEMON_W, 4, demon.hp_fraction)
+                if items:
+                    self._strip_items(c, items, x + PAD + DEMON_W + 6, y0, icon, small)
+            x += dbox
+        return x - x0
+
+    def _paint_beside(self, c, w, h):
+        places, width = self._places()
+        self.gear_spot = None
+        for i, (_, member, x, y, sh) in enumerate(places):
+            row_w = max(r.rect[0] + r.rect[2] for r, _ in self.rows) - min(r.rect[0] for r, _ in self.rows)
+            sw = self._strip(c, member, sh, x, y, extra=GEAR_W if i == 0 else 0,
+                             least=row_w if getattr(self, "under", False) else 0)
+            if i == 0:
+                self.gear_spot = (x + sw - GEAR_W + 3, y + (sh - 18) // 2)
+        if self.settings().get("party_focus_hp"):
+            left, top = min(r.rect[0] for r, _ in self.rows), self.rows[0][0].rect[1]
+            for row, member in self.rows:
+                self._big_hp(c, row, member, left, top)
+
+    def hp_text(self, member):
+        return "?" if member.hp is None else f"{member.hp:,}"
+
+    def _big_hp(self, c, row, member, left, top):
+        """Focus on HP: the member's HP in big numbers over the game's row, right of its demon picture."""
+        rx, ry, rw, rh = row.rect
+        cover = (row.demon[0] + row.demon[2] if row.demon else rx + PICTURE_W) - rx
+        x0, y0, x1, y1 = rx - left + cover, ry - top, rx - left + rw, ry - top + rh
+        c.create_rectangle(x0, y0, x1 - 1, y1 - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        fraction = member.hp_fraction
+        self.hp_bar(c, x0 + 3, y1 - 6, x1 - x0 - 6, 3, fraction)
+        size = max(10, int((rh - 8) * 0.55))
+        color = COLORS["hp_low"] if fraction is not None and fraction <= 0.3 else COLORS["text"]
+        font = self.font(size, True)
+        self.text(c, (x0 + x1) / 2, y0 + (rh - 6) / 2 + 1, self.fit(self.hp_text(member), font, x1 - x0 - 6),
+                  color, font)
+
+    def paint_buttons(self, c, w):
+        spot = getattr(self, "gear_spot", None)
+        if not (self.beside() and self.rows and spot):
+            return super().paint_buttons(c, w)
+        x, y = spot
+        self.zones["gear"] = (x, y, x + 18, y + 18)
+        c.create_rectangle(x, y, x + 17, y + 17, fill=COLORS["bg"], outline="")
+        c.create_text(x + 9, y + 9, text="⚙", font=("Segoe UI Symbol", 11),
+                      fill=T.ACCENT_HI if self.button_colors("gear", self.kind) else COLORS["head"])
+
+    def _xy(self, w, h):
+        if not (self.beside() and self.rows):
+            return super()._xy(w, h)
+        from ..winutil import client_origin_and_size
+        ox, oy, _, _ = client_origin_and_size(self.overlay.client.hwnd)
+        left = min(r.rect[0] for r, _ in self.rows)
+        return int(ox + left), int(oy + self.rows[0][0].rect[1])
+
+    def _drag_start(self, e):
+        if not self.beside():           # with the game's list, it goes where that list is
+            super()._drag_start(e)
+
     def paint(self, c, w, h):
+        if self.beside():
+            if self.rows:
+                self._paint_beside(c, w, h)
+            return
         if not self.members:
             return
         width, icon, name_font, small = self._dims()
@@ -316,13 +665,8 @@ class PartyFrames(Floating):
                 c.create_text(x0, y + small.metrics("linespace") / 2, text="too far away", anchor="w",
                               fill=COLORS["faint"], font=small)
                 y += small.metrics("linespace")
-            elif self._shown(unit):
-                x = x0
-                y += 2
-                for sid, left, on in self._shown(unit):
-                    if x + icon > w - PAD:
-                        x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
-                    self.icon(c, sid, x, y, icon, left, on, small, glow_below=10)
-                    x += icon + 6
-                y += icon + 4 + small.metrics("linespace")
+            else:
+                for items in (self._shown(unit), self._debuffs(unit)):    # buffs, then a row of debuffs
+                    if items:
+                        y = self._grid(c, items, x0, y, w)
             y += 6

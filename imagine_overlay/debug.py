@@ -227,7 +227,7 @@ def _client(app, client, people=None):
     if not client.name:
         return out + ["  (no character logged in)"]
     for key in ("list_enabled", "buffs_you", "buffs_partner", "bar_enabled", "bar_max_seconds", "target_enabled",
-                "party_enabled", "party_demons", "party_debuffs",
+                "party_enabled", "party_demons", "party_debuffs", "party_beside", "party_focus_hp", "party_names", "target_names",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target"):
         out.append(f"  {key} = {s.get(key)!r}")
 

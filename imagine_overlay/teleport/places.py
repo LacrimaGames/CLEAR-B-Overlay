@@ -185,7 +185,11 @@ def label(place):
 
 
 def icon_path(place):
-    """Its picture's file, or None if it has none."""
+    """Its picture's file: the player's own (own_pictures.py), else the app's; None if none."""
+    from .own_pictures import existing
+    own = existing(place)
+    if own:
+        return own
     name = ICON_FILES.get(tuple(place))
     path = asset(os.path.join("places", name.lower())) if name else None
     return path if path and os.path.isfile(path) else None

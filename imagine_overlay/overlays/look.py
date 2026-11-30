@@ -22,7 +22,7 @@ DEFAULT_LIST = {k: L.COLORS[k] for k in LIST_KEYS}
 # Okabe-Ito palette, which stays apart for every kind of colour blindness: running out orange
 # (not red), critical yellow, debuffs reddish purple, HP blue turning orange; and every icon
 # gets a letter tag (F.BADGES), since some of the game's icons differ only in colour.
-COLORBLIND_FLOATING = {"ok": "#56b4e9", "glow": "#e69f00", "hp": "#3d8fd1", "hp_low": "#e69f00",
+COLORBLIND_FLOATING = {"ok": "#56b4e9", "glow": "#e69f00", "low": "#e69f00", "blink": "#f0e442", "hp": "#3d8fd1", "hp_low": "#e69f00",
                        "debuff": "#cc79a7", "reflect": "#e69f00", "weak": "#56b4e9", "reflect_bg": "#a14a00",
                        "mine": "#f0e442"}
 COLORBLIND_LIST = {"ok": "#2f8fc4", "warn": "#e69f00", "critical": "#f0e442", "missing": "#cc79a7",
@@ -49,9 +49,16 @@ def palette(theme):
     return floating, listed, theme.head_font
 
 
-def apply(theme=None, colorblind=False):
+def default_colors(colorblind=False):
+    """(running low, blinking) colours, as the overlays have them unless the player chose others."""
+    meaning = COLORBLIND_LIST if colorblind else MEANING_LIST
+    return meaning["warn"], meaning["critical"]
+
+
+def apply(theme=None, colorblind=False, warn=None, blink=None):
     """The overlays in `theme`'s look (a dashboard Theme), or their own with None; with
-    `colorblind`, their meaning colours from the colour-blind palette and letter tags on icons."""
+    `colorblind`, their meaning colours from the colour-blind palette and letter tags on icons.
+    `warn` and `blink`: the colours chosen for buffs running low and about to end (Buff list tab)."""
     if theme is None:
         floating, listed, head = DEFAULT_FLOATING, DEFAULT_LIST, DEFAULT_HEAD
     else:
@@ -60,6 +67,10 @@ def apply(theme=None, colorblind=False):
     L.COLORS.update(listed)
     F.COLORS.update(COLORBLIND_FLOATING if colorblind else MEANING_FLOATING)
     L.COLORS.update(COLORBLIND_LIST if colorblind else MEANING_LIST)
+    if warn:
+        L.COLORS["warn"] = F.COLORS["low"] = warn
+    if blink:
+        L.COLORS["critical"] = F.COLORS["blink"] = blink
     F.BADGES["on"] = bool(colorblind)
     HEAD["family"] = head
 
