@@ -8,10 +8,10 @@ from imagine_overlay import app as A, hotkeys as HK
 class Combinations(unittest.TestCase):
     def test_the_ones_given_at_first(self):
         keys = HK.defaults()
-        self.assertEqual(keys["overlays"], [HK.MOD_SHIFT, 0x48, "Shift+H"])
-        self.assertEqual(keys["mute"][2], "Shift+M")
-        self.assertEqual(keys["teleport1"][1:], [0x70, "Shift+F1"])
-        self.assertEqual(keys["teleport12"][1:], [0x7B, "Shift+F12"])
+        self.assertEqual(keys["overlays"], [HK.MOD_CONTROL, 0x48, "Ctrl+H"])   # (Shift+ took capitals from chat)
+        self.assertEqual(keys["mute"][2], "Ctrl+M")
+        self.assertEqual(keys["teleport1"][1:], [0x70, "Ctrl+F1"])
+        self.assertEqual(keys["teleport12"][1:], [0x7B, "Ctrl+F12"])
         self.assertNotIn("window", keys)                       # none until one is set
         self.assertFalse(A.GLOBAL_DEFAULTS["hotkeys_on"])       # off at first
 
@@ -22,8 +22,16 @@ class Combinations(unittest.TestCase):
         self.assertIsNone(HK.combination(0, 0x48, "H"))                      # a letter alone: no
 
     def test_saved_ones_are_checked(self):
-        self.assertEqual(HK.clean({"mute": [4, 77, "Shift+M"], "nope": [4, 1, "x"], "overlays": "bad"}),
-                         {"mute": [4, 77, "Shift+M"]})
+        self.assertEqual(HK.clean({"mute": [6, 77, "Ctrl+Shift+M"], "nope": [4, 1, "x"], "overlays": "bad"}),
+                         {"mute": [6, 77, "Ctrl+Shift+M"]})
+
+    def test_the_old_shift_keys_given_at_first_become_ctrl(self):
+        saved = {"overlays": [HK.MOD_SHIFT, 0x48, "Shift+H"],        # the old default: moved
+                 "teleport3": [HK.MOD_SHIFT, 0x72, "Shift+F3"],
+                 "mute": [HK.MOD_SHIFT, 0x4E, "Shift+N"]}            # one the user set: kept
+        self.assertEqual(HK.clean(saved), {"overlays": [HK.MOD_CONTROL, 0x48, "Ctrl+H"],
+                                           "teleport3": [HK.MOD_CONTROL, 0x72, "Ctrl+F3"],
+                                           "mute": [HK.MOD_SHIFT, 0x4E, "Shift+N"]})
         self.assertEqual(HK.clean("bad"), HK.defaults())
 
     def test_windows_registers_and_lets_go(self):
@@ -37,6 +45,22 @@ class Combinations(unittest.TestCase):
         again = HK.Hotkeys()                                  # free again once let go
         self.addCleanup(again.stop)
         self.assertEqual(again.apply(rare), [])
+
+
+class OnlyWhileTheGameIsInFront(unittest.TestCase):
+    def test_registered_with_a_game_window_in_front_only(self):
+        applied = []
+        front = {"on": False}
+        app = types.SimpleNamespace(
+            settings={"hotkeys_on": True, "hotkeys": HK.defaults()}, hotkey_listening=None,
+            game_in_front=lambda: front["on"], hotkeys_live=None, hotkeys_refused=[],
+            hotkeys=types.SimpleNamespace(apply=lambda keys: applied.append(bool(keys)) or []))
+        A.App._apply_hotkeys(app)
+        front["on"] = True
+        A.App._apply_hotkeys(app)
+        app.settings["hotkeys_on"] = False
+        A.App._apply_hotkeys(app)
+        self.assertEqual(applied, [False, True, False])     # none, all, none
 
 
 class Actions(unittest.TestCase):

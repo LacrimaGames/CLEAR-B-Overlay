@@ -30,6 +30,7 @@ import urllib.parse
 import webbrowser
 import zipfile
 
+from .winutil import system_name
 from . import APP_NAME, __version__
 from .storage import DATA_DIR
 
@@ -155,7 +156,7 @@ def _section(lines, title, make):
 def _about():
     from . import updater
     out = [f"{APP_NAME} {__version__}", f"built program: {updater.frozen()}",
-           f"Windows: {platform.platform()}", f"Python: {sys.version.split()[0]}",
+           f"Windows: {system_name()}", f"Python: {sys.version.split()[0]}",
            f"time: {datetime.datetime.now().isoformat(timespec='seconds')}"]
     try:
         from . import bundle
@@ -341,7 +342,7 @@ def issue_url(about, zip_path):
     title = "Problem: " + (first if len(first) <= 70 else first[:67].rstrip() + "...")
     body = (f"**What went wrong**\n\n{text}\n\n"
             f"**Character:** {about.get('character') or '(not picked)'}  \n"
-            f"**Version:** {__version__}  \n**Windows:** {platform.platform()}\n\n"
+            f"**Version:** {__version__}  \n**Windows:** {system_name()}\n\n"
             f"**Debug log:** drag `{os.path.basename(zip_path)}` from your Desktop into this box.\n\n"
             "_Names in the debug log are replaced (Character 1, Party member 1, ...). "
             "Everything in this issue is public._\n")

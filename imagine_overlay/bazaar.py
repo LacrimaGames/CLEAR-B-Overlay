@@ -712,14 +712,21 @@ class PriceCheck(GamePanel):
 # ---------------------------------------------------------------- the Item Depository
 
 class DepotWindow(GameWindow):
-    """The Item Depository window: of the same class as the inventory's, told apart by its title."""
+    """A depository box's window: of the same class as the inventory's, told apart by its title,
+    the box's name ("Item Depository" until renamed; the names come from the Item Depository
+    List, `names`)."""
 
     window_class = DEPOT_CLASS
+
+    def __init__(self, client, names=lambda: ()):
+        super().__init__(client)
+        self.names = names
 
     def is_it(self, c):
         # its title is a label of its own (asked each time: a closed window has none, and the
         # class's windows get their titles as they open)
-        return any(t == DEPOT_TITLE for _, t in self._texts(c, 1))
+        titles = {DEPOT_TITLE, *self.names()}
+        return any(t in titles for _, t in self._texts(c, 1))
 
 
 class DepotList(GameWindow):
@@ -826,7 +833,8 @@ class DepositoryCheck(PriceCheck):
         super().__init__(app, client)
         if post is not None:
             self.post = post                    # (the bazaar's: the boxes are found with it)
-        self.depot = DepotWindow(client)
+        self.depot = DepotWindow(client, lambda: (self.app.char_settings(self.client.name).get("depository_boxes")
+                                                   or ()) if self.client.name else ())
         self.box_list = DepotList(client)
         self.boxes = None                       # [(box name, [(item, name, count)])] (None: not known yet)
         self.names_at = 0.0

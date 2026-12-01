@@ -60,6 +60,24 @@ class Tree(unittest.TestCase):
         self.assertIsNone(TK.walk(mem, head))
 
 
+class SearchBoxPlace(unittest.TestCase):
+    def test_above_beside_never_over_the_rows(self):
+        self.assertEqual(TK.tank_search_spot(500, 300, 472, 472, 80, 1920), (500, 216))   # room above
+        self.assertEqual(TK.tank_search_spot(500, 30, 472, 472, 80, 1920), (24, 30))     # none: left
+        self.assertEqual(TK.tank_search_spot(10, 30, 472, 472, 80, 1920), (486, 30))     # none left: right
+
+
+class Disassembling(unittest.TestCase):
+    def test_no_search_box_on_the_tank_the_disassembly_opens(self):
+        import types
+        search = TK.TankSearch.__new__(TK.TankSearch)
+        search.tank = types.SimpleNamespace(window=lambda: "tank")
+        search.disassembly = types.SimpleNamespace(window=lambda: None)
+        self.assertEqual(search.find(), "tank")
+        search.disassembly = types.SimpleNamespace(window=lambda: "disassembly")
+        self.assertIsNone(search.find())
+
+
 class Pages(unittest.TestCase):
     def test_by_item_number_ten_to_a_page(self):
         names = {38172: "Yagiya's Report", 38002: "White String", 21983: "Frenzied Program"}

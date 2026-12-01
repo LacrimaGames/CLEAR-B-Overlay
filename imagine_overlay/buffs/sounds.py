@@ -99,6 +99,14 @@ WINDOWS = {"on": False, "low": "SystemAsterisk", "ended": "SystemExclamation"}
 MUTED = {"on": False}      # "Mute all of the app's sounds" (Buffs tab, Sounds; the mute hotkey)
 WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand"}
 _listed = []
+_found = []            # [whether the system listed any sounds of its own] (Wine on Linux: none)
+
+
+def system_sounds_available():
+    """Whether the system has sounds of its own to pick from (Windows does; Wine, which runs the
+    game and the app on Linux, has no list of them: the app's chimes play there instead)."""
+    windows_sounds()
+    return _found[0]
 
 
 def windows_sounds():
@@ -133,6 +141,7 @@ def windows_sounds():
                 out.append((name, event))
     except Exception as e:
         log.warning("can't list Windows' sounds: %s", e)
+    _found.append(bool(out))
     out.sort(key=lambda p: p[0].lower())
     for kind, event in (("low", "SystemAsterisk"), ("ended", "SystemExclamation")):
         if not any(e == event for _, e in out):
@@ -145,8 +154,11 @@ def play_windows(event):
     """One of Windows' sounds, by its event name."""
     if MUTED["on"]:
         return
-    try:
-        winsound.PlaySound(event, winsound.SND_ALIAS | winsound.SND_ASYNC)
+    if not system_sounds_available():
+        play("low")
+        return
+    try:      # (SND_NODEFAULT: a sound the system doesn't have fails, rather than playing nothing)
+        winsound.PlaySound(event, winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
     except Exception as e:
         log.warning("can't play Windows' %s sound: %s", event, e)
 
@@ -156,13 +168,14 @@ def play(kind, custom=""):
     .wav file if one is set and still there, else the built-in chime."""
     if MUTED["on"]:
         return
-    if not (custom and not _remote(custom) and os.path.isfile(custom)) and WINDOWS["on"]:
-        try:
+    if not (custom and not _remote(custom) and os.path.isfile(custom)) and WINDOWS["on"] and \
+            system_sounds_available():
+        try:      # (SND_NODEFAULT: one the system doesn't have fails, and the chime plays instead)
             winsound.PlaySound(WINDOWS.get(kind) or WINDOWS_SOUNDS.get(kind, "SystemAsterisk"),
-                               winsound.SND_ALIAS | winsound.SND_ASYNC)
+                               winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
             return
         except Exception as e:
-            log.warning("can't play Windows' %s sound: %s", kind, e)
+            log.warning("can't play the system's %s sound: %s; the chime instead", kind, e)
     file = custom if custom and not _remote(custom) and os.path.isfile(custom) else path(kind)
     try:
         winsound.PlaySound(file, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)

@@ -1,0 +1,55 @@
+"""Wine mode (winutil.WINE): what the app leaves alone when it runs through Wine (Linux)."""
+import types
+import unittest
+
+from imagine_overlay import tank as TK, winutil as W
+from imagine_overlay.buffs import overlay as O
+from imagine_overlay.overlays import buttons as BT
+
+
+class WineMode(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(W.WINE.update, mode=False)
+
+    def styles(self, hover, unlocked=False):
+        """The click-through the overlay window gets, with the cursor on a button or not."""
+        applied = []
+        real = BT.overlay_style
+        BT.overlay_style = lambda top, click_through=False: applied.append(click_through)
+        self.addCleanup(setattr, BT, "overlay_style", real)
+        part = types.SimpleNamespace(click_through=None, hover=hover, top=None,
+                                     owner=lambda: types.SimpleNamespace(unlocked=unlocked))
+        BT.HasButtons.mouse_style(part)
+        return applied
+
+    def test_off_on_windows(self):
+        self.assertFalse(W.wine_mode())
+        self.assertEqual(self.styles(hover="gear"), [False])        # a button takes the click
+
+    def test_the_overlays_always_let_clicks_through(self):
+        W.WINE["mode"] = True
+        self.assertEqual(self.styles(hover="gear"), [True])
+        self.assertEqual(self.styles(hover="gear", unlocked=True), [False])   # unlocked: they take clicks
+
+    def test_no_focus_moved(self):
+        W.WINE["mode"] = True
+        overlay = types.SimpleNamespace(focused=None, client=types.SimpleNamespace(hwnd=1))
+        O.BuffOverlay.take_focus(overlay, "window")
+        self.assertIsNone(overlay.focused)
+
+    def test_our_windows_count_as_ours(self):
+        panel = TK.GamePanel(types.SimpleNamespace(), types.SimpleNamespace(buffs=None))
+        real = TK.app_in_front
+        TK.app_in_front = lambda: True                   # (a click made one of ours active)
+        self.addCleanup(setattr, TK, "app_in_front", real)
+        self.assertFalse(panel._ours_in_front())          # Windows: only its own window, or the overlay's focus
+        W.WINE["mode"] = True
+        self.assertTrue(panel._ours_in_front())
+
+    def test_wine_seen_or_not(self):
+        self.assertIsNone(W.wine_version())                # (these tests run on Windows)
+        self.assertIn("Windows", W.system_name())
+
+
+if __name__ == "__main__":
+    unittest.main()

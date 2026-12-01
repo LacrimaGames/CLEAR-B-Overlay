@@ -8,7 +8,7 @@ the click either. Off the buttons again, the mouse goes through and the game get
 
 One window per overlay: the buttons can't fall behind it, hide under it or flicker.
 """
-from ..winutil import overlay_style
+from ..winutil import overlay_style, wine_mode
 
 BUTTON = 18          # a button's size, in pixels
 
@@ -67,8 +67,9 @@ class HasButtons:
         return Spot(self.top, x0, y0)
 
     def mouse_style(self):
-        """Let the mouse through, unless unlocked (to drag) or on a button."""
-        through = not self.owner().unlocked and self.hover is None
+        """Let the mouse through, unless unlocked (to drag) or on a button (in Wine mode: unless
+        unlocked; the buttons take clicks then)."""
+        through = not self.owner().unlocked and (self.hover is None or wine_mode())
         if self.click_through != through:
             self.click_through = through
             overlay_style(self.top, click_through=through)
@@ -82,7 +83,7 @@ class HasButtons:
         if self.visible:
             self.mouse_style()
             owner = self.owner()
-            if hover is not None:
+            if hover is not None and not wine_mode():
                 owner.take_focus(self.top)       # the game mustn't see the click
             else:
                 self.top.after(150, owner.give_back_focus)

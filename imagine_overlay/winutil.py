@@ -237,3 +237,45 @@ def single_instance(name):
             _kernel32.CloseHandle(W.HANDLE(handle))
         return None
     return handle
+
+
+def wine_version():
+    """Wine's version when the app runs through Wine (Linux, macOS; Proton too), else None."""
+    try:
+        get = ctypes.windll.ntdll.wine_get_version
+    except (AttributeError, OSError):
+        return None
+    get.restype = ctypes.c_char_p
+    try:
+        return (get() or b"").decode("ascii", "replace") or "?"
+    except Exception:
+        return "?"
+
+
+def system_name():
+    """What the report calls the system: Windows' own name, or Linux through Wine."""
+    import platform
+    wine = wine_version()
+    return f"Linux or macOS through Wine {wine} (reported as {platform.platform()})" if wine else platform.platform()
+
+
+# Wine mode (on by itself when the app runs through Wine; Overlays, General, Linux (Wine) turns it
+# off): what Wine does differently from Windows - depending on the Linux desktop - is left alone.
+# The overlays always let the mouse through (their gears take clicks while unlocked), and the app
+# never moves the focus between the game and its own windows: a click does.
+WINE = {"mode": False}
+
+
+def wine_mode():
+    return WINE["mode"]
+
+
+def app_in_front():
+    """Whether the active window is one of this app's (a panel, a button, the app's window)."""
+    import os
+    fg = user32.GetForegroundWindow()
+    if not fg:
+        return False
+    pid = W.DWORD()
+    user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+    return pid.value == os.getpid()

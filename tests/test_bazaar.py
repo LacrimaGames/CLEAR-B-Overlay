@@ -195,6 +195,17 @@ class Windows(unittest.TestCase):
         state["open"] = True
         self.assertEqual(w.window(), "depository")      # open: found, without a new search
 
+    def test_a_renamed_box_window(self):
+        """A box window's title is its box's name: "Item Depository" only until renamed."""
+        reads = types.SimpleNamespace(find_control=lambda n: "box", shown=lambda c: True,
+                                      children=lambda c: [c + ":title"])
+        w = BZ.DepotWindow(types.SimpleNamespace(reads=reads), lambda: ["DCMs", "Farming"])
+        w._describe = lambda c: f"x (class {BZ.DEPOT_CLASS:#x})"
+        w.text_of = lambda k: "Farming"
+        self.assertTrue(w.is_it("box"))
+        w.text_of = lambda k: "Inventory"
+        self.assertFalse(w.is_it("box"))
+
     def test_conversations_dont_hide_the_panels(self):
         d = DepositoryButton.panel(self)
         d.client.buffs = types.SimpleNamespace(talking=True, focused=None)   # (talking to the depository's NPC)

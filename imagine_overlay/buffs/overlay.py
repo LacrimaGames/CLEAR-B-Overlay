@@ -36,6 +36,7 @@ from .. import theme as T
 from .. import gear as GR
 from ..overlays.gear_frame import WARN
 from ..winutil import (client_origin_and_size, covered, force_foreground, in_front, move_window, on_screen,
+                       app_in_front, wine_mode,
                        overlay_style, set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
@@ -547,6 +548,8 @@ class BuffOverlay(HasButtons):
         widget.bind("<Leave>", lambda e: self.top.after(150, self.give_back_focus), add="+")
 
     def take_focus(self, window):
+        if wine_mode():
+            return                       # (Wine mode: a click makes a window active, nothing else)
         if self.focused and self.focused[0] is window:
             return
         if not (in_front(self.client.hwnd) or self.focused):
@@ -645,7 +648,8 @@ class BuffOverlay(HasButtons):
             return
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
-        if not (self.game_shown() or unlocked or self.focused) or (self.talking and not unlocked):
+        ours = wine_mode() and app_in_front()        # (Wine mode: one of our windows clicked active)
+        if not (self.game_shown() or unlocked or self.focused or ours) or (self.talking and not unlocked):
             self._hide()
             return
         if s["list_enabled"]:

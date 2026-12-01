@@ -46,10 +46,10 @@ The first tab inside the Overlays tab.
 - **Countdown sounds**: give a buff a sound of its own (the ♪ by it) and its last 5 seconds count
   down: once at 5, twice at 4, ... five times at 1.
 - **All overlays off** (Overlays, General, or the tray icon), with or without the sounds.
-- **Windows' own sounds** instead of the app's chimes, if you like.
-- **Hotkeys** (Overlays, Hotkeys; off at first): Shift+H hide the overlays, Shift+M mute,
-  Shift+U unlock, Shift+K repair kits, Shift+F HP Focus, Shift+F1 to F12 teleport, each
-  changeable.
+- **System sounds** instead of the app's chimes, if you like.
+- **Hotkeys** (Overlays, Hotkeys; off at first; only while the game is in front): Ctrl+H hide
+  the overlays, Ctrl+M mute, Ctrl+U unlock, Ctrl+K repair kits, Ctrl+F HP Focus, Ctrl+F1 to F12
+  teleport, each changeable.
 - **Material Tank search**: a search box on the game's Material Tank tells on which page an
   item is, and how many you have.
 - **Price check**: beside your Bazaar Post, a Buying tab to look up any item and a Selling tab

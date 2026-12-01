@@ -34,6 +34,14 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
 4. Play. The overlays show over the game window while it's in front, and hide while you talk
    to an NPC, have a store open or trade, like the game's own HUD.
 
+**Linux**: the game runs through Wine (or Proton), and so can CLEAR-B Overlay, in the same Wine
+prefix as the game. It is made on Windows. Through Wine it switches on **Wine mode** by itself
+(Overlays, General, **Linux (Wine)**): the overlays always let your clicks through to the game,
+and their ⚙ take clicks while they're unlocked (the General tab, or the unlock hotkey); the app
+never moves the focus between the game and its own windows, so click a panel to type in it and
+click the game to go back. System sounds aren't there (the app's chimes play). The debug report
+says which Wine runs it, and whether Wine mode is on.
+
 ## The words
 
 | Word | What it means |
@@ -223,14 +231,15 @@ run, and pointing at an icon shows its tooltip.
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
   hidden** (on): untick it for silence too while they are off.
 - **Hotkeys** tab (for all characters): **Enable hotkeys for CLEAR-B** (off), then each key, with
-  **Set** (press the combination; Escape cancels) and **None**. At first: **Shift+H** hide / show
-  all overlays, **Shift+M** mute / unmute the app's sounds, **Shift+U** unlock / lock the overlays,
-  **Shift+K** restore durability with Repair kits, **Shift+F** HP Focus on / off, **Shift+F1** to
-  **Shift+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
-  set one. They work with the game in front, and act on the character whose game is in front.
-  Windows gives such a key to the app instead of the game, so Shift+H doesn't type a capital H in
-  the game's chat while hotkeys are on; a letter or digit alone can't be a hotkey. A combination
-  another program already uses can't be set (the card says so).
+  **Set** (press the combination; Escape cancels) and **None**. At first: **Ctrl+H** hide / show
+  all overlays, **Ctrl+M** mute / unmute the app's sounds, **Ctrl+U** unlock / lock the overlays,
+  **Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+F1** to
+  **Ctrl+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
+  set one (keys you hadn't changed from the old Shift+ ones become these). They work only while
+  a game window is in front, so other programs (a chat, a browser) keep every key, and act on
+  the character whose game is in front. The game doesn't get a key the app uses; a letter or
+  digit alone can't be a hotkey. A combination another program already uses can't be set (the
+  card says so).
 - **Material Tank** tab: **Show a search box on the Material Tank** (on; for all characters). While
   the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
   of a name (several words: all of them must be in the name): it lists what matches, with the
@@ -285,10 +294,14 @@ The first tab inside the Overlays tab: what this character watches, the sounds, 
   lasting a minute or less, play no sounds (short buffs come and go all the time).
 - **▶** plays the sound, **Choose...** picks your own `.wav`, **Default** goes back to the app's chime.
 - **Mute all of the app's sounds** (off; for all characters; also the mute hotkey).
-- **Use Windows' sounds instead of the app's chimes** (off; for all characters): pick one of
+- **Use system sounds instead of the app's chimes** (off; for all characters): pick one of
   Windows' own sounds for *Running low* and for *Ended* (the list is what Windows' Sound settings
   have on your PC: Asterisk, Exclamation, Notification, Calendar Reminder...; ▶ plays it). A sound
-  file you chose above still wins.
+  file you chose above still wins. On Linux (through Wine) there are no system sounds to pick:
+  the app's chimes play.
+- **Short buffs are quiet**: a buff on the rotation bar, or one lasting a minute or less, plays no
+  *Running low* or *Ended* chime (they come and go too often). Give one a sound of its own with
+  its **♪** (below) to hear its last seconds.
 - **A sound of its own** (the **♪** by a buff in *Watched buffs*): the buff counts down its last 5
   seconds with it: once at 5 seconds left, twice at 4 (500 ms apart), three times at 3 (333 ms),
   four times at 2 (250 ms) and five times at 1 (200 ms). Pick *the chime* or *a sound file*; *Play

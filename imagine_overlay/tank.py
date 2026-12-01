@@ -30,11 +30,14 @@ import types
 
 from . import finds, popups, safety as S, theme as T
 from .gear import SCAN_LOCK, _known_names, _regions
-from .winutil import client_origin_and_size, force_foreground, in_front, toplevel_hwnd, user32
+from .winutil import (app_in_front, client_origin_and_size, force_foreground, in_front, toplevel_hwnd, user32,
+                      wine_mode)
 
 log = logging.getLogger("tank")
 
-TANK_CLASS = 0x171C144          # the Material Tank window
+TANK_CLASS = 0x171C144          # the Material Tank window (its class serves Disassembly too)
+TANK_TITLE = "Material Tank"
+DISASSEMBLY_CLASS = 0x171CDAC   # the Disassembly window: it opens the tank under it; no search box then
 CELL_CLASS = 0x174F7AC          # one entry's cell in it
 LABEL_AT, TEXT_AT = 0x100, 0x1C  # a label's text: UTF-16 at [[label+0x100]+0x1C]+4, its length before it
 PER_PAGE = 10
@@ -253,6 +256,10 @@ class Tank(GameWindow):
 
     window_class = TANK_CLASS
 
+    def is_it(self, c):
+        # its class serves other windows too (Disassembly): told apart by its title
+        return any(t == TANK_TITLE for _, t in self._texts(c, 1))
+
     def __init__(self, client, names=None):
         super().__init__(client)
         self.names = names                  # gear.Names, or None for the bundle's item table only
@@ -456,12 +463,13 @@ class GamePanel:
 
     def _take_focus(self, field=None):
         """Typing goes to the box: it becomes the active window (the game had the keyboard)."""
-        force_foreground(toplevel_hwnd(self.top))
+        if not wine_mode():                 # (Wine mode: the click has made it active already)
+            force_foreground(toplevel_hwnd(self.top))
         (field or self.field).focus_force()
 
     def _give_back(self, field=None):
         (field or self.field).var.set("")
-        if self.client.hwnd:
+        if self.client.hwnd and not wine_mode():      # (Wine mode: a click into the game does it)
             force_foreground(self.client.hwnd)
         return "break"
 
@@ -471,6 +479,8 @@ class GamePanel:
         overlay = getattr(self.client, "buffs", None)
         if overlay is not None and getattr(overlay, "focused", None):
             return True
+        if wine_mode():                  # (Wine mode: a click made one of ours active, the button say)
+            return app_in_front()
         return self.top is not None and user32.GetForegroundWindow() == toplevel_hwnd(self.top)
 
     def tick(self):
@@ -539,6 +549,21 @@ WIDTH = 360                     # the tank search at least (else as wide as the 
 ICON = 20                       # the items' icons in the results
 
 
+def tank_search_spot(x, y, w, width, h, cw):
+    """Where the search box goes (game window pixels) for the tank at (x, y), `w` wide: above it
+    if there's room in the game window, else beside it (left, or right without room there) -
+    never over its rows."""
+    if y - 4 - h >= 0:
+        return x, y - 4 - h
+    if x - width - 4 >= 0:
+        return x - width - 4, y
+    return min(x + w + 4, max(0, cw - width)), y
+
+
+class Disassembly(GameWindow):
+    window_class = DISASSEMBLY_CLASS
+
+
 class TankSearch(GamePanel):
     """The search box on a client's Material Tank, while it is open."""
 
@@ -548,6 +573,7 @@ class TankSearch(GamePanel):
     def __init__(self, app, client):
         super().__init__(app, client)
         self.tank = Tank(client, getattr(app, "item_names", None))
+        self.disassembly = Disassembly(client)
         self.entries = None
         self.page = None                # (page, pages) shown
         self.shown_key = None
@@ -613,6 +639,10 @@ class TankSearch(GamePanel):
         return max(WIDTH, min(w, 520))
 
     def find(self):
+        """The tank, unless the Disassembly window is open (it opens the tank right under it, for
+        picking the materials: no search box covering them then)."""
+        if self.disassembly.window():
+            return None
         return self.tank.window()
 
     def read(self):
@@ -629,6 +659,10 @@ class TankSearch(GamePanel):
         if self.where.cget("text") != where:
             self.where.configure(text=where)
         self._show_results()
-        x0, y0, _, _ = client_origin_and_size(self.client.hwnd)
-        x, y, _, _ = self.tank.rect(self.win)
-        self.put(self._width(), x0 + x, y0 + y - 4, above=True)
+        x0, y0, cw, _ = client_origin_and_size(self.client.hwnd)
+        x, y, w, _ = self.tank.rect(self.win)
+        width = self._width()
+        self.top.update_idletasks()
+        h = self.top.winfo_reqheight()
+        sx, sy = tank_search_spot(x, y, w, width, h, cw)
+        self.put(width, x0 + sx, y0 + sy)

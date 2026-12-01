@@ -60,7 +60,8 @@ from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
 from .tray import Tray, show_running_copy
-from .winutil import bring_to_front, game_window, in_front, process_path, single_instance
+from .winutil import (WINE, bring_to_front, game_window, in_front, process_path, single_instance,
+                      wine_version)
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
@@ -87,7 +88,8 @@ GLOBAL_DEFAULTS = {
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
     "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
     "muted": False,                    # all of the app's sounds off (Sounds; the mute hotkey)
-    "windows_sounds": False,           # Windows' own sounds instead of the app's chimes (Buffs tab, Sounds)
+    "wine_mode_off": False,            # Wine mode turned off (Overlays, General; only shown through Wine)
+    "windows_sounds": False,           # the system's own sounds instead of the app's chimes (Buffs tab, Sounds)
     "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
     "windows_sound_ended": "SystemExclamation", # ... and for one that has run out
     "color_warn": "",                  # the colour of buffs running low ("": the overlays' own, orange)
@@ -465,6 +467,10 @@ class App:
     def __init__(self):
         setup_logging(False)                     # first, so settings warnings are logged
         self.settings = load_settings()
+        self.wine = wine_version()                # (None on Windows; first: the window's cards ask)
+        WINE["mode"] = bool(self.wine) and not self.settings.get("wine_mode_off", False)
+        if self.wine:
+            log.info("running through Wine %s; Wine mode %s", self.wine, "on" if WINE["mode"] else "off")
         self.save_settings()                     # with anything load_settings() brought up to date
         self.settings["verbose_log"] = False      # on only while a debug log is made (debug_wizard.py)
         apply_verbose(False)
@@ -514,6 +520,8 @@ class App:
         T.dark_title_bar(self.root)
         self.hotkeys = HK.Hotkeys()
         self.hotkey_listening = None             # (action, binding) while Set waits for a combination
+        self.hotkeys_live = None                  # whether they're registered now (a game window in front)
+        self.hotkeys_refused = []                 # the combinations Windows refused, the last time
         sounds.MUTED["on"] = bool(self.settings.get("muted", False))
         self.tray = None
         try:
@@ -674,7 +682,7 @@ class App:
             row=8, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.v_windows_sounds = tk.BooleanVar(value=self.settings.get("windows_sounds", False))
         sounds.WINDOWS["on"] = bool(self.settings.get("windows_sounds", False))
-        ttk.Checkbutton(body, text="Use Windows' sounds instead of the app's chimes",
+        ttk.Checkbutton(body, text="Use system sounds instead of the app's chimes",
                         style="Card.TCheckbutton", variable=self.v_windows_sounds,
                         command=lambda: self._toggle_app_option("windows_sounds", self.v_windows_sounds)).grid(
             row=9, column=0, columnspan=4, sticky="w", pady=(6, 0))
@@ -696,7 +704,10 @@ class App:
                        command=lambda k=kind: sounds.play_windows(sounds.WINDOWS[k])).grid(
                 row=i, column=2, sticky="w", padx=(6, 0))
             self.v_win_sounds[kind] = var
-        T.paragraph(body, "A sound file you chose above still wins. For all characters.",
+        T.paragraph(body, "A sound file you chose above still wins. For all characters." +
+                    ("" if sounds.system_sounds_available() else
+                     " This system has no sounds of its own to pick from (Linux, through Wine): the app's "
+                     "chimes play instead."),
                     fg=T.FAINT, font=T.FONT_SMALL).grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
         T.set_enabled([self.win_sound_rows], bool(self.settings.get("windows_sounds", False)))
         ttk.Checkbutton(body, text="Play sounds for watched buffs", style="Card.TCheckbutton",
@@ -1430,6 +1441,8 @@ class App:
             row=3, column=0, sticky="w", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         self._build_hotkeys_card(columns["hotkeys"])
+        if self.wine:
+            self._build_wine_card(off)
         self._build_tank_card(columns["tank"])
         self._build_prices_card(columns["prices"])
         body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
@@ -1910,10 +1923,16 @@ class App:
 
     def poll(self):
         started = time.perf_counter()
+        closing = self.closing
         try:
             while not self.update_events.empty():
                 self._update_event(*self.update_events.get())
+            if self.closing and not closing:     # (an update just restarted the app: its windows are gone)
+                return
             hotkeys = getattr(self, "hotkeys", None)
+            if hotkeys is not None and self.settings.get("hotkeys_on") and \
+                    self.game_in_front() != getattr(self, "hotkeys_live", None):
+                self._apply_hotkeys()            # (registered only while a game window is in front)
             while hotkeys is not None and not hotkeys.events.empty():     # the app's own hotkeys
                 self._hotkey(hotkeys.events.get())
             while self.tray and not self.tray.events.empty():     # clicks on the tray icon
@@ -2033,9 +2052,9 @@ class App:
     # ------------------------------------------------------------ the app's hotkeys (hotkeys.py)
 
     def _build_hotkeys_card(self, parent):
-        body = self._section(parent, "Hotkeys", "Keys for the app itself, from anywhere (the game in front "
-                                                "too). Windows gives such a key to the app instead of the "
-                                                "game: Shift+H then doesn't type a capital H in the game's chat. "
+        body = self._section(parent, "Hotkeys", "Keys for the app itself, while a game window is in front "
+                                                "(other programs keep every key). The game doesn't get them: "
+                                                "Ctrl+H then does nothing in the game itself. "
                                                 "For all characters; the overlays, kits, HP Focus and teleports "
                                                 "act on the character whose game is in front.")
         self.v_hotkeys_on = tk.BooleanVar(value=self.settings.get("hotkeys_on", False))
@@ -2057,6 +2076,27 @@ class App:
         body.columnconfigure(0, weight=1)
         self.hotkey_rows = self._below(body, 2)
         self._show_hotkeys()
+
+    def _build_wine_card(self, parent):
+        """Only shown through Wine (Linux): Wine mode, on by itself."""
+        body = self._section(parent, "Linux (Wine)", f"The app runs through Wine {self.wine}. Linux "
+                                                     "desktops treat overlays differently from Windows.")
+        self.v_wine_mode = tk.BooleanVar(value=not self.settings.get("wine_mode_off", False))
+        ttk.Checkbutton(body, text="Wine mode", style="Card.TCheckbutton", variable=self.v_wine_mode,
+                        command=self._toggle_wine_mode).grid(row=2, column=0, sticky="w", pady=(4, 0))
+        T.paragraph(body, "The overlays always let your clicks through to the game; their ⚙ take clicks "
+                          "while they're unlocked (the Mouse card, or the unlock hotkey). The app never "
+                          "moves the focus between the game and its windows: click a panel to type in "
+                          "it, and the game to go back. Turn it off if the overlays work for you as "
+                          "they do on Windows.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=3, column=0, sticky="ew", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+
+    def _toggle_wine_mode(self):
+        self.settings["wine_mode_off"] = not self.v_wine_mode.get()
+        self.save_settings()
+        WINE["mode"] = bool(self.wine) and not self.settings["wine_mode_off"]
+        log.info("Wine mode %s", "on" if WINE["mode"] else "off")
 
     def _build_tank_card(self, parent):
         body = self._section(parent, "Material Tank", "While the game's Material Tank is open, a search box "
@@ -2097,10 +2137,16 @@ class App:
         self.hotkey_status.configure(text=note)
 
     def _apply_hotkeys(self):
-        """Register the hotkeys with Windows (or none while they're off); say which it refused."""
-        on = bool(self.settings.get("hotkeys_on"))
-        failed = self.hotkeys.apply(self.settings.get("hotkeys") or {} if on else {})
+        """Register the hotkeys with Windows - only while they're on and a game window is in front
+        (other programs keep every key) - or none; say which it refused."""
+        on = bool(self.settings.get("hotkeys_on")) and self.hotkey_listening is None
+        live = on and self.game_in_front()
+        self.hotkeys_live = live
+        failed = self.hotkeys.apply(self.settings.get("hotkeys") or {} if live else {})
+        if live or not on:
+            self.hotkeys_refused = failed
         if hasattr(self, "hotkey_status"):
+            failed = self.hotkeys_refused
             self._show_hotkeys("Windows refused " + ", ".join(self.settings["hotkeys"][a][2] for a in failed) +
                                ": another program uses them. Pick others." if failed else "")
 

@@ -1,8 +1,9 @@
 """Hotkeys for the app itself (Overlays tab, General: "Enable hotkeys for CLEAR-B", off at first).
 
-They are Windows' global hotkeys (RegisterHotKey), so they work while the game is in front. Windows
-gives a registered combination to the app instead of the game: Shift+H then no longer types a
-capital H in the game's chat. Nothing is sent to the game for them; an action that clicks in the
+They are Windows' global hotkeys (RegisterHotKey), registered only while one of the game's windows
+is in front (app.py): other programs (a chat, a browser) keep every key. Windows gives a registered
+combination to the app instead of the game, so they are Ctrl+ combinations at first (Shift+ ones,
+before 1.13.0, took capital letters from the game's chat). Nothing is sent to the game for them; an action that clicks in the
 game (a teleport, the repair kits) runs exactly as from its button, with the same checks.
 
 The hotkeys live in a thread of their own with its own message loop (like the tray icon): the
@@ -27,15 +28,18 @@ WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 
 # (action, what the tab calls it, its key at first: (modifiers, Windows key code, as shown))
-ACTIONS = [("overlays", "Hide / show all overlays", (MOD_SHIFT, 0x48, "Shift+H")),
-           ("mute", "Mute / unmute the app's sounds", (MOD_SHIFT, 0x4D, "Shift+M")),
-           ("unlock", "Unlock / lock the overlays", (MOD_SHIFT, 0x55, "Shift+U")),
+ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H")),
+           ("mute", "Mute / unmute the app's sounds", (MOD_CONTROL, 0x4D, "Ctrl+M")),
+           ("unlock", "Unlock / lock the overlays", (MOD_CONTROL, 0x55, "Ctrl+U")),
            ("window", "Show / hide the app's window", None),
-           ("kits", "Restore durability with Repair kits", (MOD_SHIFT, 0x4B, "Shift+K")),
-           ("hp_focus", "HP Focus on / off", (MOD_SHIFT, 0x46, "Shift+F"))] + \
-          [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_SHIFT, 0x6F + i, f"Shift+F{i}"))
+           ("kits", "Restore durability with Repair kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
+           ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F"))] + \
+          [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
            for i in range(1, 13)]
 NAMES = {action: name for action, name, _ in ACTIONS}
+# the keys given at first before 1.13.0 (Shift+): still saved as they were, they become the new ones
+OLD_DEFAULTS = {action: [MOD_SHIFT, key[1], key[2].replace("Ctrl+", "Shift+")]
+                for action, _, key in ACTIONS if key}
 
 
 def defaults():
@@ -48,9 +52,12 @@ def clean(value):
     out = {}
     if not isinstance(value, dict):
         return defaults()
+    new = defaults()
     for action, key in value.items():
         if action in NAMES and isinstance(key, list) and len(key) == 3 and all(
                 isinstance(k, t) for k, t in zip(key, (int, int, str))) and 0 < key[1] < 0xFF:
+            if key == OLD_DEFAULTS.get(action):
+                key = new[action]                  # (the old Shift+ key given at first: the new one)
             out[action] = [key[0] & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN), key[1], key[2]]
     return out
 

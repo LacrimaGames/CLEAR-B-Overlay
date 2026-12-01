@@ -3,6 +3,24 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.13.0
+
+- **Hotkeys are Ctrl+ now** (Ctrl+H, Ctrl+M, Ctrl+U, Ctrl+K, Ctrl+F, Ctrl+F1–F12), and they work
+  only while a game window is in front: other programs (a chat, a browser) keep every key. Keys
+  still on the old Shift+ ones become the new ones; keys you set yourself stay.
+- **Material Tank search**: not on the Disassembly window (same kind of window), and off while
+  you disassemble; it sits above the tank, or beside it when there's no room above, never over
+  its rows.
+- **Price checker at the Item Depository**: box windows with a name of your own are recognized
+  too (the button and the panel only knew "Item Depository").
+- **Use system sounds** (renamed from Windows' sounds): where the system has none to pick from
+  (Linux), the app's chimes play instead of nothing.
+- **Linux (Wine)**: the app notices it runs through Wine and switches on **Wine mode**
+  (Overlays, General, Linux (Wine)): the overlays always let clicks through (their ⚙ take clicks
+  while unlocked), and the app never moves the focus between the game and its windows. The
+  debug report names the Wine version.
+- No error in the log when an update restarts the app.
+
 ## 1.12.0
 
 - **Price checker** (Overlays, Price checker): a panel beside your **Bazaar Post** (and while you
