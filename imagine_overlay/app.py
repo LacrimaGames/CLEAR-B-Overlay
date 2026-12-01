@@ -49,7 +49,10 @@ from .buffs.overlay import SIZES as OVERLAY_SIZES, BuffOverlay
 from .buffs.picker import BuffPicker
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
-from . import cooldowns as CD, enemy_casts as EC, popups, previews as PV, slots as SL
+from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, previews as PV, slots as SL
+from .teleport import places as TP
+from .tank import TankSearch
+from .bazaar import DepositoryCheck, PriceCheck
 from .mixer.page import MixerPage
 from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
@@ -77,6 +80,13 @@ GLOBAL_DEFAULTS = {
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
+    "hotkeys_on": False,               # the app's own hotkeys (Overlays, Hotkeys tab; hotkeys.py)
+    "tank_search": True,                # a search box on the game's Material Tank (Overlays, Material Tank tab; tank.py)
+    "bazaar_price_check": True,        # a price check beside the Bazaar Post (Overlays, Price checker tab; bazaar.py)
+    "depository_price_check": True,    # and beside the Item Depository
+    "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
+    "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
+    "muted": False,                    # all of the app's sounds off (Sounds; the mute hotkey)
     "windows_sounds": False,           # Windows' own sounds instead of the app's chimes (Buffs tab, Sounds)
     "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
     "windows_sound_ended": "SystemExclamation", # ... and for one that has run out
@@ -214,6 +224,8 @@ def _clean(key, value):
         return max(lo, min(hi, value))
     if key in GEAR_WARN_LIMITS:
         return min(GEAR_WARN_LIMITS[key], value)
+    if key == "hotkeys":
+        return HK.clean(value)
     if key == "teleport_places":
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
@@ -325,7 +337,7 @@ class Client:
     def __init__(self, app, pid):
         self.app, self.pid = app, pid
         self.mem = M.Memory(pid)              # read-only
-        self.game = self.repair = self.buffs = None
+        self.game = self.repair = self.buffs = self.tank = self.prices = self.depot = None
         try:
             self.reads = RD.Reads(self.mem)
             self.gui = I.Gui(self.mem)
@@ -345,6 +357,9 @@ class Client:
             self._demons = None
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
+            self.tank = TankSearch(app, self)
+            self.prices = PriceCheck(app, self)
+            self.depot = DepositoryCheck(app, self, self.prices.post)
             self.refresh()
         except Exception:
             self.close()   # a client still starting up is retried; don't leak its handles each time
@@ -427,7 +442,7 @@ class Client:
             return False
 
     def close(self):
-        for part in (self.repair, self.buffs):
+        for part in (self.repair, self.buffs, self.tank, self.prices, self.depot):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
@@ -497,6 +512,9 @@ class App:
         self.icons = Icons(self.root)   # loaded from the game folder once a client is found
         self._build()
         T.dark_title_bar(self.root)
+        self.hotkeys = HK.Hotkeys()
+        self.hotkey_listening = None             # (action, binding) while Set waits for a combination
+        sounds.MUTED["on"] = bool(self.settings.get("muted", False))
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
@@ -650,6 +668,10 @@ class App:
 
         self.v_sound = tk.BooleanVar()
         body = self._section(left, "Sounds")
+        self.v_muted = tk.BooleanVar(value=self.settings.get("muted", False))
+        ttk.Checkbutton(body, text="Mute all of the app's sounds (for all characters)", style="Card.TCheckbutton",
+                        variable=self.v_muted, command=lambda: self._set_muted(self.v_muted.get())).grid(
+            row=8, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.v_windows_sounds = tk.BooleanVar(value=self.settings.get("windows_sounds", False))
         sounds.WINDOWS["on"] = bool(self.settings.get("windows_sounds", False))
         ttk.Checkbutton(body, text="Use Windows' sounds instead of the app's chimes",
@@ -776,7 +798,7 @@ class App:
         ttk.Checkbutton(body, text="Ask to use repair kits after Repair All", style="Card.TCheckbutton",
                         variable=self.v_kits, command=self._save_form).grid(row=2, column=0, columnspan=2,
                                                                             sticky="w", pady=3)
-        ttk.Checkbutton(body, text="Also use Hyper repair tools, once the Repair Kits run out",
+        ttk.Checkbutton(body, text="Also use Hyper repair tools, once the other kits run out",
                         style="Card.TCheckbutton", variable=self.v_hyper, command=self._save_form).grid(
             row=3, column=0, columnspan=2, sticky="w", pady=3)
         T.label(body, "Most kits per run").grid(row=4, column=0, sticky="w", pady=3)
@@ -785,7 +807,8 @@ class App:
                           "window asks whether to use them now: OK opens the inventory (kits only work from "
                           "there) and starts. Or start them yourself: Restore durability with Repair kits, "
                           "in the durability overlay's list (its ▾). Repair Kits come first (they restore a "
-                          "random amount). Repair Tool (Hyper) and (Hyper, Non-Trade) always restore 5. Kits "
+                          "random amount), then Repair Tools (Non-Trade first). Repair Tool (Hyper) and "
+                          "(Hyper, Non-Trade) always restore 5. Kits "
                           "are used on the first item the list shows, until the list is empty, the kits run "
                           "out, or the most per run is reached.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
@@ -1301,8 +1324,10 @@ class App:
             T.set_enabled(widgets, bool(s.get(key, True)))
 
     # its own tabs: one per overlay (its settings, and a preview of it), and General
-    OVERLAY_TABS = (("buffs", "Buffs"), ("list", "Buff list"), ("bar", "Rotation bar"), ("target", "Target frame"),
-                    ("party", "Party frames"), ("general", "General"))
+    OVERLAY_TABS = (("general", "General"), ("buffs", "Buffs"), ("list", "Buff list"), ("bar", "Rotation bar"),
+                    ("target", "Target frame"), ("party", "Party frames"), ("hotkeys", "Hotkeys"),
+                    ("tank", "Material Tank"), ("prices", "Price checker"))
+    PREVIEW_TABS = ("list", "bar", "target", "party")     # (their cards: OVERLAY_CARDS, in this order)
 
     def _build_overlays_page(self, parent):
         page, content = T.scrolled(parent)           # taller than the window: it scrolls
@@ -1316,7 +1341,7 @@ class App:
         buffs = tk.Frame(holder, bg=T.BG)
         self.ov_pages["buffs"] = buffs
         buffs_left = self._build_buffs_page(buffs)
-        for (key, name), (title, text, options) in zip(self.OVERLAY_TABS[1:], self.OVERLAY_CARDS):
+        for key, (title, text, options) in zip(self.PREVIEW_TABS, self.OVERLAY_CARDS):
             sub = tk.Frame(holder, bg=T.BG)
             sub.columnconfigure(0, weight=1, uniform="c")
             sub.columnconfigure(1, weight=1, uniform="c")
@@ -1339,6 +1364,14 @@ class App:
             self.ov_pages[key] = sub
         general = tk.Frame(holder, bg=T.BG)
         self.ov_pages["general"] = general
+        columns = {}                                 # Hotkeys, Material Tank, Price checker: a card each
+        for key in ("hotkeys", "tank", "prices"):
+            tab = tk.Frame(holder, bg=T.BG)               # (not "page": that's the page this returns)
+            tab.columnconfigure(0, weight=1, uniform="c")
+            tab.columnconfigure(1, weight=1, uniform="c")
+            columns[key] = tk.Frame(tab, bg=T.BG)
+            columns[key].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+            self.ov_pages[key] = tab
         for key, name in self.OVERLAY_TABS:
             b = tk.Label(bar, text=name, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4, cursor="hand2")
             b.pack(side="left", padx=(0, 4))
@@ -1396,6 +1429,9 @@ class App:
                         command=lambda: self._toggle_app_option("sounds_when_hidden", self.v_hidden_sounds)).grid(
             row=3, column=0, sticky="w", pady=(4, 0))
         body.columnconfigure(0, weight=1)
+        self._build_hotkeys_card(columns["hotkeys"])
+        self._build_tank_card(columns["tank"])
+        self._build_prices_card(columns["prices"])
         body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
                                                   "window is in front.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
@@ -1415,7 +1451,7 @@ class App:
                           "Remind in Choose buffs, e.g. the Kajas you must keep up.",
                     fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
-        self._show_overlay_tab("buffs")
+        self._show_overlay_tab("general")
         self._show_colors()
         self.root.after(PV.EVERY_MS, self._preview_tick)
         return page
@@ -1877,6 +1913,9 @@ class App:
         try:
             while not self.update_events.empty():
                 self._update_event(*self.update_events.get())
+            hotkeys = getattr(self, "hotkeys", None)
+            while hotkeys is not None and not hotkeys.events.empty():     # the app's own hotkeys
+                self._hotkey(hotkeys.events.get())
             while self.tray and not self.tray.events.empty():     # clicks on the tray icon
                 action = self.tray.events.get()
                 {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit,
@@ -1889,12 +1928,18 @@ class App:
                 if client.name and not self.allowed(client.name):
                     client.repair.hide()        # no character slot: no overlays (slots.py)
                     client.buffs._hide()
+                    for part in (getattr(client, "tank", None), getattr(client, "prices", None),
+                                 getattr(client, "depot", None)):
+                        if part:
+                            part.hide()
                     continue
                 repair = client.repair.follow
                 no_button = bool(client.name) and not self.char_settings(client.name).get("repair_button", True)
                 if (self.overlays_hidden() or no_button) and self.busy is not client:
                     repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
-                for update in (repair, client.buffs.tick):
+                extras = tuple(part.tick for part in (getattr(client, "tank", None), getattr(client, "prices", None),
+                                                      getattr(client, "depot", None)) if part)
+                for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
                         update()
                     except Exception:
@@ -1984,6 +2029,175 @@ class App:
             self.v_overlays_on.set(bool(on))
         if self.tray:
             self.tray.overlays_on = bool(on)
+
+    # ------------------------------------------------------------ the app's hotkeys (hotkeys.py)
+
+    def _build_hotkeys_card(self, parent):
+        body = self._section(parent, "Hotkeys", "Keys for the app itself, from anywhere (the game in front "
+                                                "too). Windows gives such a key to the app instead of the "
+                                                "game: Shift+H then doesn't type a capital H in the game's chat. "
+                                                "For all characters; the overlays, kits, HP Focus and teleports "
+                                                "act on the character whose game is in front.")
+        self.v_hotkeys_on = tk.BooleanVar(value=self.settings.get("hotkeys_on", False))
+        ttk.Checkbutton(body, text="Enable hotkeys for CLEAR-B", style="Card.TCheckbutton",
+                        variable=self.v_hotkeys_on, command=self._toggle_hotkeys).grid(
+            row=2, column=0, columnspan=4, sticky="w", pady=(4, 2))
+        self.hotkey_labels = {}
+        for row, (action, name, _) in enumerate(HK.ACTIONS, start=3):
+            T.label(body, name).grid(row=row, column=0, sticky="w", pady=1)
+            shown = T.label(body, "", font=T.FONT_BOLD, width=12, anchor="w")
+            shown.grid(row=row, column=1, sticky="w", padx=(8, 0))
+            self.hotkey_labels[action] = shown
+            ttk.Button(body, text="Set", style="Small.TButton",
+                       command=lambda a=action: self._listen_hotkey(a)).grid(row=row, column=2, padx=(6, 0), pady=1)
+            ttk.Button(body, text="None", style="Small.TButton",
+                       command=lambda a=action: self._set_hotkey(a, None)).grid(row=row, column=3, padx=(4, 0), pady=1)
+        self.hotkey_status = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
+        self.hotkey_status.grid(row=3 + len(HK.ACTIONS), column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        body.columnconfigure(0, weight=1)
+        self.hotkey_rows = self._below(body, 2)
+        self._show_hotkeys()
+
+    def _build_tank_card(self, parent):
+        body = self._section(parent, "Material Tank", "While the game's Material Tank is open, a search box "
+                                                      "sits on it: type a part of a name, and it tells on which "
+                                                      "page the item is, and how many you have. It only reads.")
+        self.v_tank_search = tk.BooleanVar(value=self.settings.get("tank_search", True))
+        ttk.Checkbutton(body, text="Show a search box on the Material Tank", style="Card.TCheckbutton",
+                        variable=self.v_tank_search,
+                        command=lambda: self._toggle_app_option("tank_search", self.v_tank_search)).grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
+        body.columnconfigure(0, weight=1)
+
+    def _build_prices_card(self, parent):
+        body = self._section(parent, "Price checker",
+                             "A panel beside your Bazaar Post (Comm, Bazaar Post) while it is open, and beside "
+                             "the Item Depository by the price-tag button on its list's title bar. Buying: look "
+                             "up any item. Selling: what's in your bazaar, depository boxes and inventory, with a "
+                             "search box. Check opens an item on new-moon-bazaars.link, with its price history "
+                             "and what's on sale. It only reads.")
+        self.v_price_check = tk.BooleanVar(value=self.settings.get("bazaar_price_check", True))
+        ttk.Checkbutton(body, text="Show a price check beside the Bazaar Post", style="Card.TCheckbutton",
+                        variable=self.v_price_check,
+                        command=lambda: self._toggle_app_option("bazaar_price_check", self.v_price_check)).grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
+        self.v_depot_check = tk.BooleanVar(value=self.settings.get("depository_price_check", True))
+        ttk.Checkbutton(body, text="Show a price check beside the Item Depository", style="Card.TCheckbutton",
+                        variable=self.v_depot_check,
+                        command=lambda: self._toggle_app_option("depository_price_check", self.v_depot_check)).grid(
+            row=3, column=0, sticky="w", pady=(2, 0))
+        body.columnconfigure(0, weight=1)
+
+    def _show_hotkeys(self, note=""):
+        keys = self.settings.get("hotkeys") or {}
+        for action, label in self.hotkey_labels.items():
+            key = keys.get(action)
+            label.configure(text=key[2] if key else "none")
+        T.set_enabled(self.hotkey_rows, bool(self.settings.get("hotkeys_on")))
+        self.hotkey_status.configure(text=note)
+
+    def _apply_hotkeys(self):
+        """Register the hotkeys with Windows (or none while they're off); say which it refused."""
+        on = bool(self.settings.get("hotkeys_on"))
+        failed = self.hotkeys.apply(self.settings.get("hotkeys") or {} if on else {})
+        if hasattr(self, "hotkey_status"):
+            self._show_hotkeys("Windows refused " + ", ".join(self.settings["hotkeys"][a][2] for a in failed) +
+                               ": another program uses them. Pick others." if failed else "")
+
+    def _toggle_hotkeys(self):
+        self.settings["hotkeys_on"] = bool(self.v_hotkeys_on.get())
+        self.save_settings()
+        self._apply_hotkeys()
+
+    def _listen_hotkey(self, action):
+        """Wait for the next key combination pressed in the app: `action`'s hotkey."""
+        self._stop_hotkey_listening()
+        self.hotkeys.apply({})                    # (or Windows would take the combination being set)
+        self.hotkey_labels[action].configure(text="press it…")
+        self.hotkey_status.configure(text="Press the combination (Shift, Ctrl or Alt with a key, or an F key). "
+                                          "Escape: cancel.", fg=T.TEXT)
+        binding = self.root.bind_all("<KeyPress>", lambda e: self._hotkey_pressed(action, e), add="+")
+        self.hotkey_listening = (action, binding)
+
+    def _stop_hotkey_listening(self):
+        if self.hotkey_listening is not None:
+            self.root.unbind_all("<KeyPress>")
+            self.hotkey_listening = None
+
+    def _hotkey_pressed(self, action, e):
+        from .teleport.page import MODIFIERS, key_label
+        if e.keysym in MODIFIERS:
+            return "break"
+        self._stop_hotkey_listening()
+        if e.keysym == "Escape":
+            self._show_hotkeys()
+            self._apply_hotkeys()
+            return "break"
+        key = HK.combination(e.state, getattr(e, "keycode", 0) or 0, key_label(e.keysym))
+        if key is None:
+            self._show_hotkeys(f"{key_label(e.keysym)} alone would take that key from the game: use it with Shift, "
+                               "Ctrl or Alt.")
+            self.hotkey_status.configure(fg=T.RED)
+            self._apply_hotkeys()
+            return "break"
+        self._set_hotkey(action, key)
+        return "break"
+
+    def _set_hotkey(self, action, key):
+        keys = self.settings.setdefault("hotkeys", {})
+        if key is None:
+            keys.pop(action, None)
+        else:
+            for other, k in list(keys.items()):       # one combination, one action
+                if other != action and k[:2] == key[:2]:
+                    keys.pop(other)
+            keys[action] = key
+        self.save_settings()
+        self._show_hotkeys()
+        self._apply_hotkeys()
+
+    def _client_in_front(self):
+        return next((c for c in list(self.clients.values())
+                     if c.name and getattr(c, "hwnd", None) and in_front(c.hwnd) and self.allowed(c.name)), None)
+
+    def _set_muted(self, on):
+        self.settings["muted"] = sounds.MUTED["on"] = bool(on)
+        self.save_settings()
+        if hasattr(self, "v_muted"):
+            self.v_muted.set(bool(on))
+        if not on:
+            sounds.play("low")                 # (heard: the sounds are back)
+
+    def _hotkey(self, action):
+        """A hotkey was pressed: do what it's for."""
+        log.info("hotkey: %s", action)
+        client = self._client_in_front()
+        if action == "overlays":
+            self._set_overlays(not self.settings.get("overlays_on", True))
+        elif action == "mute":
+            self._set_muted(not self.settings.get("muted", False))
+        elif action == "window":
+            self.toggle_window()
+        elif client is None:
+            return                              # (the rest act on the character in front)
+        elif action == "unlock" and client.buffs:
+            client.buffs.set_unlocked(not client.buffs.unlocked)
+        elif action == "kits":
+            self.start_kits(client, from_list=True)
+        elif action == "hp_focus":
+            s = self.char_settings(client.name)
+            s["party_focus_hp"] = not s.get("party_focus_hp", False)
+            self.save_settings()
+            if client.name == self.current:
+                self._load_overlay_form(s)
+        elif action.startswith("teleport"):
+            places = self.char_settings(client.name).get("teleport_places") or []
+            n = int(action[len("teleport"):])
+            place = TP.from_key(places[n - 1]) if n <= len(places) else None
+            if place is None:
+                sounds.play("failed")
+            else:
+                self.teleports.go(client, place)
 
     def _toggle_app_option(self, key, var):
         self.settings[key] = bool(var.get())
@@ -2270,6 +2484,7 @@ class App:
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
         self.root.after(CAST_MS, self._cast_tick)
+        self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.
         self.root.after(UPDATE_CHECK_DELAY_MS,
@@ -2399,6 +2614,7 @@ class App:
             self.mixer.request_stop()
         self.closing = True
         log.info("quitting")
+        self.hotkeys.stop()
         for client in list(self.clients.values()):
             client.close()
         self.durations.flush(force=True)

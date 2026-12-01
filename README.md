@@ -47,6 +47,14 @@ The first tab inside the Overlays tab.
   down: once at 5, twice at 4, ... five times at 1.
 - **All overlays off** (Overlays, General, or the tray icon), with or without the sounds.
 - **Windows' own sounds** instead of the app's chimes, if you like.
+- **Hotkeys** (Overlays, Hotkeys; off at first): Shift+H hide the overlays, Shift+M mute,
+  Shift+U unlock, Shift+K repair kits, Shift+F HP Focus, Shift+F1 to F12 teleport, each
+  changeable.
+- **Material Tank search**: a search box on the game's Material Tank tells on which page an
+  item is, and how many you have.
+- **Price check**: beside your Bazaar Post, a Buying tab to look up any item and a Selling tab
+  with your bazaar and inventory (and beside the Item Depository, with your boxes), each item
+  one click away from its page on new-moon-bazaars.link.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 

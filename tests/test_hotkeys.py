@@ -1,0 +1,89 @@
+"""The app's own hotkeys (hotkeys.py) and what they do (app.py)."""
+import types
+import unittest
+
+from imagine_overlay import app as A, hotkeys as HK
+
+
+class Combinations(unittest.TestCase):
+    def test_the_ones_given_at_first(self):
+        keys = HK.defaults()
+        self.assertEqual(keys["overlays"], [HK.MOD_SHIFT, 0x48, "Shift+H"])
+        self.assertEqual(keys["mute"][2], "Shift+M")
+        self.assertEqual(keys["teleport1"][1:], [0x70, "Shift+F1"])
+        self.assertEqual(keys["teleport12"][1:], [0x7B, "Shift+F12"])
+        self.assertNotIn("window", keys)                       # none until one is set
+        self.assertFalse(A.GLOBAL_DEFAULTS["hotkeys_on"])       # off at first
+
+    def test_a_pressed_combination(self):
+        self.assertEqual(HK.combination(0x0001, 0x48, "H"), [HK.MOD_SHIFT, 0x48, "Shift+H"])
+        self.assertEqual(HK.combination(0x0004 | 0x20000, 0x31, "1"), [HK.MOD_CONTROL | HK.MOD_ALT, 0x31, "Ctrl+Alt+1"])
+        self.assertEqual(HK.combination(0, 0x74, "F5"), [0, 0x74, "F5"])     # an F key alone is fine
+        self.assertIsNone(HK.combination(0, 0x48, "H"))                      # a letter alone: no
+
+    def test_saved_ones_are_checked(self):
+        self.assertEqual(HK.clean({"mute": [4, 77, "Shift+M"], "nope": [4, 1, "x"], "overlays": "bad"}),
+                         {"mute": [4, 77, "Shift+M"]})
+        self.assertEqual(HK.clean("bad"), HK.defaults())
+
+    def test_windows_registers_and_lets_go(self):
+        hk = HK.Hotkeys()
+        self.addCleanup(hk.stop)
+        rare = {"window": [HK.MOD_CONTROL | HK.MOD_ALT | HK.MOD_SHIFT, 0x87, "Ctrl+Alt+Shift+F24"]}
+        self.assertEqual(hk.apply(rare), [])
+        self.assertIsNotNone(hk.thread)
+        hk.stop()
+        self.assertIsNone(hk.thread)
+        again = HK.Hotkeys()                                  # free again once let go
+        self.addCleanup(again.stop)
+        self.assertEqual(again.apply(rare), [])
+
+
+class Actions(unittest.TestCase):
+    def app(self):
+        done = []
+        s = {"party_focus_hp": False, "teleport_places": ["Home III / Terminal"]}
+        client = types.SimpleNamespace(name="Hero", buffs=types.SimpleNamespace(
+            unlocked=False, set_unlocked=lambda on: done.append(("unlock", on))))
+        app = types.SimpleNamespace(
+            settings={"overlays_on": True, "muted": False}, current=None,
+            _client_in_front=lambda: client, char_settings=lambda n: s, save_settings=lambda: None,
+            _set_overlays=lambda on: done.append(("overlays", on)),
+            _set_muted=lambda on: done.append(("mute", on)), toggle_window=lambda: done.append("window"),
+            start_kits=lambda c, from_list=False: done.append(("kits", from_list)),
+            teleports=types.SimpleNamespace(go=lambda c, place: done.append(("go", place))))
+        return app, done, s
+
+    def test_each_hotkey(self):
+        app, done, s = self.app()
+        for action in ("overlays", "mute", "window", "unlock", "kits", "hp_focus", "teleport1"):
+            A.App._hotkey(app, action)
+        self.assertEqual(done, [("overlays", False), ("mute", True), "window", ("unlock", True), ("kits", True),
+                                ("go", ("Home III", "Terminal"))])
+        self.assertTrue(s["party_focus_hp"])
+
+    def test_an_empty_hotbar_place_fails_with_a_sound(self):
+        from imagine_overlay.buffs import sounds
+        played = []
+        real = sounds.play
+        sounds.play = lambda kind, custom="": played.append(kind)
+        self.addCleanup(setattr, sounds, "play", real)
+        app, done, s = self.app()
+        A.App._hotkey(app, "teleport5")
+        self.assertEqual((done, played), ([], ["failed"]))
+
+    def test_mute_silences_every_sound(self):
+        from imagine_overlay.buffs import sounds
+        calls = []
+        real = sounds.winsound.PlaySound
+        sounds.winsound.PlaySound = lambda *a: calls.append(a)
+        self.addCleanup(setattr, sounds.winsound, "PlaySound", real)
+        self.addCleanup(sounds.MUTED.update, on=False)
+        sounds.MUTED["on"] = True
+        sounds.play("low")
+        sounds.play_windows("SystemAsterisk")
+        self.assertEqual(calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

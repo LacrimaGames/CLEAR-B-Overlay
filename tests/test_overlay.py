@@ -431,6 +431,12 @@ class RepairKits(unittest.TestCase):
         self.assertIsNone(K.next_kit(hyper_only, K.kit_order(False)))          # Hyper not allowed
         self.assertEqual(K.next_kit(hyper_only, K.kit_order(True)), (9, 338))
         self.assertEqual(K.kit_counts(both), {5595: 4, 339: 14, 338: 1})
+        tools = G({2: (337, 3), 5: (5592, 2), 9: (338, 1)})          # plain Repair Tools count as kits
+        self.assertEqual(K.next_kit(tools, K.kit_order(False)), (5, 5592))   # (the Non-Trade ones first)
+        self.assertEqual(K.next_kit(G({2: (337, 3)}), K.kit_order(False)), (2, 337))
+        self.assertEqual(K.kits_held(tools, False), 5)
+        from imagine_overlay import safety
+        self.assertTrue({337, 5592} <= safety.USABLE_ITEMS)
 
 
 class Updater(unittest.TestCase):

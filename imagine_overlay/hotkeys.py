@@ -1,0 +1,114 @@
+"""Hotkeys for the app itself (Overlays tab, General: "Enable hotkeys for CLEAR-B", off at first).
+
+They are Windows' global hotkeys (RegisterHotKey), so they work while the game is in front. Windows
+gives a registered combination to the app instead of the game: Shift+H then no longer types a
+capital H in the game's chat. Nothing is sent to the game for them; an action that clicks in the
+game (a teleport, the repair kits) runs exactly as from its button, with the same checks.
+
+The hotkeys live in a thread of their own with its own message loop (like the tray icon): the
+presses go into `events`, which the app reads in its own loop. Changing them starts the thread
+afresh with the new ones; a combination another program already holds can't be registered, and
+is reported in `failed`.
+"""
+import ctypes
+import ctypes.wintypes as W
+import logging
+import queue
+import threading
+
+log = logging.getLogger("hotkeys")
+
+user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
+user32.RegisterHotKey.argtypes = [W.HWND, ctypes.c_int, W.UINT, W.UINT]
+user32.UnregisterHotKey.argtypes = [W.HWND, ctypes.c_int]
+user32.GetMessageW.argtypes = [ctypes.POINTER(W.MSG), W.HWND, W.UINT, W.UINT]
+user32.PostThreadMessageW.argtypes = [W.DWORD, W.UINT, W.WPARAM, W.LPARAM]
+WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
+
+# (action, what the tab calls it, its key at first: (modifiers, Windows key code, as shown))
+ACTIONS = [("overlays", "Hide / show all overlays", (MOD_SHIFT, 0x48, "Shift+H")),
+           ("mute", "Mute / unmute the app's sounds", (MOD_SHIFT, 0x4D, "Shift+M")),
+           ("unlock", "Unlock / lock the overlays", (MOD_SHIFT, 0x55, "Shift+U")),
+           ("window", "Show / hide the app's window", None),
+           ("kits", "Restore durability with Repair kits", (MOD_SHIFT, 0x4B, "Shift+K")),
+           ("hp_focus", "HP Focus on / off", (MOD_SHIFT, 0x46, "Shift+F"))] + \
+          [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_SHIFT, 0x6F + i, f"Shift+F{i}"))
+           for i in range(1, 13)]
+NAMES = {action: name for action, name, _ in ACTIONS}
+
+
+def defaults():
+    """{action: [modifiers, key code, shown]} as at first (no key for some)."""
+    return {action: list(key) for action, _, key in ACTIONS if key}
+
+
+def clean(value):
+    """Saved hotkeys, checked: {action: [modifiers, key code, shown]} for known actions only."""
+    out = {}
+    if not isinstance(value, dict):
+        return defaults()
+    for action, key in value.items():
+        if action in NAMES and isinstance(key, list) and len(key) == 3 and all(
+                isinstance(k, t) for k, t in zip(key, (int, int, str))) and 0 < key[1] < 0xFF:
+            out[action] = [key[0] & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN), key[1], key[2]]
+    return out
+
+
+def combination(state, keycode, label):
+    """[modifiers, key code, shown] for a key Tk reports (its `state` bits and Windows key code),
+    or None for one that can't be a hotkey: a letter, digit or the like without Ctrl, Alt or
+    Shift (it would take that key from the game and its chat)."""
+    mods = (MOD_SHIFT if state & 0x0001 else 0) | (MOD_CONTROL if state & 0x0004 else 0) | \
+        (MOD_ALT if state & 0x20000 else 0)
+    function_key = 0x70 <= keycode <= 0x87
+    if not mods and not function_key:
+        return None
+    shown = "+".join([n for bit, n in ((MOD_CONTROL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift")) if mods & bit]
+                     + [label])
+    return [mods, keycode, shown]
+
+
+class Hotkeys:
+    def __init__(self):
+        self.events = queue.Queue()          # action names, as their hotkeys are pressed
+        self.failed = []                     # actions whose combination Windows refused
+        self.thread = None
+        self.thread_id = None
+
+    def apply(self, keys):
+        """Register `keys` ({action: [modifiers, key code, shown]}) instead of the ones before; {}
+        for none. Returns the actions Windows refused (another program has their combination)."""
+        self.stop()
+        if not keys:
+            return []
+        ready = threading.Event()
+        self.thread = threading.Thread(target=self._run, args=(dict(keys), ready), name="hotkeys", daemon=True)
+        self.thread.start()
+        ready.wait(3)
+        return list(self.failed)
+
+    def stop(self):
+        if self.thread is not None and self.thread_id:
+            user32.PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0)
+            self.thread.join(2)
+        self.thread = self.thread_id = None
+
+    def _run(self, keys, ready):
+        self.thread_id = kernel32.GetCurrentThreadId()
+        self.failed, ids = [], {}
+        for i, (action, (mods, vk, shown)) in enumerate(sorted(keys.items()), start=1):
+            if user32.RegisterHotKey(None, i, mods | MOD_NOREPEAT, vk):
+                ids[i] = action
+            else:
+                self.failed.append(action)
+                log.warning("hotkey %s for %s: Windows refused it (another program has it?)", shown, action)
+        ready.set()
+        msg = W.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == WM_HOTKEY and msg.wParam in ids:
+                    self.events.put(ids[msg.wParam])
+        finally:
+            for i in ids:
+                user32.UnregisterHotKey(None, i)

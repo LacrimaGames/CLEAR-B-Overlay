@@ -54,9 +54,9 @@ REPAIR_WINDOW, REPAIR_CONFIRM = 56, 257
 KIT_WINDOW, KIT_CONFIRM = 322, 453
 CLICKABLE_WINDOWS = {REPAIR_WINDOW, REPAIR_CONFIRM, KIT_WINDOW, KIT_CONFIRM}
 INVENTORY_WINDOW = 50              # the inventory's GUI control
-# The only items that may ever be double-clicked (used): Repair Kit, Repair Tool (Hyper),
-# Repair Tool (Hyper, Non-Trade).
-USABLE_ITEMS = {339, 338, 5595}
+# The only items that may ever be double-clicked (used): Repair Kit, Repair Tool, Repair Tool
+# (Non-Trade), Repair Tool (Hyper), Repair Tool (Hyper, Non-Trade).
+USABLE_ITEMS = {339, 337, 5592, 338, 5595}
 MOST_CLICKS = 2                     # a double click, at most
 SEARCH_DEPTH = 6                    # how deep a control may sit inside its window
 # Words no allowed action's name may contain, whatever a whitelist says.

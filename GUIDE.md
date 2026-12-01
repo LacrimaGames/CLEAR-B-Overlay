@@ -117,10 +117,11 @@ The character at a glance: a banner with its picture, name, level and classes, a
 Which overlays show, and what each does with watched buffs that are off. Each overlay's switch
 also hides it while unlocked for dragging.
 
-The tab has its own tabs: **Buffs** (what you watch, sounds: [below](#buffs-in-the-overlays-tab)),
-then **Buff list**, **Rotation bar**, **Target frame** and **Party frames**, each with that
-overlay's settings and a **Preview** of it, and **General** (the mouse, colour-blind mode,
-tooltips, two monitors). Each overlay's settings end with **What happens to inactive buffs?**:
+The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips, two
+monitors; the tab it opens on), **Buffs** (what you watch, sounds:
+[below](#buffs-in-the-overlays-tab)), then **Buff list**, **Rotation bar**, **Target frame** and
+**Party frames**, each with that overlay's settings and a **Preview** of it, then **Hotkeys**,
+**Material Tank** and **Price checker**. Each overlay's settings end with **What happens to inactive buffs?**:
 Greyed out, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
 (the buff list, rotation bar, skill cooldowns, target and party frames, and on the Repair and
 Teleport tabs), the options under it are greyed out. A preview is the overlay as the game would show it with the
@@ -221,6 +222,48 @@ run, and pointing at an icon shows its tooltip.
   game on or off at once; the app's icon in the notification area has the same switch (right-click
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
   hidden** (on): untick it for silence too while they are off.
+- **Hotkeys** tab (for all characters): **Enable hotkeys for CLEAR-B** (off), then each key, with
+  **Set** (press the combination; Escape cancels) and **None**. At first: **Shift+H** hide / show
+  all overlays, **Shift+M** mute / unmute the app's sounds, **Shift+U** unlock / lock the overlays,
+  **Shift+K** restore durability with Repair kits, **Shift+F** HP Focus on / off, **Shift+F1** to
+  **Shift+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
+  set one. They work with the game in front, and act on the character whose game is in front.
+  Windows gives such a key to the app instead of the game, so Shift+H doesn't type a capital H in
+  the game's chat while hotkeys are on; a letter or digit alone can't be a hotkey. A combination
+  another program already uses can't be set (the card says so).
+- **Material Tank** tab: **Show a search box on the Material Tank** (on; for all characters). While
+  the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
+  of a name (several words: all of them must be in the name): it lists what matches, with the
+  page it's on, how many you have and the most the tank holds; the page you're on is green. The
+  top right says which page the tank shows. Escape clears it and gives the keyboard back to the
+  game. The first time after a login, the app needs a few seconds to find the tank's contents in
+  the game's memory. It only reads: it never clicks the tank or turns its pages.
+- **Price checker** tab, **Bazaar Post**: **Show a price check beside the Bazaar Post** (on; for all
+  characters). While
+  your Bazaar Post (Comm, Bazaar Post) is open, a panel sits beside it with two tabs.
+  **Buying**: a search box for any item (Enter checks the first match). **Selling**: the items in
+  your bazaar and those in your inventory, each with its icon and count, with a search box of its
+  own: type a part of a name to see where you have it (which box, the bazaar, the inventory). Only items that can be
+  traded and put in a bazaar are listed. **Check** opens the item on new-moon-bazaars.link in
+  your browser, with its price history, the median and what's on sale where. The panel opens on
+  the tab you used last. The panel sits on the left of the window (the game's item tooltips open to the
+  right), on the right only if there's no room. It also shows while you set up your bazaar. A
+  bazaar that isn't set up yet is read too.
+- **Price checker** tab, **Item Depository**: **Show a price check beside the Item Depository** (on). A small price-tag
+  button sits on the Item Depository List's title bar (or on a box's window while only that is
+  open); click it for the same panel, on the right of the list (the box windows' tooltips open to
+  the right, and they usually sit on its left). Click the button again to close it; it also
+  closes with the depository. It works while you talk to the depository's NPC too. Nothing is
+  read until you click it. Its **Selling** tab lists each of your boxes that holds something
+  that can go in a bazaar, by the name it has in the Item Depository List (until the app has
+  seen the list, they're Box 1 to Box 10), then your inventory. Amounts update on their own;
+  only an item coming or going redraws the list.
+- **The first time after the game starts**, the app needs 20 seconds or more to find your
+  bazaar's and depository's items in the game's memory (in the background; the lists say
+  "Looking for them" meanwhile). It remembers where while that game runs, so CLEAR-B starting
+  again (after an update, say) doesn't search again. Like the overlays' quick settings, the
+  panels take the keyboard while the cursor is on them, and the overlays stay. They only read;
+  they never click the game.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -241,6 +284,7 @@ The first tab inside the Overlays tab: what this character watches, the sounds, 
   *Ended* plays once when a watched buff runs out. Buffs on the rotation bar, and any buff
   lasting a minute or less, play no sounds (short buffs come and go all the time).
 - **▶** plays the sound, **Choose...** picks your own `.wav`, **Default** goes back to the app's chime.
+- **Mute all of the app's sounds** (off; for all characters; also the mute hotkey).
 - **Use Windows' sounds instead of the app's chimes** (off; for all characters): pick one of
   Windows' own sounds for *Running low* and for *Ended* (the list is what Windows' Sound settings
   have on your PC: Asterisk, Exclamation, Notification, Calendar Reminder...; ▶ plays it). A sound
@@ -313,9 +357,9 @@ lost and no kit is spent.
   buttons, without clicking). **OK** opens the inventory (kits only work from there)
   and uses kits on the first item the list shows, one after the other, until the list is empty,
   the kits run out, or the most per run is reached. **Cancel** uses none.
-- **Also use Hyper repair tools, once the Repair Kits run out**: Repair Kits (a random amount)
-  always come first; *Repair Tool (Hyper)* and *(Hyper, Non-Trade)* (always 5 points) are only
-  used when this is ticked.
+- **Also use Hyper repair tools, once the other kits run out**: Repair Kits (a random amount)
+  always come first, then *Repair Tools* (*Repair Tool (Non-Trade)* first); *Repair Tool (Hyper)*
+  and *(Hyper, Non-Trade)* (always 5 points) are only used when this is ticked.
 - **Most kits per run**: the most kits one run may use (default 20).
 
 Repair All clicks the game's buttons like you would; automation may be against your server's

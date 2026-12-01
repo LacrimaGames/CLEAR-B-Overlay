@@ -23,6 +23,7 @@ KIT_WINDOW = 322
 KIT_CONFIRM = 453
 INVENTORY_WINDOW = 50      # the inventory's GUI control (the bundle's window number for it is 71)
 REPAIR_KIT = 339                       # restores a random amount
+REPAIR_TOOLS = (5592, 337)             # Repair Tool (Non-Trade) and Repair Tool
 HYPER_KITS = (338, 5595)               # Repair Tool (Hyper) and (Hyper, Non-Trade): always 5
 USED_TIMEOUT = 5.0                     # the server taking the kit
 LABEL_AT = 0x164                       # a label's text: a UTF-16 std::wstring in the control
@@ -33,8 +34,9 @@ log = logging.getLogger("repair.kits")
 
 
 def kit_order(use_hyper):
-    """The kits to use, first choice first: Repair Kits, then the Hyper tools if allowed."""
-    return (REPAIR_KIT,) + (HYPER_KITS if use_hyper else ())
+    """The kits to use, first choice first: Repair Kits, Repair Tools (the Non-Trade ones
+    first), then the Hyper tools if allowed."""
+    return (REPAIR_KIT,) + REPAIR_TOOLS + (HYPER_KITS if use_hyper else ())
 
 
 def kit_counts(g):

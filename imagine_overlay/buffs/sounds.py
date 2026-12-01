@@ -96,6 +96,7 @@ def countdown(left):
 # Windows' own sounds for each kind (picked from the list Windows' Sound settings have), played by
 # its name ("SystemAsterisk", "Notification.Reminder"...).
 WINDOWS = {"on": False, "low": "SystemAsterisk", "ended": "SystemExclamation"}
+MUTED = {"on": False}      # "Mute all of the app's sounds" (Buffs tab, Sounds; the mute hotkey)
 WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand"}
 _listed = []
 
@@ -142,6 +143,8 @@ def windows_sounds():
 
 def play_windows(event):
     """One of Windows' sounds, by its event name."""
+    if MUTED["on"]:
+        return
     try:
         winsound.PlaySound(event, winsound.SND_ALIAS | winsound.SND_ASYNC)
     except Exception as e:
@@ -151,6 +154,8 @@ def play_windows(event):
 def play(kind, custom=""):
     """Play `kind` ("low", "ended" or "failed") without waiting for it to finish: the user's own `custom`
     .wav file if one is set and still there, else the built-in chime."""
+    if MUTED["on"]:
+        return
     if not (custom and not _remote(custom) and os.path.isfile(custom)) and WINDOWS["on"]:
         try:
             winsound.PlaySound(WINDOWS.get(kind) or WINDOWS_SOUNDS.get(kind, "SystemAsterisk"),

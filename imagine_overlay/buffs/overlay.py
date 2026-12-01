@@ -136,6 +136,7 @@ class BuffOverlay(HasButtons):
         self.logged_decisions = None   # what Debug logging last said the overlay shows
         self.panel = None
         self.floating = ()
+        self.extras = []            # panels on the game's windows (tank search, price check): .top, .visible
         self.unlocked = False       # dragging allowed, for this client's overlays only
         self.focused = None         # (window, hwnd) made the active window while the cursor is on it
         self.init_buttons()         # the list's ⚙, drawn in its header (buttons.py)
@@ -512,12 +513,15 @@ class BuffOverlay(HasButtons):
         windows += [f.top for f in self.floating if f.visible]
         if self.panel and self.panel.shown:
             windows.append(self.panel.top)
+        windows += [e.top for e in self.extras if e.visible and e.top is not None]
         return windows
 
     def pointer_over_us(self, x, y):
         """Whether the cursor at screen (x, y) is where we take clicks: a button, the quick
         settings, or (unlocked) an overlay."""
         if self.panel and self.panel.shown and inside(self.panel.top, x, y):
+            return True
+        if any(e.visible and e.top is not None and inside(e.top, x, y) for e in self.extras):
             return True
         for part in (self,) + tuple(self.floating):
             if part.visible and (part.zone_at(x, y) or (self.unlocked and inside(part.top, x, y))):

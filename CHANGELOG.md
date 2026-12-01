@@ -3,6 +3,27 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.12.0
+
+- **Price checker** (Overlays, Price checker): a panel beside your **Bazaar Post** (and while you
+  set up your bazaar), and beside the **Item Depository** by a price-tag button on the Item
+  Depository List's title bar. **Buying**: look up any item. **Selling**: what's in your bazaar,
+  each depository box (by its name) and your inventory, with a search box that tells where you
+  have something. **Check** opens the item on new-moon-bazaars.link, with its price history, the
+  median and what's on sale. Only items that can be traded and put in a bazaar are listed. It
+  only reads; the app never clicks the bazaar or the depository.
+- **Material Tank search** (Overlays, Material Tank): a search box on the Material Tank tells on
+  which page an item is, and how many you have.
+- **Hotkeys for the app itself** (Overlays, Hotkeys; off at first): hide / show the overlays,
+  mute, unlock, the app's window, Repair kits, HP Focus and the teleport hotbar's places, each on
+  a key of your choice. And **Mute all of the app's sounds** (Buffs tab, Sounds).
+- The Overlays tab opens on **General**, now its first tab; Hotkeys, Material Tank and Price
+  checker have tabs of their own.
+- **Repair kits**: the plain *Repair Tool* and *Repair Tool (Non-Trade)* are used too, after the
+  Repair Kits.
+- The bazaar's, depository's and tank's contents are found once per game session (20 seconds or
+  more, in the background) and remembered while the game runs, also when CLEAR-B starts again.
+
 ## 1.11.0
 
 - **Skill cooldowns on the rotation bar**: pick your active skills (Rotation bar tab, **Add
