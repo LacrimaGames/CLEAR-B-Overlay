@@ -3,6 +3,38 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.14.0
+
+- **Tools tab**: the tabs along the top are now Dashboard, Overlays, **Tools**, Hotkeys and
+  Settings. Tools holds Repair, Auto Mixing, **Teleporter**, **Gear Swapper**, **Bazaar Checker**
+  and **Material Tank Lookup** (renamed from Teleport, Gear sets, Price checker and Material
+  Tank); Hotkeys has a tab of its own.
+- **Gear Swapper** (new): your gear saved as sets, put on with one click, from the app or the
+  **gear sets bar** in the game (an icon per set; hotkeys *Equip gear set 1* to *8*). Pieces in
+  your depository boxes are taken out for you: the boxes are opened and placed so nothing
+  overlaps, each piece swapped onto the bag slot of what you wear, the depository closed, then
+  everything put on. Click the same set again to cancel; the other sets wait meanwhile. Moving
+  the mouse pauses it until the mouse is still again. It never drops or sells: it presses only
+  on the box slot that shows the piece (checked by the slot the cell says it shows), lets go
+  only on the right bag slot (checked by the game's own pointer position) or else back on the
+  box, and a drag interrupted by anything goes straight back to the box.
+- **Bazaar Checker**: prices from new-moon-bazaars.link's own API (with its owner's agreement):
+  median, the middle half of the sales, what's on sale now; a **stall map** on the game's own
+  map of Shinjuku Babel, Community Area and Home III, with you on it live; **×** folds the panel
+  into a price tag; search boxes keep the keyboard while you type.
+- **Short buffs and debuffs** warn and blink by their own settings (Rotation bar tab: seconds
+  and colours), on every overlay; long buffs keep the Buff list tab's.
+- **Target frame: Show debuffs** (on): untick it to leave every debuff off the target frame.
+- **Character slots**: up to 4 characters kept, 2 active at a time, chosen by you; a locked one
+  gets no overlays or features. A warning when a third game client opens.
+- **Durability**: what's in the Ammo slot is left out; expiring ammo is listed apart, with its
+  days left.
+- A loading message at startup until the overlays have what they need.
+- Fixes: the Material Tank found on more setups; the Item Depository's price check listing
+  nothing; gear sets' Overwrite and icons not sticking for some characters, and a name being
+  typed lost on picking an icon; equipping with nothing worn; clicks on a game window that isn't
+  the game's own size; overlays kept on top under Wine.
+
 ## 1.13.0
 
 - **Hotkeys are Ctrl+ now** (Ctrl+H, Ctrl+M, Ctrl+U, Ctrl+K, Ctrl+F, Ctrl+F1–F12), and they work

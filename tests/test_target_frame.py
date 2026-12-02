@@ -59,6 +59,15 @@ class SlimTarget(unittest.TestCase):
         self.frame.cast = landing
         self.assertEqual(self.frame.cast_left(), 0.0)
 
+    def test_show_debuffs_off_leaves_out_every_debuff(self):
+        self.overlay.app.is_debuff = lambda sid: sid in (20, 21)
+        self.s["buff_watch_target"] = [21]                    # (watched too: still left out)
+        self.frame.unit = Unit(1, "Jack Frost", hp=1, max_hp=2, effects={10: 1, 20: 1, 21: 1},
+                               left={10: 30, 20: 30, 21: 30}, demon_type=0)
+        self.assertEqual(sorted(e[0] for e in self.frame._effects()), [10, 20, 21])
+        self.s["target_debuffs"] = False
+        self.assertEqual([e[0] for e in self.frame._effects()], [10])
+
     def test_the_cast_makes_it_taller(self):
         w, h = self.frame.size()
         self.frame.cast = E.Cast(E.Skill(1, "Bufudyne", "Ice", 150), time.monotonic(), 2.5, False, True, None)

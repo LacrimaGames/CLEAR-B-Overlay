@@ -70,6 +70,7 @@ def main():
                     "--add-data", f"{icon};assets",
                     "--add-data", f"{asset('metal-pipe.mp3')};assets",      # the easter egg's sound
                     "--add-data", f"{asset('places')};assets/places",        # the teleport hotbar's pictures
+                    "--add-data", f"{asset('maps')};assets/maps",            # the zones' maps (stall map)
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
                     os.path.join(ROOT, "run.pyw")], check=True)

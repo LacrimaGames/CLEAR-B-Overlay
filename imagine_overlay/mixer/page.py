@@ -135,7 +135,7 @@ class MixerPage:
 
         s = app.settings
         self.frame, content = T.scrolled(parent)
-        body = app._section(content, "Auto mixing",
+        body = app._section(content, "Auto Mixing",
                             "Repeats an Item Mix recipe on this character until the ingredients run out, at "
                             "about a second a mix: it opens Item Mix (from the inventory, or PC → Item Mix), puts "
                             "the two ingredients in, mixes and starts again. It uses your mouse in the game, so "

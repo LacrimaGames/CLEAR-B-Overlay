@@ -1,14 +1,12 @@
 """Price checking beside the game's Bazaar Post (Comm, Bazaar Post: your own bazaar).
 
 While the Bazaar Post window is open, a panel sits on its right: a search box for any item, the
-items in your bazaar and those in your inventory. Each one's "Check" opens it on
-new-moon-bazaars.link (the players' bazaar tracker) in the browser, where its price history, the
-median and the listings on sale are: ?q=<name>&item=<item number> (the site's item numbers are
-the game's). Only items that can be traded and sold in a bazaar are listed.
-
-Prices inside the app (read from the site's data) wait until its owner agrees; until then the
-panel only opens the site. The app never clicks the Bazaar Post (nor anything in the game): it
-only reads.
+items in your bazaar and those in your inventory, each with its median price (or the cheapest on
+sale). Its "Check" shows the item's prices in the panel (prices.py: new-moon-bazaars.link's API,
+its owner agreed): the sales figures, the cheapest on sale now, every listing and where, how old
+the data is; and "Open on website" opens it on the site (?q=<name>&item=<item number>: the
+site's item numbers are the game's). Only items that can be traded and sold in a bazaar are
+listed. The app never clicks the Bazaar Post (nor anything in the game): it only reads.
 
 What the game keeps (reading only):
 
@@ -25,6 +23,7 @@ What the game keeps (reading only):
   shape; then each read just walks the tree.
 """
 import logging
+import os
 import struct
 import threading
 import time
@@ -34,9 +33,10 @@ from tkinter import ttk
 import urllib.parse
 import webbrowser
 
-from . import finds, popups, theme as T
+from . import finds, popups, prices as PR, theme as T
 from .bundle import reads as RD
-from .gear import SCAN_LOCK, _known_names, _regions
+from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
+from .storage import asset
 from .tank import GamePanel, GameWindow
 from .winutil import client_origin_and_size
 
@@ -61,9 +61,24 @@ TITLE_H = 20                    # a list's title's height
 BAR_W = 18                      # its scrollbar's width
 ICONS_AT_ONCE = 3               # icons loaded per turn of the app's loop
 TABS = (("buying", "Buying"), ("listing", "Selling"))
-HINT = "Type a part of an item's name: Check opens it on the site."
+HINT = "Type a part of an item's name: Check shows its prices."
+MOST_LISTINGS = 12              # listings shown in an item's prices (the rest: on the site)
+MAP_W, MAP_H = 356, 300         # a stall's map in the panel (its width: the panel's, less its padding)
+MOVED = 25                      # zone units walked before your heading on the map changes
+# The game's own maps of the zones (assets/maps/<zone>.png, from screenshots of its map window):
+# {zone: (x0, y0, pixels per zone unit)}, a zone point (x, y) being at (x0 + x * f, y0 - y * f).
+# Measured on the map's grid: a cell is 1,624.7 zone units (Shinjuku Babel: three spots fitted
+# within 4 px of the game's own marker, (0, 0) at column 20.438, row 20.460, the map window's
+# pixels 290-1040 x 34-700 scaled to 356 wide; Community Area: one spot, the same cell size
+# (its stalls fill its rooms), (0, 0) at column 21.016, row 22.040, pixels 300-770 x 190-640;
+# Home III: one spot, (0, 0) at column 20.792, row 20.736, pixels 250-900 x 160-560).
+ZONE_MAPS = {50101: (175.08, 136.92, 24.208 / 1624.7),     # Shinjuku Babel
+             270101: (189.51, 218.35, 33.328 / 1624.7),   # Community Area
+             20101: (158.47, 94.96, 24.098 / 1624.7)}     # Home III
 READ_EVERY = 1.0                # seconds between reads of the inventory and the bazaar
 FLAGS_AGAIN = 0.2               # seconds before reading again while item flags are looked up
+LOOK_AGAIN = 60.0               # seconds before searching again while the depository shows only empty boxes
+LOOK_MOST = 600.0               # ... the wait doubling after each such search, up to this
 SEARCH_AGAIN = 30.0             # seconds before a failed search for the bazaar's items is tried again
 WIDTH, LIST_H = 380, 300        # the panel's width; its lists' height at most
 ICON = 20
@@ -72,6 +87,7 @@ FLAGS_AT = 0x2C                 # in an item's record
 SLOTS = 15                      # a bazaar's
 TAIL = struct.pack("<If", SLOTS, -1.0)      # after the bazaar's head and item count
 RECORD_AT, COUNT_AT = 0x10, 24  # a bazaar node's item record; the count in it
+TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u16; 0: none)
 
 
 def beside(x0, x, w, cw, width=WIDTH):
@@ -226,15 +242,17 @@ def walk_post(mem, holder):
     """[(slot, item, count)] in the bazaar, by slot; None if `holder` isn't (or no longer is)
     the bazaar's."""
     head, size = struct.unpack("<2I", mem.read(holder, 8))
-    # (before it: a number that isn't always 15, 31 for a bazaar not set up, then 0)
-    if size > SLOTS or mem.read(holder + 8, 8) != TAIL or mem.read(holder - 4, 4) != bytes(4):
+    # (before it: a number that isn't always 15, 31 for a bazaar not set up, then one that is
+    # usually 0, but not always: neither is checked)
+    if size > SLOTS or mem.read(holder + 8, 8) != TAIL:
         return None
     return walk_items(mem, head, size, SLOTS)
 
 
-def walk_items(mem, head, size, slots):
+def walk_items(mem, head, size, slots, full=False):
     """[(slot, item, count)] in a tree of item records (the bazaar's, a depository box's: like the
-    inventory's), by slot; None if it isn't one of `size` items in `slots` slots."""
+    inventory's), by slot; None if it isn't one of `size` items in `slots` slots. `full`: (slot,
+    item, count, tarot, soul stone) each (TAROT_AT, SOUL_AT in a record)."""
     if size > slots or mem.read(head + RD.ITEM_NIL, 1) != b"\x01":
         return None
     root = struct.unpack("<I", mem.read(head + 4, 4))[0]
@@ -246,18 +264,22 @@ def walk_items(mem, head, size, slots):
         seen.add(n)
         if len(seen) > slots + 1:
             return None
-        raw = mem.read(n, RECORD_AT + COUNT_AT + 2)          # (one read: the node and its record)
+        raw = mem.read(n, RECORD_AT + SOUL_AT + 2)           # (one read: the node and its record)
         left, _, right = struct.unpack_from("<3I", raw)
         slot, _, again, item = struct.unpack_from("<4I", raw, RECORD_AT)
         if slot != again or slot >= slots or not item:
             return None
         count = struct.unpack_from("<H", raw, RECORD_AT + COUNT_AT)[0]
-        out.append((slot, item, count or 1))
+        if full:
+            tarot, soul = struct.unpack_from("<2H", raw, RECORD_AT + TAROT_AT)
+            out.append((slot, item, count or 1, tarot, soul))
+        else:
+            out.append((slot, item, count or 1))
         todo += [left, right]
     return sorted(out) if len(out) == size else None
 
 
-def read_boxes(mem, post_holder):
+def read_boxes(mem, post_holder, full=False):
     """[[(slot, item, count)] per box] in the depository, from the bazaar's holder (the boxes'
     holders are BOXES_BEFORE_POST before it); None if they aren't there."""
     at = post_holder - BOXES_BEFORE_POST
@@ -266,7 +288,7 @@ def read_boxes(mem, post_holder):
         head, count = struct.unpack("<2I", mem.read(at + BOX_ENTRY * i, 8))
         if not head or head & 3:
             return None
-        got = walk_items(mem, head, count, BOX_SLOTS)
+        got = walk_items(mem, head, count, BOX_SLOTS, full)
         if got is None:
             return None
         boxes.append(got)
@@ -287,11 +309,11 @@ def find_post(pid, mem):
     own data, say): the one with items in it is yours."""
     found = []
     with SCAN_LOCK:
-        for region, size, base, data in _regions(pid):
+        for region, size, base, data in _regions(pid, ANY_SIZE):
             i = data.find(TAIL)
             while i != -1:
                 at = base + i - 8
-                if i >= 16 and at % 4 == 0 and data[i - 12:i - 8] == bytes(4):
+                if i >= 16 and at % 4 == 0:
                     try:
                         if walk_post(mem, at) is not None and at not in found:
                             found.append(at)
@@ -325,6 +347,7 @@ class BazaarPost(GameWindow):
         self.holders = []
         self.looking = False
         self.looked_at = 0.0
+        self.fresh = False           # the next search skips finds.json (it found only empty look-alikes)
 
     def _look(self):
         """In the background: the holders where an earlier search found them while this game
@@ -333,14 +356,15 @@ class BazaarPost(GameWindow):
         found, pid, m = [], self.client.pid, None
         try:
             m = M.Memory(pid)
-            kept = [h for h in finds.get(pid, "bazaar") or [] if isinstance(h, int)]
+            kept = [] if self.fresh else [h for h in finds.get(pid, "bazaar holders") or [] if isinstance(h, int)]
+            self.fresh = False
             if kept and all(_holds(m, h) for h in kept):
                 found = kept
                 log.info("%s: the bazaar's holders, as found before", self.client.label())
             else:
                 found = find_post(pid, m)
                 if found:
-                    finds.put(pid, "bazaar", found)
+                    finds.put(pid, "bazaar holders", found)
         except Exception as e:
             log.debug("%s: the bazaar search failed: %s", self.client.label(), e)
         finally:
@@ -350,8 +374,7 @@ class BazaarPost(GameWindow):
                 except Exception:
                     pass
         self.holders, self.looking = found, False
-        if not found:
-            self.looked_at = time.monotonic()
+        self.looked_at = time.monotonic()
         log.info("%s: %s holders of the bazaar's shape found", self.client.label(), len(found))
 
     def items(self):
@@ -366,30 +389,45 @@ class BazaarPost(GameWindow):
             threading.Thread(target=self._look, daemon=True, name="bazaar search").start()
         return None
 
-    def boxes(self):
+    def boxes(self, full=False):
         """[[(slot, item, count)] per box] in the depository, or None while they aren't known (they
         are found with the bazaar). The game's own data has an empty look-alike: the one with items
         is yours."""
         best = None
         for holder in list(self.holders):
             try:
-                got = read_boxes(self.client.mem, holder)
+                got = read_boxes(self.client.mem, holder, full)
             except Exception:
                 got = None
             if got is not None and (best is None or sum(map(len, got)) > sum(map(len, best))):
                 best = got
+        if best is not None and any(best):
+            self.look_every = LOOK_AGAIN         # (found yours: a later search starts from the minute again)
         if best is not None:
             return best
         if not self.holders:
             self.items()                        # (starts the search)
         return None
 
+    def look_again(self):
+        """Search again (not from finds.json): after LOOK_AGAIN seconds, then twice as long after
+        each try, up to LOOK_MOST (a search reads all of the game's memory: boxes that are empty
+        because none was opened yet would have it searched every minute)."""
+        every = getattr(self, "look_every", LOOK_AGAIN)
+        if not self.looking and time.monotonic() - self.looked_at >= every:
+            self.look_every = min(every * 2, LOOK_MOST)
+            self.looking, self.fresh = True, True
+            threading.Thread(target=self._look, daemon=True, name="bazaar search").start()
+
+    def searching(self):
+        return self.looking
+
 
 class ItemList:
     """A scrolling list of items drawn on one canvas (hundreds of rows stay quick: a row is a few
     canvas items, not widgets). Rows: ("title", text), ("note", text), ("item", item, name, count
-    or None); each item row ends with Check, which opens it on the tracker. When only amounts
-    change, only those numbers are redrawn."""
+    or None); each item row shows its price and ends with Check, which shows its prices. When
+    only amounts change, only those numbers are redrawn."""
 
     def __init__(self, panel, parent):
         self.panel = panel
@@ -485,7 +523,8 @@ class ItemList:
         height = sum(ROW_H if r[0] == "item" else TITLE_H for r in rows)
         scrolls = height > LIST_H
         width = WIDTH - 22 - (BAR_W if scrolls else 0)
-        check_w = self.font.measure("Check ↗")
+        check_w = self.font.measure("Check")
+        price_w = self.small.measure("from 999.9M")
         text, faint, muted, link = (self._color(v) for v in (T.TEXT, T.FAINT, T.MUTED, T.ACCENT_HI))
         y = 0
         for i, row in enumerate(rows):
@@ -501,9 +540,12 @@ class ItemList:
             if image is None and not self.panel.icon_ready(item):
                 self.waiting.append((picture, item))
             right = width - 4
-            check = c.create_text(right, mid, anchor="e", text="Check ↗", fill=link, font=T.FONT, tags=("check",))
+            check = c.create_text(right, mid, anchor="e", text="Check", fill=link, font=T.FONT, tags=("check",))
             self.links[check] = (item, name)
             right -= check_w + 10
+            price, tone = self.panel.price_text(item)
+            c.create_text(right, mid, anchor="e", text=price, fill=self._color(tone), font=T.FONT_SMALL)
+            right -= price_w + 8
             if count is not None:
                 self.counts[i] = c.create_text(right, mid, anchor="e", text=f"{count:,}", fill=muted, font=T.FONT)
                 right -= self.font.measure(f"{count:,}") + 12
@@ -528,6 +570,7 @@ class PriceCheck(GamePanel):
 
     title = "CLEAR-B Overlay: price check"
     setting = "bazaar_price_check"
+    TAG_UNDER = True                # its price tag: under the Bazaar Post's − and × (its title is long)
 
     def __init__(self, app, client):
         super().__init__(app, client)
@@ -537,6 +580,18 @@ class PriceCheck(GamePanel):
         self.carried = None              # [(item, name, count)] in the inventory (None: not known yet)
         self.posted = None               # [(item, name, count)] in the bazaar (None: not known yet)
         self.shown = {}                  # what each list shows now (rebuilt only on a change)
+        if getattr(app, "market", None) is None:
+            app.market = PR.Market()     # (one copy of the prices for every panel)
+        self.market = app.market
+        self.prices_seen = None          # the copy of the prices the lists were drawn with
+        self.detail = None               # (item, name) whose prices show, or None
+        self.map_of = None               # the Listing whose stall's map shows, or None
+        # Its × collapses it to a price-tag button on the window's title bar (the depository's
+        # panel starts so); a click on the tag opens it again as it was (hidden, not rebuilt)
+        self.opened = True
+        self.anchor = self.post                 # the game window the button sits on
+        self.button = PanelButton(self)
+        self.spot, self.spot_for = None, None   # where the button goes, and for which window place
 
     def name_of(self, item):
         names = getattr(self.app, "item_names", None)
@@ -558,14 +613,84 @@ class PriceCheck(GamePanel):
         flags = self.flags.peek(item)
         return flags is not MISSING and listable(flags)
 
+    # ------------------------------------------------------------ the button
+
+    def wanted(self):
+        return self.opened
+
+    def toggle(self):
+        self.opened = not self.opened
+        self.button.draw()
+        if not self.opened:
+            self.hide_panel()
+
+    def _spot(self):
+        """The button's place in the game window, by the game's own small buttons at the title
+        bar's right end (their size says the interface's scale): right under them (TAG_UNDER), or
+        on the title bar left of them."""
+        x, y, w, h = self.anchor.rect(self.win)
+        if self.spot_for != (self.win, x, y, w, h):
+            small = []
+            for k in self.client.reads.children(self.win) or ():
+                kx, ky, kw, kh = self.anchor.rect(k)
+                if 0 < kw == kh < 30 and ky - y < 20 and kx - x > w / 2:
+                    small.append((kx, ky, kw))
+            scale = min(small)[2] / SMALL_BUTTON if small else 1.0
+            size = PanelButton.SIZE + 2
+            if self.TAG_UNDER and small:
+                right = max(kx + kw for kx, _, kw in small)
+                bottom = max(ky + kw for _, ky, kw in small)
+                self.spot = (right - size, bottom + 3 * scale)
+            else:
+                left = min(small)[0] if small else x + w - 30 * scale
+                self.spot = (left - size - 6 * scale, y + (TITLE_BAR * scale - size) / 2)
+            self.spot_for = (self.win, x, y, w, h)
+        return self.spot
+
+    def decorate(self):
+        x0, y0, _, _ = client_origin_and_size(self.client.hwnd)
+        bx, by = self._spot()
+        self.button.place(x0 + bx, y0 + by)
+
+    def closed(self):
+        self.button.hide()                   # (collapsed or not, it stays so for next time)
+
+    def hide(self):
+        super().hide()
+        self.button.hide()
+
+    def close(self):
+        super().close()
+        self.button.close()
+
+    def price_text(self, item):
+        """(text, colour) of an item's price in a list: its median, else the cheapest on sale."""
+        if not self.market.ready():
+            return ("…", T.FAINT) if not self.market.error else ("", T.FAINT)
+        ip = self.market.item(item)
+        if ip is None:
+            return "no sales", T.FAINT
+        if ip.sales is not None and ip.sales.median is not None:
+            return "≈ " + PR.macca(ip.sales.median), T.MUTED
+        cheapest = ip.cheapest()
+        if cheapest is not None:
+            return "from " + PR.macca(cheapest.each), T.MUTED
+        return "few sales", T.FAINT
+
     # ------------------------------------------------------------ the panel
 
     def build(self, body):
         head = tk.Frame(body, bg=T.CARD)
         head.pack(fill="x")
         T.label(head, "Price check", font=T.FONT_HEAD).pack(side="left")
+        shut = T.label(head, "×", fg=T.MUTED, font=("Segoe UI", 12), cursor="hand2")
+        shut.pack(side="right", padx=(10, 0))
+        shut.bind("<Button-1>", lambda e: self.toggle())          # (to the price tag on the window)
+        shut.bind("<Enter>", lambda e: shut.configure(fg=T.TEXT))
+        shut.bind("<Leave>", lambda e: shut.configure(fg=T.MUTED))
         T.label(head, "new-moon-bazaars.link", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right")
-        tabs = tk.Frame(body, bg=T.CARD)
+        self.body = body
+        tabs = self.tabs = tk.Frame(body, bg=T.CARD)
         tabs.pack(fill="x", pady=(6, 0))
         self.tab_labels = {}
         for key, text in reversed(TABS):        # (on the right, in their order)
@@ -578,7 +703,8 @@ class PriceCheck(GamePanel):
             for w in (cell, label):
                 w.bind("<Button-1>", lambda e, k=key: self._pick_tab(k))
             self.tab_labels[key] = (label, line)
-        tk.Frame(body, bg=T.BORDER, height=1).pack(fill="x")
+        self.rule = tk.Frame(body, bg=T.BORDER, height=1)
+        self.rule.pack(fill="x")
         self.pages = {"buying": tk.Frame(body, bg=T.CARD), "listing": tk.Frame(body, bg=T.CARD)}
         # Buying: look up any item
         buying = self.pages["buying"]
@@ -597,6 +723,10 @@ class PriceCheck(GamePanel):
         self.lists.pack(fill="both", expand=True, pady=(6, 0))
         self.tab = None
         self._pick_tab(self.app.settings.get("bazaar_tab", "listing"))
+        self.details = tk.Frame(body, bg=T.CARD)      # an item's prices (Check), instead of the tabs
+        self.status = T.label(body, "", fg=T.FAINT, font=T.FONT_SMALL, anchor="w", justify="left",
+                              wraplength=WIDTH - 30)
+        self.status.pack(side="bottom", fill="x", pady=(6, 0))
 
     def _pick_tab(self, key):
         key = key if key in self.pages else "listing"
@@ -619,12 +749,240 @@ class PriceCheck(GamePanel):
         self.geometry = None                    # (its height changes)
 
     def _open(self, item, name):
-        url = link(item, name)
+        """Check: the item's prices, in the panel."""
         log.info("price check: %s (%s)", name, item)
+        self.detail = (item, name)
+        self.tabs.pack_forget()
+        self.rule.pack_forget()
+        for page in self.pages.values():
+            page.pack_forget()
+        self.details.pack(fill="both", expand=True, pady=(6, 0))
+        self._show_details()
+        self.geometry = None
+
+    def _back(self):
+        self.detail = self.map_of = None
+        self.details.pack_forget()
+        self.tabs.pack(fill="x", pady=(6, 0), before=self.status)
+        self.rule.pack(fill="x", before=self.status)
+        tab, self.tab = self.tab, None
+        self._pick_tab(tab)
+
+    def _website(self, item, name):
+        url = link(item, name)
         try:
             webbrowser.open(url)
         except Exception as e:
             log.warning("can't open the browser for %s: %s", url, e)
+
+    def _show_details(self):
+        """The prices of the item Check was clicked on: the sales figures, the cheapest on sale,
+        every listing (cheapest per item first) and where it is."""
+        for w in self.details.winfo_children():
+            w.destroy()
+        item, name = self.detail
+        d = self.details
+        head = tk.Frame(d, bg=T.CARD)
+        head.pack(fill="x")
+        back = T.label(head, "← Back", fg=T.ACCENT_HI, cursor="hand2")
+        back.pack(side="left")
+        back.bind("<Button-1>", lambda e: self._back())
+        site = T.label(head, "Open on website ↗", fg=T.ACCENT_HI, cursor="hand2")
+        site.pack(side="right")
+        site.bind("<Button-1>", lambda e: self._website(item, name))
+        title = tk.Frame(d, bg=T.CARD)
+        title.pack(fill="x", pady=(8, 4))
+        image = self.icon(item, ICON)
+        if image is not None:
+            tk.Label(title, image=image, bg=T.CARD).pack(side="left", padx=(0, 6))
+        T.label(title, name, font=T.FONT_BOLD, wraplength=WIDTH - 60, justify="left").pack(side="left")
+        if not self.market.ready():
+            T.label(d, "Getting the prices…", fg=T.MUTED).pack(anchor="w")
+            self.detail_key = (item, None)
+            return
+        ip = self.market.item(item)
+        self.detail_key = (item, id(self.market.data))
+        if ip is None:
+            T.label(d, "No sales recorded and nothing on sale now.", fg=T.MUTED).pack(anchor="w")
+            return
+        sales = ip.sales
+        if sales is None:
+            T.label(d, "No sales recorded yet.", fg=T.MUTED).pack(anchor="w")
+        else:
+            if sales.median is not None:
+                T.label(d, f"Median {PR.macca(sales.median)} each", font=T.FONT_BOLD).pack(anchor="w")
+                T.label(d, f"Most sales between {PR.macca(sales.low)} and {PR.macca(sales.high)} (the middle half)",
+                        fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+            else:
+                T.label(d, "Too few sales of unmodified ones for a median.", fg=T.MUTED).pack(anchor="w")
+            line = f"{sales.count:,} sold since 2026-10-11 · {sales.last7:,} in the last 7 days"
+            if sales.modified:
+                line += f" · {sales.modified:,} modified"
+            T.label(d, line, fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(2, 0))
+        cheapest = ip.cheapest()
+        if cheapest is None:
+            T.label(d, "Nothing on sale now.", fg=T.MUTED).pack(anchor="w", pady=(8, 0))
+            return
+        T.label(d, "ON SALE NOW", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
+        grid = tk.Frame(d, bg=T.CARD)
+        grid.pack(fill="x")
+        grid.columnconfigure(2, weight=1)
+        now = time.time()
+        for r, l in enumerate(ip.listings[:MOST_LISTINGS]):
+            best = l is cheapest
+            color = T.GREEN if best else T.TEXT
+            T.label(grid, PR.macca(l.each), fg=color, font=T.FONT_BOLD if best else T.FONT).grid(
+                row=r, column=0, sticky="w", pady=1)
+            stack = f"×{l.quantity:,} ({PR.macca(l.cost)})" if l.quantity > 1 else ""
+            T.label(grid, stack, fg=T.MUTED, font=T.FONT_SMALL).grid(row=r, column=1, sticky="w", padx=(6, 0))
+            where = l.zone + (f" · stall {l.stall}" if l.stall else "")
+            who = ", ".join(x for x in (l.title, f"by {l.by}" if l.by else "") if x)
+            if who:
+                where = who + " · " + where
+            if l.modified:
+                where = "modified · " + where
+            if l.since:
+                where += f" · {'over ' if l.at_least else ''}{PR.ago(now - l.since)}"
+            T.label(grid, where, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left",
+                    wraplength=WIDTH - 210).grid(row=r, column=2, sticky="w", padx=(8, 0))
+            if l.position is not None:
+                pin = T.label(grid, "Map", fg=T.ACCENT_HI, font=T.FONT_SMALL, cursor="hand2")
+                pin.grid(row=r, column=3, sticky="e", padx=(6, 0))
+                pin.bind("<Button-1>", lambda e, at=l: self._show_map(at))
+        if len(ip.listings) > MOST_LISTINGS:
+            T.label(d, f"… and {len(ip.listings) - MOST_LISTINGS} more: Open on website", fg=T.FAINT,
+                    font=T.FONT_SMALL).pack(anchor="w", pady=(4, 0))
+
+    # ------------------------------------------------------------ a stall's map
+
+    def _show_map(self, listing):
+        """Where `listing`'s stall is: every stall of its zone the prices know of (the zone's
+        layout, as far as the stalls show it), that one marked, and you, live, while you're in
+        that zone."""
+        self.map_of = listing
+        self.map_key = None                     # (a new canvas: drawn whatever the last one showed)
+        self.trail = None                       # (x, y) where your heading was last taken
+        self.heading = None
+        for w in self.details.winfo_children():
+            w.destroy()
+        d = self.details
+        head = tk.Frame(d, bg=T.CARD)
+        head.pack(fill="x")
+        back = T.label(head, "← Back", fg=T.ACCENT_HI, cursor="hand2")
+        back.pack(side="left")
+        back.bind("<Button-1>", lambda e: self._leave_map())
+        who = ", ".join(x for x in (listing.title, f"by {listing.by}" if listing.by else "") if x)
+        T.label(d, f"{listing.zone} · stall {listing.stall}", font=T.FONT_BOLD).pack(anchor="w", pady=(8, 0))
+        if who:
+            T.label(d, who, fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+        self.map_canvas = tk.Canvas(d, width=MAP_W, height=MAP_H, bg=T.BG, highlightthickness=1,
+                                    highlightbackground=T.BORDER)
+        self.map_canvas.pack(pady=(6, 0))
+        self.map_note = T.label(d, "", fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left",
+                                wraplength=WIDTH - 30)
+        self.map_note.pack(fill="x", pady=(4, 0))
+        self.geometry = None
+        self._draw_map()
+
+    def _leave_map(self):
+        self.map_of = None
+        self._show_details()
+
+    def _me(self):
+        """(zone, x, y) of your character, or None."""
+        try:
+            reads = self.client.reads
+            at = reads.position(reads.me())
+            return int(reads.zone()), float(at["x"]), float(at["y"])
+        except Exception:
+            return None
+
+    def _zone_map(self, zone_id):
+        """(Tk image, (x0, y0, pixels per zone unit)) of the game's own map of zone `zone_id`, or
+        None for a zone without one."""
+        if zone_id not in ZONE_MAPS:
+            return None
+        cache = self.__dict__.setdefault("zone_maps", {})
+        if zone_id not in cache:
+            try:
+                cache[zone_id] = tk.PhotoImage(master=self.details, file=asset(os.path.join("maps", f"{zone_id}.png")))
+            except (tk.TclError, OSError) as e:
+                log.debug("no map picture for zone %s: %s", zone_id, e)
+                cache[zone_id] = None
+        return (cache[zone_id], ZONE_MAPS[zone_id]) if cache[zone_id] is not None else None
+
+    def _draw_map(self):
+        listing = self.map_of
+        c = self.map_canvas
+        me = self._me()
+        # (every poll while it shows: drawn again only when you moved or the prices changed)
+        key = (listing.stall, me, id(self.market.data), id(self.market.seen))
+        if key == getattr(self, "map_key", None):
+            return
+        self.map_key = key
+        c.delete("all")
+        busy = dict(self.market.stalls(listing.zone_id))          # (something on sale now)
+        stalls = {**self.market.known_stalls(listing.zone_id), **busy}   # and those seen before
+        stalls[listing.stall] = listing.position
+        here = me is not None and me[0] == listing.zone_id
+        picture = self._zone_map(listing.zone_id)
+        if picture is not None:
+            # the game's own map of the zone (its grid measured: ZONE_MAPS), everything on it
+            image, (x0, y0, per_unit) = picture
+            c.configure(width=image.width(), height=image.height())
+            c.create_image(0, 0, image=image, anchor="nw")
+
+            def spot(x, y):                     # (the zone's y is upward, the picture's downward)
+                return x0 + x * per_unit, y0 - y * per_unit
+        else:
+            points = list(stalls.values()) + ([me[1:]] if here else [])
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            span_x, span_y = max(max(xs) - min(xs), 1.0), max(max(ys) - min(ys), 1.0)
+            pad = 18
+            scale = min((MAP_W - 2 * pad) / span_x, (MAP_H - 2 * pad) / span_y)
+            left = pad + (MAP_W - 2 * pad - span_x * scale) / 2
+            top = pad + (MAP_H - 2 * pad - span_y * scale) / 2
+            c.configure(width=MAP_W, height=MAP_H)
+
+            def spot(x, y):                     # (the zone's y is upward, the canvas's downward)
+                return left + (x - min(xs)) * scale, top + (max(ys) - y) * scale
+        faint, accent, you, empty = (popups.color(c, v) for v in (
+            T.MUTED if picture else T.FAINT, T.GREEN, T.PINK, T.FAINT if picture else T.BORDER))
+        for stall, (x, y) in stalls.items():
+            if stall != listing.stall:
+                cx, cy = spot(x, y)
+                r = 3 if stall in busy else 2
+                c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=faint if stall in busy else empty, outline="")
+        tx, ty = spot(*listing.position)
+        if here:
+            mx, my = spot(me[1], me[2])
+            c.create_line(mx, my, tx, ty, fill=you, dash=(3, 4))
+        c.create_oval(tx - 11, ty - 11, tx + 11, ty + 11, outline=accent, width=2)
+        c.create_oval(tx - 5, ty - 5, tx + 5, ty + 5, fill=accent, outline="")
+        if not here:
+            elsewhere = "You're not in this zone" if me is not None else "Your position can't be read"
+            self.map_note.configure(text=f"{elsewhere}: the stall is in {listing.zone}. Grey: the other stalls (bright: "
+                                         "something on sale now; small: seen before).")
+            return
+        import math
+        x, y = me[1], me[2]
+        if self.trail is None or math.hypot(x - self.trail[0], y - self.trail[1]) >= MOVED:
+            if self.trail is not None:
+                self.heading = math.atan2(y - self.trail[1], x - self.trail[0])
+            self.trail = (x, y)
+        if self.heading is not None:            # an arrow the way you last walked
+            a = self.heading
+            tip = (mx + 13 * math.cos(a), my - 13 * math.sin(a))
+            wing = [(mx + 6 * math.cos(a + w), my - 6 * math.sin(a + w)) for w in (2.5, -2.5)]
+            c.create_polygon(tip[0], tip[1], wing[0][0], wing[0][1], mx, my, wing[1][0], wing[1][1],
+                             fill=you, outline="")
+        else:
+            c.create_oval(mx - 5, my - 5, mx + 5, my + 5, fill=you, outline="")
+        dx, dy = listing.position[0] - x, listing.position[1] - y
+        far = math.hypot(dx, dy)
+        line = "You're there" if far < 150 else f"About {far:,.0f} away, {PR.bearing(dx, dy)} of you"
+        self.map_note.configure(text=f"{line}. Pink: you (the arrow: the way you last walked). Grey: the other "
+                                     "stalls (bright: something on sale now; small: seen before).")
 
     def _open_first(self):
         found = search(_known_names(), self.text.get(), 1, self.keep)
@@ -705,6 +1063,21 @@ class PriceCheck(GamePanel):
             log.debug("%s: the bazaar can't be read: %s", self.client.label(), e)
 
     def refresh(self):
+        self.market.wanted()                     # (checks for new prices when they're due)
+        if self.prices_seen is not self.market.data:          # new prices: draw the lists again
+            self.prices_seen = self.market.data
+            self.lists.rows = self.found.rows = None
+            self.shown.pop("found", None)
+            if self.text.get().strip():
+                self._show_found()
+        if self.map_of is not None:
+            self._draw_map()                     # (you move: drawn again every time)
+        elif self.detail is not None and getattr(self, "detail_key", None) != (
+                self.detail[0], id(self.market.data) if self.market.ready() else None):
+            self._show_details()
+        text, old = self.market.status()
+        if self.status.cget("text") != text:
+            self.status.configure(text=text, fg=T.PINK if old else T.FAINT)
         self._show_lists()
         self._place()
 
@@ -828,6 +1201,7 @@ class DepositoryCheck(PriceCheck):
 
     title = "CLEAR-B Overlay: depository price check"
     setting = "depository_price_check"
+    TAG_UNDER = False               # its price tag: on the list's title bar, left of its buttons
 
     def __init__(self, app, client, post=None):
         super().__init__(app, client)
@@ -837,58 +1211,18 @@ class DepositoryCheck(PriceCheck):
                                                    or ()) if self.client.name else ())
         self.box_list = DepotList(client)
         self.boxes = None                       # [(box name, [(item, name, count)])] (None: not known yet)
+        self.raw_counts = None                  # how many items each box holds (any kind)
         self.names_at = 0.0
         self.opened = False                     # the button was clicked (until the depository closes)
-        self.button = PanelButton(self)
-        self.spot, self.spot_for = None, None   # where the button goes, and for which window place
         self.anchor = self.depot                # the window it is on: the list's or a box's
 
     # ------------------------------------------------------------ the button
-
-    def wanted(self):
-        return self.opened
-
-    def toggle(self):
-        self.opened = not self.opened
-        self.button.draw()
-        if not self.opened:
-            self.hide_panel()
-
-    def _spot(self):
-        """The button's place in the game window: on the title bar, left of the game's own small
-        buttons at its right end (their size says the interface's scale)."""
-        x, y, w, h = self.anchor.rect(self.win)
-        if self.spot_for != (self.win, x, y, w, h):
-            small = []
-            for k in self.client.reads.children(self.win) or ():
-                kx, ky, kw, kh = self.anchor.rect(k)
-                if 0 < kw == kh < 30 and ky - y < 20 and kx - x > w / 2:
-                    small.append((kx, kw))
-            scale = min(small)[1] / SMALL_BUTTON if small else 1.0
-            right = min(small)[0] if small else x + w - 30 * scale
-            size = PanelButton.SIZE + 2
-            self.spot = (right - size - 6 * scale, y + (TITLE_BAR * scale - size) / 2)
-            self.spot_for = (self.win, x, y, w, h)
-        return self.spot
-
-    def decorate(self):
-        x0, y0, _, _ = client_origin_and_size(self.client.hwnd)
-        bx, by = self._spot()
-        self.button.place(x0 + bx, y0 + by)
 
     def closed(self):
         if self.opened:
             self.opened = False
             self.button.draw()
         self.button.hide()
-
-    def hide(self):
-        super().hide()
-        self.button.hide()
-
-    def close(self):
-        super().close()
-        self.button.close()
 
     # ------------------------------------------------------------ the panel
 
@@ -926,7 +1260,12 @@ class DepositoryCheck(PriceCheck):
         super().read()
         try:
             raw = self.post.boxes()
+            if raw is not None and not any(raw):
+                # only the game's empty look-alike so far: yours may turn up later (once the game
+                # has your bazaar's data, e.g. once the Bazaar Post was opened): look again
+                self.post.look_again()
             if raw is not None and self._known(item for box in raw for _, item, _ in box):
+                self.raw_counts = [len(box) for box in raw]
                 names = self.box_names()
                 self.boxes = [(names[i], carried({slot: (item, count) for slot, item, count in box},
                                                  self.name_of, self.keep_known))
@@ -939,6 +1278,12 @@ class DepositoryCheck(PriceCheck):
         if self.boxes is None:
             return [("In your depository", None, ""), inventory]
         filled = [(name, items, "") for name, items in self.boxes if items]
+        if not filled and not any(self.raw_counts or ()):
+            # (the game has a box's items only once that box was opened since logging in)
+            return [("In your depository", [], "Nothing found yet. Open a box: the game only has a box's "
+                                                "items once you've opened it since logging in. Still "
+                                                "nothing? Open your Bazaar Post once (the game keeps the "
+                                                "depository's items with your bazaar's), then come back here")] + [inventory]
         return (filled or [("In your depository", [], "Nothing that can go in a bazaar")]) + [inventory]
 
     def _place(self):

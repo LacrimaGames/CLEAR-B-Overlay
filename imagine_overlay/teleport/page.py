@@ -464,7 +464,7 @@ class TeleportPage:
         s = self.app.char_settings(client.name)
         key = s["teleport_key"] if s["teleport_skill"] else ""
         if s["teleport_skill"] and not key:
-            return self.fail(client, "set the key your Ariadne skill is on (Teleport tab)")
+            return self.fail(client, "set the key your Ariadne skill is on (Tools, Teleporter)")
         self.running = (client, place)
         log.info("%s: warping to %s", client.label(), P.label(place))
         q, pid = self.q, client.pid

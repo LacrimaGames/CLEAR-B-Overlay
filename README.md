@@ -50,11 +50,19 @@ The first tab inside the Overlays tab.
 - **Hotkeys** (Overlays, Hotkeys; off at first; only while the game is in front): Ctrl+H hide
   the overlays, Ctrl+M mute, Ctrl+U unlock, Ctrl+K repair kits, Ctrl+F HP Focus, Ctrl+F1 to F12
   teleport, each changeable.
-- **Material Tank search**: a search box on the game's Material Tank tells on which page an
+- **Material Tank Lookup**: a search box on the game's Material Tank tells on which page an
   item is, and how many you have.
-- **Price check**: beside your Bazaar Post, a Buying tab to look up any item and a Selling tab
+- **Gear Swapper**: save what you wear as a set, and put a set on with one click (in the app, or
+  on the gear sets bar over the game, each set with its own icon): from your bag, and from your
+  depository boxes; missing pieces are skipped and named.
+- **Bazaar Checker**: beside your Bazaar Post, a Buying tab to look up any item and a Selling tab
   with your bazaar and inventory (and beside the Item Depository, with your boxes), each item
-  one click away from its page on new-moon-bazaars.link.
+  with its median price; Check shows its sales and every listing on sale now, from
+  new-moon-bazaars.link, and Map shows where a stall is on the game's own map, with you on it.
+
+  | <img src="docs/images/bazaar-checker-listings.png" width="330" alt="An item's prices and what's on sale now"> | <img src="docs/images/bazaar-checker-map.png" width="330" alt="A stall on the map of Home III, with you on it"> |
+  |:---:|:---:|
+  | An item's prices, and what's on sale now | Where a stall is, and the way there |
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -133,15 +141,15 @@ big numbers over their row in the game's list.
 
 ## Repair
 
-<img src="docs/images/app-repair.png" width="700" alt="The Repair tab">
+<img src="docs/images/app-repair.png" width="700" alt="Tools, Repair">
 
 <img src="docs/images/repair-all-button.png" alt="The Repair All button">
 
-- **Equipment durability** (**Enable Equipment Durability overlay**, Repair tab): an overlay line
+- **Equipment durability** (**Enable Equipment Durability overlay**, Tools, Repair): an overlay line
   like the game's own, *Equipment Durability (75%)*. Its ▾ lists every item with a durability,
   worst first, and **Restore durability with Repair kits** uses your kits right away. A piece
   that gets low makes the line blink red, *Warning: Grid Top at 7 / 30*; when, you set in the
-  Repair tab, by the piece's maximum (up to 15, 16-25, 26-40, 41+).
+  Repair tool, by the piece's maximum (up to 15, 16-25, 26-40, 41+).
 - **Repair All**: a button next to *Repair* in any repair window, drawn like the game's own. It
   repairs every item the window offers, one by one, checks each payment, and stops once it has
   spent **Stop once it has spent** (Macca). **Close the repair window afterwards** closes it
@@ -159,7 +167,7 @@ big numbers over their row in the game's list.
 
 ## Auto mixing
 
-<img src="docs/images/app-mixing.png" width="700" alt="The Auto mixing tab, part way through a run">
+<img src="docs/images/app-mixing.png" width="700" alt="Tools, Auto Mixing, part way through a run">
 
 Repeats an Item Mix recipe on the character picked on the left until the ingredients run out,
 at about a second a mix: it opens Item Mix with the inventory's own **Item Mix** button (or PC →
@@ -198,7 +206,7 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
   the Ariadne skill (from Diaspora), presses the key you put it on: click **Set key** and press
   it (remapped keys work). With no Thread, or
   an expired one, it plays a "failed" sound and says so in the hotbar's header.
-- **Your own places**: the Teleport tab lists every destination by its group (Home III,
+- **Your own places**: the Teleporter (Tools tab) lists every destination by its group (Home III,
   Dungeons, Shibuya Field...), so the three *Terminal*s don't get mixed up; add the ones you
   want, in your order. Once a character has used the hotbar, the tab shows that character's own
   list: how far you are in the story decides which places it has.
@@ -207,7 +215,7 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
   box around what you want). Hover a button for the place's name. Its ⚙ sets the picture size
   and how many per row.
 
-<img src="docs/images/app-teleport.png" width="700" alt="The Teleport tab">
+<img src="docs/images/app-teleport.png" width="700" alt="Tools, Teleporter">
 
 ## Settings and themes
 
@@ -283,10 +291,11 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
   names the place picked, and the one key you set for the Ariadne skill. The tests check that no other way
   exists.
-- **Two character slots.** Only two characters may be logged in at once: three clients or
+- **Two active characters.** Only two characters may be logged in at once: three clients or
   characters at the same time is against the community guidelines and may lead to bans. So the app
-  registers two characters; a third gets no overlays or features until you delete one of the
-  two ([guide](GUIDE.md#two-character-slots)).
+  keeps up to four characters, and you choose which two are active; the others are locked (no
+  overlays or features, settings unchanged) until you swap them in. A third game client brings a
+  warning ([guide](GUIDE.md#character-slots)).
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
   SHA-256). Settings, learned durations, what enemy skills did to you, your own teleport

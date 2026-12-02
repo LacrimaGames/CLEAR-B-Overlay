@@ -52,9 +52,15 @@ class Tree(unittest.TestCase):
         self.assertEqual(TK.climb(mem, 0x2000 + 0x40 * 7), head)
         self.assertEqual(TK.climb(mem, 0x2000), head)
 
+    def test_a_tank_with_a_few_kinds_of_materials(self):
+        mem, head = tree(ITEMS[:3])                  # a newer character's: still the tank
+        self.assertEqual(sorted(TK.walk(mem, head)), sorted(ITEMS[:3]))
+
+    def test_an_entry_holding_more_than_its_most(self):
+        mem, head = tree(ITEMS[:2] + [(21983, 600, 500)])
+        self.assertEqual(len(TK.walk(mem, head)), 3)
+
     def test_not_a_tank(self):
-        mem, head = tree(ITEMS[:3])                  # too few entries to be the tank
-        self.assertIsNone(TK.walk(mem, head))
         mem, head = tree(ITEMS)
         mem.put(0x2000 + 12, [1, 0, 2])              # a node that isn't an entry
         self.assertIsNone(TK.walk(mem, head))

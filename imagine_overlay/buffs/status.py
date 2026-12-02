@@ -328,7 +328,7 @@ class Tracker:
         self.empty_reads = 0       # reads in a row with no effects at all, after some
         self.last = ([], [])
 
-    def update(self, effects, effects_left, watch, table, warn_seconds, critical_seconds):
+    def update(self, effects, effects_left, watch, table, warn_seconds, critical_seconds, short=None):
         """Rows for the watched buffs, most urgent first, and the alerts that just became due:
         [("low" | "ended", Row)]."""
         # Every effect gone at once can be a loading screen or zone change rather than all buffs
@@ -366,8 +366,11 @@ class Tracker:
                 row = Row(sid, name, None, None, "untimed")
             else:
                 left = current[on]
-                state = "critical" if left <= critical_seconds else "warn" if left <= warn_seconds else "ok"
                 full = self.durations.full(on)
+                warn_at, critical_at = warn_seconds, critical_seconds
+                if short is not None and full is not None and full <= short[2]:
+                    warn_at, critical_at = short[0], short[1]       # (a short buff: its own levels)
+                state = "critical" if left <= critical_at else "warn" if left <= warn_at else "ok"
                 row = Row(sid, name, left, full, state)
             before = self.states.get(sid)
             if not first_read and before != row.state:

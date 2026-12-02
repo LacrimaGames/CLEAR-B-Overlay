@@ -30,16 +30,21 @@ from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
+from ..overlays.gear_sets import GearSetsBar
+from .. import equip as E
+from ..overlays.splash import Splash
 from ..overlays.buttons import HasButtons, inside
 from .. import popups
 from .. import theme as T
 from .. import gear as GR
 from ..overlays.gear_frame import WARN
 from ..winutil import (client_origin_and_size, covered, force_foreground, in_front, move_window, on_screen,
-                       app_in_front, wine_mode,
+                       app_in_front, keep_on_top, wine_mode,
                        overlay_style, set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
+BOOT_MOST = 45.0         # seconds the overlays wait at most for their first reads (then show anyway)
+ON_TOP_EVERY = 1.0       # Wine mode: seconds between putting the overlays back on top
 BLINK_EVERY = 0.5
 HEAD_H, PAD = 20, 4
 GEAR = 18
@@ -117,11 +122,22 @@ def arrange(s, label, keyed_rows):
     return sections, bar
 
 
+
+def short_levels(s):
+    """(orange at, red at, up to which full duration) for short buffs: settings `s`'s."""
+    return s.get("short_warn_seconds", 10), s.get("short_critical_seconds", 3), s.get("bar_max_seconds", 60)
+
 class BuffOverlay(HasButtons):
     def __init__(self, app, client):
         self.app, self.client = app, client
         self.trackers = {"you": B.Tracker(app.durations), "partner": B.Tracker(app.durations)}
         self.tracked_name = client.name     # whose buffs the trackers have seen
+        # At start the overlays wait (a loading message over the game instead) until their first
+        # reads have worked, so they don't show half filled in (_boot_ready)
+        self.splash = Splash(app, client)
+        self.booted = False
+        self.boot_at = None                 # when the character was first known
+        self.boot_reads = set()             # what has been read once: "buffs", "target", "party", "gear"
         self.fonts = {}
         self.fitted = {}                    # (name, width, font) -> the name, shortened to fit
         self.sections = []          # [(key, title, [Row])] from the last read
@@ -140,6 +156,8 @@ class BuffOverlay(HasButtons):
         self.extras = []            # panels on the game's windows (tank search, price check): .top, .visible
         self.unlocked = False       # dragging allowed, for this client's overlays only
         self.focused = None         # (window, hwnd) made the active window while the cursor is on it
+        self.typing = None          # a panel whose search box was clicked: it keeps the keyboard, the
+                                    # cursor on it or not, until a click elsewhere (or Escape)
         self.init_buttons()         # the list's ⚙, drawn in its header (buttons.py)
 
         self.top = tk.Toplevel(app.root)
@@ -161,7 +179,8 @@ class BuffOverlay(HasButtons):
         self.party = PartyFrames(self)
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
-        self.floating = (self.bar, self.target, self.party, self.durability, self.hotbar)
+        self.gear_sets = GearSetsBar(self)
+        self.floating = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -204,7 +223,7 @@ class BuffOverlay(HasButtons):
         alerts, self.rows = [], {}
         for key, effects, left in targets:
             watch = shown_watch(s, key)
-            rows, new = self.trackers[key].update(effects, left, watch, table, warn, critical)
+            rows, new = self.trackers[key].update(effects, left, watch, table, warn, critical, short_levels(s))
             self.rows[key] = rows       # for the app window's "Watched buffs" card
             alerts += [(kind, r) for kind, r in new if not silent(r, s)]   # short buffs come and go
         self.sections, self.bar_rows = arrange(s, client.label(), [(key, self.rows[key]) for key, *_ in targets])
@@ -388,6 +407,9 @@ class BuffOverlay(HasButtons):
                 c.create_text(x1 - 6, mid, text="missing", anchor="e", fill=COLORS["missing"], font=bold)
             return
         color = COLORS[row.state]
+        _, _, short_up_to = short_levels(self.settings())
+        if row.state in ("warn", "critical") and (debuff or (row.full is not None and row.full <= short_up_to)):
+            color = COLORS.get(f"short_{row.state}", color)        # (a short one: its own colours)
         frac = row.fraction
         if frac is not None and not (row.state == "critical" and blink_off):
             c.create_rectangle(x0, y + 1, x0 + (x1 - x0) * frac, y + row_h - 1, fill=dim(color), outline="")
@@ -534,6 +556,9 @@ class BuffOverlay(HasButtons):
         a click into this client's game (`on_game`) while unlocked locks the overlays again."""
         if self.pointer_over_us(x, y):
             return
+        if self.typing is not None:           # (typing in a search box: done, the game gets the keyboard)
+            self.typing = None
+            self._release()
         if self.panel:
             self.panel.close()
         if self.unlocked and on_game == self.client.hwnd:
@@ -552,6 +577,9 @@ class BuffOverlay(HasButtons):
             return                       # (Wine mode: a click makes a window active, nothing else)
         if self.focused and self.focused[0] is window:
             return
+        if self.typing is not None and window is not self.typing:
+            return                       # (typing in a search box: it keeps the keyboard; the game
+                                         # isn't active either, so it doesn't see clicks meanwhile)
         if not (in_front(self.client.hwnd) or self.focused):
             return
         hwnd = toplevel_hwnd(window)
@@ -610,6 +638,13 @@ class BuffOverlay(HasButtons):
     def give_back_focus(self):
         if not self.focused:
             return
+        if self.typing is not None:           # (a search box was clicked: it keeps the keyboard)
+            try:
+                if self.typing.winfo_viewable():
+                    return
+            except tk.TclError:               # (closed meanwhile)
+                pass
+            self.typing = None
         x, y = self.top.winfo_pointerxy()
         if not self.pointer_over_us(x, y):
             self._release()
@@ -627,6 +662,7 @@ class BuffOverlay(HasButtons):
             self.read_at = time.monotonic()
             try:
                 self.read()
+                self.boot_reads.add("buffs")
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
             try:
@@ -638,6 +674,8 @@ class BuffOverlay(HasButtons):
                     frame.read()
                 except Exception as e:
                     log.debug("%s: %s read failed: %s", client.label(), frame.kind, e)
+                finally:              # (read once, with or without something to show: no party, say)
+                    self.boot_reads.add(frame.kind)
             try:      # talking to an NPC (dialogue, store window) or trading: the game hides its HUD, and so do we
                 self.talking = bool(client.game.in_conversation()) or trading(client)
             except Exception as e:
@@ -645,7 +683,25 @@ class BuffOverlay(HasButtons):
         self.count_down(s)
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
             self._hide()
+            self.splash.hide()
             return
+        if not self.booted:
+            if self.boot_at is None:
+                self.boot_at = time.monotonic()
+            waited = time.monotonic() - self.boot_at
+            if self._boot_ready() or waited >= BOOT_MOST:
+                self.booted = True
+                self.splash.hide()
+                log.info("%s: overlays ready after %.1f s%s", client.label(), waited,
+                         "" if waited < BOOT_MOST else f" (still missing: {self._boot_missing()})")
+            else:
+                self._hide()
+                # (right after CLEAR-B starts its own window is in front: the message shows then too)
+                if (self.game_shown() or (app_in_front() and on_screen(client.hwnd))) and not self.talking:
+                    self.splash.show()
+                else:
+                    self.splash.hide()
+                return
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
         ours = wine_mode() and app_in_front()        # (Wine mode: one of our windows clicked active)
@@ -668,8 +724,16 @@ class BuffOverlay(HasButtons):
         self.party.show()
         self.durability.show()
         self.hotbar.show()
+        self.gear_sets.show()
         if self.panel:
             self.panel.refresh()
+        if wine_mode() and not self.drag and time.monotonic() - getattr(self, "on_top_at", 0) >= ON_TOP_EVERY:
+            self.on_top_at = time.monotonic()      # (Wine: a dragged or clicked window can drop behind the game)
+            for window in self.clickable_windows():
+                try:
+                    keep_on_top(window)
+                except Exception as e:
+                    log.debug("%s: can't keep an overlay on top: %s", self.client.label(), e)
 
     def sounds_allowed(self):
         """Sounds play, unless all overlays are hidden and "Play sounds even while all overlays are
@@ -714,6 +778,23 @@ class BuffOverlay(HasButtons):
             self.close_panel("list")
             self.visible = False
 
+    def _boot_missing(self):
+        """What the overlays still wait for before they first show (empty: ready)."""
+        missing = [k for k in ("buffs", "target", "party", "gear") if k not in self.boot_reads]
+        # the client's own status table: a saved copy stands in at first, until it is found
+        # (a few seconds), and names and icons can differ until then
+        if getattr(self.client, "_table", None) is None:
+            missing.append("the status table")
+        # (the switch skills aren't waited for: their search can take 10-20 s the first time; they
+        # join the buff list once found)
+        d = self.durability
+        if d.enabled() and d.waiting:
+            missing.append("the gear's names")
+        return ", ".join(missing)
+
+    def _boot_ready(self):
+        return not self._boot_missing()
+
     def _hide(self):
         for f in self.floating:
             f.hide()
@@ -722,6 +803,7 @@ class BuffOverlay(HasButtons):
             self.panel.close()
 
     def close(self):
+        self.splash.close()
         self.app.durations.flush(force=True)
         if self.panel:
             self.panel.close()
@@ -742,12 +824,14 @@ SIZES = {
               ("party_text", "Text", 7, 20, 1)],
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
     "teleport": [("teleport_icon", "Pictures", 24, 96, 4), ("teleport_per_row", "Per row", 1, 20, 1)],
+    "gear_sets": [("gear_sets_icon", "Icons", 24, 96, 4)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Enable my partner's buffs display"),
              ("list_switches", "Enable toggle buffs display")],
     "bar": [("bar_enabled", "Enable rotation bar")],
     "target": [("target_enabled", "Enable target overlay"), ("target_names", "Show (de)buff names"),
+               ("target_debuffs", "Show debuffs"),
                ("target_affinities", "Reflect, Drain and Weakness display"),
                ("target_casts", "Enable enemy's casting bar")],
     "party": [("party_enabled", "Enable party overlay"),
@@ -757,16 +841,19 @@ SWITCHES = {
               ("party_focus_hp", "Enable HP Focus")],
     "gear": [],          # (switched on and off on the Repair tab only: hidden, its ⚙ is out of reach)
     "teleport": [("teleport_enabled", "Show the teleport hotbar")],
+    "gear_sets": [("gear_sets_enabled", "Show the gear sets bar")],
 }
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
-          "teleport": "Teleport hotbar"}
+          "teleport": "Teleport hotbar", "gear_sets": "Gear sets"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
-    "gear": "When a piece warns: the Repair tab.",
-    "teleport": "Which places, and the Ariadne skill: the Teleport tab.",
+    "gear": "When a piece warns: Tools, Repair.",
+    "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
+    "gear_sets": "While this is open, a click on a set on the bar picks it to change here. Every piece, and "
+                 "where it is: Tools, Gear Swapper.",
 }
 
 
@@ -799,6 +886,8 @@ class QuickPanel:
 
     def build(self):
         s = self.overlay.settings()
+        self._keep_typed_name()                  # (a set's name being typed: kept, not lost)
+        self.keep_name = None
         for w in self.body.winfo_children():
             w.destroy()
         head = tk.Frame(self.body, bg=T.CARD)
@@ -830,14 +919,118 @@ class QuickPanel:
         if self.kind in HINTS:
             T.label(self.body, HINTS[self.kind], fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                     justify="left").pack(anchor="w", pady=(8, 0))
+        if self.kind == "gear_sets":
+            self._gear_sets()
         if self.kind == "list":
             self._watched(s)
         if self.kind == "party":
             self._watched(s, (("party", "PARTY BUFFS"),))
-        if self.kind not in ("gear", "teleport"):
+        if self.kind not in ("gear", "teleport", "gear_sets"):
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
+
+    def _gear_sets(self):
+        """Create quick set, and the picked set's name, icon, Overwrite and Delete."""
+        bar, page = self.overlay.gear_sets, getattr(self.app, "gear", None)
+        client = self.overlay.client
+        if page is None or not client.name:
+            return
+        sets = page.sets_of(client.name)
+        ttk.Button(self.body, text="Create quick set", style="Accent.TButton",
+                   command=self._create_set).pack(fill="x", pady=(10, 0))
+        T.label(self.body, "Saves what you wear now as a new set.", fg=T.FAINT, font=T.FONT_SMALL).pack(
+            anchor="w", pady=(2, 0))
+        if not sets:
+            return
+        bar.picked = min(bar.picked, len(sets) - 1)
+        chosen = sets[bar.picked]
+        T.label(self.body, "PICKED SET", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(12, 2))
+        var = tk.StringVar(value=chosen["name"])
+        field = ttk.Entry(self.body, textvariable=var, width=24)
+        field.pack(fill="x")
+        # (clicked: it keeps the keyboard, the cursor on the panel or not, as the search boxes do)
+        field.bind("<Button-1>", lambda e: setattr(self.overlay, "typing", self.top), add="+")
+
+        def keep(_=None):
+            name = var.get().strip()[:40]
+            if name and name != chosen["name"]:
+                chosen["name"] = name
+                self.app.save_settings()
+                page.show_sets()
+                bar.redraw()
+        self.keep_name = keep                # (a name being typed is kept before the panel is rebuilt)
+        field.bind("<Return>", keep)
+        field.bind("<KP_Enter>", keep)
+        field.bind("<FocusOut>", keep)
+        icons = tk.Frame(self.body, bg=T.CARD)
+        icons.pack(fill="x", pady=(8, 0))
+        for i, (key, (symbol, family, _)) in enumerate(E.ICONS.items()):
+            on = chosen.get("icon") == key
+            b = T.label(icons, symbol, font=(family, 13 if len(symbol) == 1 or not symbol.isascii() else 9, "bold"),
+                        fg=T.ACCENT_HI if on else T.TEXT, bg=T.CARD_HI if on else T.CARD, width=3, cursor="hand2",
+                        padx=2, pady=2)
+            b.grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="ew")
+            b.bind("<Button-1>", lambda e, k=key: self._set_icon(chosen, k))
+        row = tk.Frame(self.body, bg=T.CARD)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text=f"Overwrite {chosen['name'][:16]}", style="Ghost.TButton",
+                   command=lambda: self._overwrite(bar.picked)).pack(side="left", fill="x", expand=True)
+        self.delete_button = ttk.Button(row, text="Delete set", style="Ghost.TButton",
+                                        command=lambda: self._delete(bar.picked))
+        self.delete_button.pack(side="left", padx=(6, 0))
+        self.delete_armed = False
+        said = getattr(self, "said", None)            # the last action's result, here too
+        if said:
+            T.label(self.body, said[0], fg=T.RED if said[1] else T.GREEN, font=T.FONT_SMALL, wraplength=220,
+                    justify="left").pack(anchor="w", pady=(6, 0))
+
+    def _create_set(self):
+        self._keep_typed_name()
+        bar, page = self.overlay.gear_sets, self.app.gear
+        before = len(page.sets_of(self.overlay.client.name))
+        said = page.save_worn(self.overlay.client)
+        sets = page.sets_of(self.overlay.client.name)
+        if len(sets) > before:
+            bar.picked = len(sets) - 1
+            if len(sets) > E.MOST_ON_BAR:
+                said += f" (the bar shows the first {E.MOST_ON_BAR})"
+        bar.say(said, len(sets) <= before)
+        self.said = (said, len(sets) <= before)
+        self.build()
+
+    def _keep_typed_name(self):
+        keep = getattr(self, "keep_name", None)
+        if keep is not None:
+            keep()
+
+    def _set_icon(self, chosen, key):
+        self._keep_typed_name()
+        chosen["icon"] = key
+        self.app.save_settings()
+        self.overlay.gear_sets.redraw()
+        self.build()
+
+    def _overwrite(self, index):
+        self._keep_typed_name()
+        bar = self.overlay.gear_sets
+        said = self.app.gear.save_worn(self.overlay.client, index=index)
+        bar.say(said, "now holds" not in said)
+        self.said = (said, "now holds" not in said)
+        self.build()
+
+    def _delete(self, index):
+        """Two clicks: the first asks."""
+        if not self.delete_armed:
+            self.delete_armed = True
+            self.delete_button.configure(text="Click again")
+            return
+        bar = self.overlay.gear_sets
+        said = self.app.gear.delete_set(self.overlay.client.name, index)
+        bar.say(said)
+        self.said = (said, False)
+        bar.picked = max(0, index - 1)
+        self.build()
 
     def _watched(self, s, groups=(("you", "MY BUFFS"), ("partner", "PARTNER'S BUFFS"))):
         """The watched buffs, in their order, which the overlays follow: drag a row by its ≡ to
@@ -933,11 +1126,18 @@ class QuickPanel:
             color = WARN if id(g) in low else T.TEXT
             T.label(grid, g.name, fg=color).grid(row=row, column=0, sticky="w", pady=1)
             T.label(grid, f"{g.shown} / {g.most}", fg=color).grid(row=row, column=1, sticky="e", padx=(16, 0))
+        ammo = getattr(self.overlay.durability, "ammo", [])
+        if ammo:                       # what expires (cursed bullets...), apart, below a line
+            row = len(items)
+            tk.Frame(grid, bg=T.BORDER, height=1).grid(row=row, column=0, columnspan=2, sticky="ew", pady=(6, 5))
+            for i, a in enumerate(ammo, row + 1):
+                T.label(grid, a.name, fg=T.TEXT).grid(row=i, column=0, sticky="w", pady=1)
+                T.label(grid, a.left_text(), fg=T.MUTED).grid(row=i, column=1, sticky="e", padx=(16, 0))
         ttk.Button(self.body, text="Restore durability with Repair kits", style="Ghost.TButton",
                    command=self._use_kits).pack(fill="x", pady=(10, 0))
-        T.label(self.body, "Opens the inventory and uses your kits on what lost durability (Repair tab: "
-                           "which kits, and how many). Keep the mouse still. When a piece warns: the "
-                           "Repair tab.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
+        T.label(self.body, "Opens the inventory and uses your kits on what lost durability (Tools, Repair: "
+                           "which kits, and how many). Keep the mouse still. When a piece warns: Tools, "
+                           "Repair.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                 justify="left").pack(anchor="w", pady=(8, 0))
 
     def _use_kits(self):
@@ -950,8 +1150,14 @@ class QuickPanel:
 
     def _shape(self, s):
         """What the panel lists; it is rebuilt when this changes (e.g. after the picker)."""
+        if self.kind == "gear_sets":
+            page = getattr(self.app, "gear", None)
+            sets = page.sets_of(self.overlay.client.name) if page is not None and self.overlay.client.name else []
+            return tuple((x["name"], x.get("icon"), len(x["pieces"])) for x in sets) + (self.overlay.gear_sets.picked,)
         if self.kind == "gear_list":
-            return tuple((g.slot, g.name, g.shown, g.most) for g in self.overlay.durability.items)
+            d = self.overlay.durability
+            return tuple((g.slot, g.name, g.shown, g.most) for g in d.items) + \
+                tuple((a.slot, a.name, a.left_text()) for a in getattr(d, "ammo", []))
         if self.kind == "party":
             return tuple(s["buff_watch_party"])
         if self.kind != "list":

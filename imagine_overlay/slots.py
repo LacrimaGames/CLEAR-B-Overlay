@@ -1,13 +1,16 @@
-"""Two character slots.
+"""Character slots: up to four registered characters, two of them active.
 
-Only two characters may be logged in at the same time on the servers, so CLEAR-B Overlay
-registers two characters and no more. A third one that logs in gets no overlays and no other
-features: a window says why, and offers to free a slot by deleting one of the two (the new one
-is then registered in its place) or to leave the new one unregistered.
+Only two characters may be logged in at the same time on the servers. CLEAR-B Overlay keeps up
+to MOST (four) characters, and the player picks which two are active (settings'
+"active_characters"): only those get overlays and the other features; the others are locked (no
+features, their settings can't be changed) until made active in place of one of the two. A new
+character is registered while there's room, and is active if one of the two is free. A fifth
+that logs in gets no overlays and no features: a window says why, and offers to free a place by
+deleting one of the four (the new one is then registered in its place) or to leave it out.
 
-Settings from before this rule can hold more characters. Until they are deleted down to two,
-only the two played last have a slot (last_seen, set while a character with a slot is logged
-in); the others are locked. A window at start lists them, with a Delete button each.
+Settings from before this rule start with the two played last active (last_seen, set while an
+active character is logged in); settings with more than four characters get the same window
+at start, until four are left. A third game client running brings a warning about the rule.
 """
 import logging
 import time
@@ -19,10 +22,14 @@ from .winutil import bring_to_front
 
 log = logging.getLogger("overlay")
 
-SLOTS = 2
+SLOTS = 2              # active characters at most
+MOST = 4               # registered characters at most
 SEEN_EVERY = 60        # seconds: how often a logged-in character's last_seen is written
 RULE = ("Only two characters may be logged in at the same time. Having three clients or characters open "
         "at once is against the community guidelines and may lead to bans.")
+THIRD_CLIENT = ("Three game clients are open. Only two characters may be logged in at the same time: "
+                "having three clients or characters open at once is against the community guidelines and "
+                "may lead to bans. CLEAR-B Overlay works with two of your characters at a time.")
 
 
 def in_slots(characters, live=()):
@@ -33,14 +40,45 @@ def in_slots(characters, live=()):
     return set(order[:SLOTS])
 
 
-def allowed(characters, name, live=()):
-    """Whether character `name` may have overlays and the other features: it has a slot, or is
-    new and a slot is free (it is registered the first time its settings are asked for)."""
+def active_of(characters, active, live=()):
+    """The active characters: `active` (the settings' list), those still registered; without a
+    list (None: settings from before), the SLOTS played last."""
+    if active is None:
+        return in_slots(characters, live)
+    return {n for n in active if n in characters}
+
+
+def allowed(characters, name, live=(), active=None):
+    """Whether character `name` may have overlays and the other features: it is one of the
+    active ones, or is new and both a place and an active slot are free (it is registered, and
+    active, the first time its settings are asked for)."""
     if not name:
         return False
+    have = active_of(characters, active, live)
     if name in characters:
-        return name in in_slots(characters, live)
-    return len(characters) < SLOTS
+        return name in have
+    return len(characters) < MOST and len(have) < SLOTS
+
+
+def make_active(active, name, instead=None):
+    """`active` (the settings' list) with `name` in it: in place of `instead` if both slots are
+    taken (then `instead` is needed). The list is changed in place; True if it changed."""
+    if name in active:
+        return False
+    if len(active) >= SLOTS:
+        if instead not in active:
+            raise ValueError("both active slots are taken: say which character to lock")
+        active.remove(instead)
+    active.append(name)
+    return True
+
+
+def lock(active, name):
+    """`name` off the active list (changed in place); True if it was on it."""
+    if name in active:
+        active.remove(name)
+        return True
+    return False
 
 
 def seen(settings, now=None):
@@ -63,9 +101,8 @@ def _ago(stamp):
 
 class SlotsWindow:
     """Lists the registered characters with a Delete button each. With `newcomer`: a character
-    that logged in while both slots are taken; deleting one registers it. Without: more
-    characters are registered than there are slots (settings from before); it closes once two
-    are left."""
+    that logged in while all MOST places are taken; deleting one registers it. Without: more
+    characters are registered than MOST (settings from before); it closes once MOST are left."""
 
     def __init__(self, app, newcomer=None):
         self.app, self.newcomer = app, newcomer
@@ -100,19 +137,18 @@ class SlotsWindow:
         app = self.app
         characters = app.settings["characters"]
         live = {c.name for c in app.clients.values() if c.name}
-        have = in_slots(characters, live)
+        have = active_of(characters, app.settings.get("active_characters"), live)
         if self.newcomer:
             self.text.configure(text=(
-                f"CLEAR-B Overlay has {SLOTS} character slots, and both are taken. To use the overlays and "
-                f"the other features with {self.newcomer}, delete one of the characters below: "
-                f"{self.newcomer} gets its slot. Or don't register {self.newcomer}: it gets no overlays "
-                f"and no other features."))
+                f"CLEAR-B Overlay keeps {MOST} characters, {SLOTS} of them active, and all {MOST} places are "
+                f"taken. To register {self.newcomer}, delete one of the characters below: {self.newcomer} "
+                f"gets its place. Or don't register {self.newcomer}: it gets no overlays and no other "
+                f"features."))
         else:
             self.text.configure(text=(
-                f"CLEAR-B Overlay has {SLOTS} character slots, and {len(characters)} characters are "
-                f"registered. Delete characters until {SLOTS} are left. Until then only the {SLOTS} you "
-                f"played last ({', '.join(sorted(have))}) have overlays and the other features; the "
-                f"others are locked."))
+                f"CLEAR-B Overlay keeps {MOST} characters, and {len(characters)} are registered. Delete "
+                f"characters until {MOST} are left. Only the {SLOTS} active ones ({', '.join(sorted(have))}) "
+                f"have overlays and the other features; the others are locked."))
         for w in self.rows.winfo_children():
             w.destroy()
         order = sorted(characters, key=lambda n: (n not in have, -int(characters[n].get("last_seen") or 0),
@@ -134,11 +170,11 @@ class SlotsWindow:
         if not self.app._delete_character(name, parent=self.top):
             return
         characters = self.app.settings["characters"]
-        if self.newcomer and len(characters) < SLOTS:
+        if self.newcomer and len(characters) < MOST:
             self.app.char_settings(self.newcomer)          # registered: it takes the free slot
             log.info("a new character took the freed slot")
             return self.close(done=True)
-        if not self.newcomer and len(characters) <= SLOTS:
+        if not self.newcomer and len(characters) <= MOST:
             return self.close(done=True)
         self.fill()
 

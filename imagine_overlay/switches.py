@@ -161,13 +161,33 @@ class Switches:
         self.search_at = 0.0       # when to look (again)
         self.lock = threading.Lock()
 
-    def _search(self):
-        started = time.monotonic()
+    def _kept(self):
+        """(head, count) where an earlier search found the tree while this game runs (finds.json:
+        CLEAR-B started again), if it is still the tree there; else None."""
+        from . import finds
+        head = finds.get(self.pid, "switch skills")
+        if not isinstance(head, int):
+            return None
         try:
-            found = find_tree(self.pid, self.m)
-        except Exception as e:
-            found = None
-            log.debug("switch skill search failed: %s", e)
+            count = count_entries(self.m, head)
+            if count and looks_like_tree(self.m, head, count):
+                return head, count
+        except Exception:
+            pass
+        return None
+
+    def _search(self):
+        from . import finds
+        started = time.monotonic()
+        found = self._kept()
+        if found is None:
+            try:
+                found = find_tree(self.pid, self.m)
+            except Exception as e:
+                found = None
+                log.debug("switch skill search failed: %s", e)
+            if found:
+                finds.put(self.pid, "switch skills", found[0])
         with self.lock:
             if found:
                 self.head, self.count = found

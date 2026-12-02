@@ -606,9 +606,15 @@ class NeverDropOrSell(unittest.TestCase):
                 path = os.path.join(folder, name)
                 with open(path, encoding="utf-8") as f:
                     code = f.read()
+                if name == "prices.py" and folder == package:
+                    # The bazaar site's price file names its listings' "shop" and "seller" (the
+                    # owner approved this, 2026-12-02): this module may say those two words, as
+                    # quoted field names only, and must never touch the game.
+                    self.assertIsNone(re.search(r"bundle|safety|Game\(|Input\(|\.reads\b|Memory\(|Gui\(", code), path)
+                    code = code.replace('"shop"', '""').replace('"seller"', '""')
                 self.assertIsNone(never.search(code), path)
                 self.assertEqual(len(re.findall(r"G\.Game\(", code)),
-                                 len(re.findall(r"S\.(?:SafeGame|ReadOnlyGame|MixGame|TeleportGame)\(G\.Game\(", code)), path)
+                                 len(re.findall(r"S\.(?:SafeGame|ReadOnlyGame|MixGame|TeleportGame|EquipGame)\(G\.Game\(", code)), path)
                 self.assertEqual(len(re.findall(r"I\.Input\(", code)),
                                  len(re.findall(r"SafeInput\(g, g\._input or I\.Input\(", code)), path)
 

@@ -1,4 +1,4 @@
-"""Hotkeys for the app itself (Overlays tab, General: "Enable hotkeys for CLEAR-B", off at first).
+"""Hotkeys for the app itself (Hotkeys tab: "Enable hotkeys for CLEAR-B", off at first).
 
 They are Windows' global hotkeys (RegisterHotKey), registered only while one of the game's windows
 is in front (app.py): other programs (a chat, a browser) keep every key. Windows gives a registered
@@ -35,7 +35,7 @@ ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H"
            ("kits", "Restore durability with Repair kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
            ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F"))] + \
           [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
-           for i in range(1, 13)]
+           for i in range(1, 13)] +           [(f"gearset{i}", f"Equip gear set {i}", None) for i in range(1, 9)]
 NAMES = {action: name for action, name, _ in ACTIONS}
 # the keys given at first before 1.13.0 (Shift+): still saved as they were, they become the new ones
 OLD_DEFAULTS = {action: [MOD_SHIFT, key[1], key[2].replace("Ctrl+", "Shift+")]

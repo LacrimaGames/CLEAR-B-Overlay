@@ -97,6 +97,11 @@ class Post(unittest.TestCase):
         mem, holder = self.post([])
         self.assertEqual(BZ.walk_post(mem, holder), [])
 
+    def test_the_word_before_its_head_isnt_always_0(self):
+        mem, holder = self.post([(8, 27729, 1)])
+        mem.words(holder - 4, 0x2200FDB0)                  # (as seen on a client)
+        self.assertEqual(BZ.walk_post(mem, holder), [(8, 27729, 1)])
+
     def test_not_a_bazaar(self):
         mem, holder = self.post([(8, 27729, 1)])
         mem.put(holder + 8, struct.pack("<If", 15, 0.0))

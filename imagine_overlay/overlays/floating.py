@@ -129,6 +129,13 @@ def watched_states(effects, left, watch):
     return out
 
 
+
+def warn_colors(short=False):
+    """(blinking, running low) colours: a short effect's (Rotation bar tab) or a long one's."""
+    if short:
+        return COLORS.get("short_blink", COLORS["blink"]), COLORS.get("short_low", COLORS["low"])
+    return COLORS["blink"], COLORS["low"]
+
 class Floating(HasButtons):
     header = True              # False: no header strip; the gear sits at the right of the first line
     first_line = HEAD_H        # without a header: the first line's height (for the gear)
@@ -214,32 +221,51 @@ class Floating(HasButtons):
             return status.name
         return BUNDLES[sid].name if sid in BUNDLES else f"Status {sid}"
 
-    def limits(self):
-        """(red and blinking below, orange below), in seconds: the character's buff settings."""
-        s = self.settings()
-        return s.get("buff_critical_seconds", 60), s.get("buff_warn_minutes", 5) * 60
+    def is_short(self, sid, full=None):
+        """Whether effect `sid` is a short one: a debuff, or one whose full duration (`full`, else
+        what's known of it) is up to the rotation bar's limit. Short ones warn and blink by their
+        own settings (Rotation bar tab), long ones by the Buff list tab's."""
+        if self.app.is_debuff(sid):
+            return True
+        if full is None:
+            durations = getattr(self.app, "durations", None)
+            try:
+                full = durations.full(sid) if durations is not None else None
+            except Exception:
+                full = None
+        return full is not None and full <= self.settings().get("bar_max_seconds", 60)
 
-    def name_row(self, c, sid, x, y, w, size, left, on, font, glow_below=None, warn_at=None):
+    def limits(self, sid=None, full=None):
+        """(red and blinking at or below, orange at or below, short), in seconds, for effect `sid`:
+        a short one's settings (is_short) or a long one's."""
+        s = self.settings()
+        if sid is not None and self.is_short(sid, full):
+            return s.get("short_critical_seconds", 3), s.get("short_warn_seconds", 10), True
+        return s.get("buff_critical_seconds", 60), s.get("buff_warn_minutes", 5) * 60, False
+
+    def name_row(self, c, sid, x, y, w, size, left, on, font, glow_below=None, warn_at=None, short=False):
         """An effect as a line, `w` wide: its icon, its name, and its time left on the right."""
-        self.icon(c, sid, x, y, size, left, on, font, glow_below, label=False, warn_at=warn_at)
+        self.icon(c, sid, x, y, size, left, on, font, glow_below, label=False, warn_at=warn_at, short=short)
         glow = on and glow_below is not None and left is not None and left <= glow_below
         low = on and not glow and warn_at is not None and left is not None and left <= warn_at
         when = ("on" if left is None else seconds_text(left)) if on else "off"
         color = COLORS["text"] if on else COLORS["faint"]
+        blink, warn = warn_colors(short)
         mid = y + size / 2
         if not (glow and self.blink_off()):
-            self.text(c, x + w, mid, when, COLORS["blink"] if glow else COLORS["low"] if low else color, font,
-                      anchor="e")
+            self.text(c, x + w, mid, when, blink if glow else warn if low else color, font, anchor="e")
         room = w - size - 12 - font.measure(when)
         self.text(c, x + size + 6, mid, self.fit(self.status_name(sid), font, room), color, font, anchor="w")
         self.hits.append((x, y, x + w, y + size, sid, left if on else None))
 
-    def icon(self, c, sid, x, y, size, left, on, font, glow_below=None, label=True, warn_at=None):
+    def icon(self, c, sid, x, y, size, left, on, font, glow_below=None, label=True, warn_at=None, short=False):
         """A status icon with its seconds left under it (greyed when off; `label`: the seconds):
-        red and blinking at `glow_below` seconds or less, orange at `warn_at` or less."""
+        red and blinking at `glow_below` seconds or less, orange at `warn_at` or less (in the
+        short effects' colours with `short`)."""
         glow = on and glow_below is not None and left is not None and left <= glow_below
         low = on and not glow and warn_at is not None and left is not None and left <= warn_at
-        frame = COLORS["off"] if not on else COLORS["blink"] if glow else COLORS["low"] if low else \
+        blink, warn = warn_colors(short)
+        frame = COLORS["off"] if not on else blink if glow else warn if low else \
             COLORS["debuff"] if self.app.is_debuff(sid) else COLORS["ok"]
         if not (glow and self.blink_off()):
             c.create_rectangle(x - 1, y - 1, x + size, y + size, outline=frame, width=2 if size >= 24 else 1)
@@ -251,7 +277,7 @@ class Floating(HasButtons):
         if on and label:
             when = "on" if left is None else seconds_text(left)
             self.text(c, x + size / 2, y + size + 5 + font.metrics("linespace") / 2, when,
-                      COLORS["blink"] if glow else COLORS["low"] if low else COLORS["text"], font)
+                      blink if glow else warn if low else COLORS["text"], font)
 
     def hp_bar(self, c, x, y, w, h, fraction, color=None):
         c.create_rectangle(x, y, x + w, y + h, fill=COLORS["bar_bg"], outline="")

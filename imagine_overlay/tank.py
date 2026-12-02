@@ -29,7 +29,7 @@ import tkinter.font as tkfont
 import types
 
 from . import finds, popups, safety as S, theme as T
-from .gear import SCAN_LOCK, _known_names, _regions
+from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
 from .winutil import (app_in_front, client_origin_and_size, force_foreground, in_front, toplevel_hwnd, user32,
                       wine_mode)
 
@@ -43,7 +43,9 @@ LABEL_AT, TEXT_AT = 0x100, 0x1C  # a label's text: UTF-16 at [[label+0x100]+0x1C
 PER_PAGE = 10
 NODE = 32                       # left, parent, right, item, place, item, amount, most
 MOST_NODES = 5000               # a walk that finds more isn't the tank
-FEWEST_NODES = 10               # nor one that finds fewer
+FEWEST_NODES = 1                # (a tank with a few kinds of materials is still one: a newer character's)
+LIKELY_NODES = 10               # the search takes a tree this big at once; a smaller one only if it's all
+                                # it finds (a small look-alike elsewhere in memory mustn't win)
 MOST_ITEM = 1 << 24
 LOOK_AGAIN = 3.0                # seconds between searches for the window while it isn't found
 SEARCH_ALL_AGAIN = 600.0        # seconds between searches through all controls while they're closed
@@ -68,8 +70,10 @@ def entry_node(words):
     """Whether a node's words (left, parent, right, item, place, item, amount, most) look like a
     tank entry's."""
     left, parent, right, item, place, again, count, most = words
+    # (the amount isn't held to the most: a tank can hold more than its most, after the most
+    # was lowered, say)
     return (item == again and 0 < item < MOST_ITEM and place < MOST_NODES and 0 < most <= 10 ** 7
-            and count <= most and all(p and not p & 3 for p in (left, parent, right)))
+            and count <= 10 ** 7 and all(p and not p & 3 for p in (left, parent, right)))
 
 
 def pages(nodes, name_of):
@@ -139,25 +143,39 @@ def find_head(pid, mem, items):
     "item, place, item"); its head, or None."""
     if not items:
         return None
-    tried = set()
+    tried, matches, entries, megabytes = set(), 0, 0, 0
+    small = None                       # (head, entries) of the biggest tree under LIKELY_NODES seen
     nodes = re.compile(b"|".join(re.escape(struct.pack("<I", i)) + b"(?s:.{4})" + re.escape(struct.pack("<I", i))
                                  for i in sorted(items)))
     with SCAN_LOCK:
-        for region, size, base, data in _regions(pid):
+        # (every region: a client with much in memory can keep its heap in one bigger than the
+        # usual search's limit)
+        for region, size, base, data in _regions(pid, ANY_SIZE):
+            megabytes += len(data) / 2 ** 20
             for m in nodes.finditer(data):
+                matches += 1
                 at = m.start() - 12
                 if at < 0 or (base + at) % 4 or at + NODE > len(data) or \
                         not entry_node(struct.unpack_from("<8I", data, at)):
                     continue
+                entries += 1
                 try:
                     head = climb(mem, base + at)
                     if head is None or head in tried:
                         continue
                     tried.add(head)
-                    if walk(mem, head):
+                    nodes_found = walk(mem, head)
+                    if nodes_found and len(nodes_found) >= LIKELY_NODES:
                         return head
+                    if nodes_found and (small is None or len(nodes_found) > small[1]):
+                        small = (head, len(nodes_found))      # (a few entries: kept, in case it's all)
                 except Exception:
                     continue
+    if small is not None:              # (a newer character's tank: only a few kinds of materials)
+        return small[0]
+    # (for a debug report: how far it got)
+    log.info("tank search: %s item(s) looked for, %.0f MB read, %s match(es), %s like an entry, %s tree(s) "
+             "tried, none the tank", len(items), megabytes, matches, entries, len(tried))
     return None
 
 
@@ -451,24 +469,37 @@ class GamePanel:
 
     def put(self, width, x, y, at_least=0, above=False):
         """Place the panel `width` wide at screen (x, y) (`above`: its bottom there), as tall as
-        its content (at least `at_least`)."""
+        its content (at least `at_least`), and moved up if it would reach past the game window's
+        bottom (an item's prices or its map make the price check tall)."""
         self.top.update_idletasks()
         h = max(self.top.winfo_reqheight(), at_least)
         if above:
             y = y - h if y - h >= 0 else y + 24
-        geometry = f"{width}x{h}+{x}+{y}"
+        try:
+            _, oy, _, ch = client_origin_and_size(self.client.hwnd)
+            if y + h > oy + ch:
+                y = max(oy, oy + ch - h)
+        except Exception:
+            pass
+        geometry = f"{width}x{h}+{int(x)}+{int(y)}"
         if geometry != self.geometry:
             self.geometry = geometry
             self.top.geometry(geometry)
 
     def _take_focus(self, field=None):
-        """Typing goes to the box: it becomes the active window (the game had the keyboard)."""
+        """Typing goes to the box: it becomes the active window (the game had the keyboard), and
+        keeps the keyboard with the cursor off the panel too, until a click elsewhere (the
+        overlay's outside_click) or Escape."""
         if not wine_mode():                 # (Wine mode: the click has made it active already)
             force_foreground(toplevel_hwnd(self.top))
         (field or self.field).focus_force()
+        overlay = getattr(self.client, "buffs", None)
+        if overlay is not None:
+            overlay.typing = self.top
 
     def _give_back(self, field=None):
         (field or self.field).var.set("")
+        self._stop_typing()
         if self.client.hwnd and not wine_mode():      # (Wine mode: a click into the game does it)
             force_foreground(self.client.hwnd)
         return "break"
@@ -528,8 +559,14 @@ class GamePanel:
     def closed(self):
         """The game window isn't open (any more)."""
 
+    def _stop_typing(self):
+        overlay = getattr(self.client, "buffs", None)
+        if overlay is not None and getattr(overlay, "typing", None) is self.top:
+            overlay.typing = None
+
     def hide_panel(self):
         if self.visible and self.top is not None:
+            self._stop_typing()
             self.top.withdraw()
             self.visible = False
 
@@ -602,7 +639,10 @@ class TankSearch(GamePanel):
             return
         if not self.results.winfo_ismapped():
             self.results.pack(fill="x", pady=(4, 0))
-        if self.entries is None:
+        if self.entries is None and self.tank.looked_at:      # a search found nothing yet
+            lines = [("", None, "Can't read the tank's contents yet: turn to another page, and it looks again…",
+                      "", False)]
+        elif self.entries is None:
             lines = [("", None, "Reading the tank's contents (the first time takes a moment)…", "", False)]
         else:
             found = search(self.entries, text)

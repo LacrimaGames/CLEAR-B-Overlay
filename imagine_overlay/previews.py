@@ -16,7 +16,7 @@ import types
 
 from . import affinities as AF, enemy_casts as E
 from .buffs import status as B
-from .buffs.overlay import BuffOverlay, arrange, shown_watch
+from .buffs.overlay import BuffOverlay, arrange, short_levels, shown_watch
 from .buffs import presets as P
 from .buffs.presets import BUNDLES
 from .overlays.floating import COLORS
@@ -156,7 +156,7 @@ class Previews:
         effects, left = made_up_times(watch, s, elapsed, critical)
         tracker = B.Tracker(_Durations(self.app.durations))
         rows, _ = tracker.update(effects, left, watch, self.app.status_table(),
-                                 s["buff_warn_minutes"] * 60, s["buff_critical_seconds"])
+                                 s["buff_warn_minutes"] * 60, s["buff_critical_seconds"], short_levels(s))
         return rows
 
     def _fill(self, ov, s, elapsed, kind=None):

@@ -1,0 +1,74 @@
+"""The loading message over the game while CLEAR-B starts: "Booting CLEAR-B and loading
+overlays..." in the middle of the game window, until that client's overlays have what they need
+(buffs/overlay.py: BuffOverlay.booted). Click-through, so the game plays on underneath.
+"""
+import time
+import tkinter as tk
+
+from .. import theme as T
+from ..winutil import client_origin_and_size, move_window, overlay_style
+from .floating import COLORS, KEY
+
+TEXT = "Booting CLEAR-B and loading overlays"
+DOTS_EVERY = 0.4            # seconds per dot of the "..." that keeps counting
+
+
+class Splash:
+    def __init__(self, app, client):
+        self.app, self.client = app, client
+        self.top = None
+        self.visible = False
+
+    def _build(self):
+        top = tk.Toplevel(self.app.root)
+        top.title("CLEAR-B Overlay: loading")
+        top.overrideredirect(True)
+        top.attributes("-topmost", True)
+        top.configure(bg=KEY)
+        top.attributes("-transparentcolor", KEY)
+        self.font = T.Font(family="Segoe UI", size=13, weight="bold")
+        self.small = T.Font(family="Segoe UI", size=9)
+        self.canvas = tk.Canvas(top, bd=0, highlightthickness=0, bg=KEY, width=10, height=10)
+        self.canvas.pack()
+        top.update_idletasks()
+        overlay_style(top, click_through=True)
+        top.withdraw()
+        self.top = top
+
+    def show(self):
+        if self.top is None:
+            self._build()
+        dots = "." * (1 + int(time.monotonic() / DOTS_EVERY) % 3)
+        line = TEXT + dots
+        w = self.font.measure(TEXT + "...") + 48
+        h = self.font.metrics("linespace") + self.small.metrics("linespace") + 30
+        c = self.canvas
+        c.delete("all")
+        c.configure(width=w, height=h)
+        c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        top_y = 12 + self.font.metrics("linespace") / 2
+        c.create_text(24, top_y, text=line, anchor="w", fill=COLORS["text"], font=self.font)
+        c.create_text(w / 2, h - 10 - self.small.metrics("linespace") / 2, text="The overlays show once they're ready",
+                      fill=COLORS["faint"], font=self.small)
+        try:
+            ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
+        except Exception:
+            return
+        x, y = int(ox + (cw - w) / 2), int(oy + (ch - h) / 2)
+        self.top.geometry(f"{w}x{h}+{x}+{y}")
+        move_window(self.top, x, y)
+        if not self.visible:
+            self.top.deiconify()
+            overlay_style(self.top, click_through=True)
+            self.visible = True
+
+    def hide(self):
+        if self.top is not None and self.visible:
+            self.top.withdraw()
+        self.visible = False
+
+    def close(self):
+        if self.top is not None:
+            self.top.destroy()
+            self.top = None
+        self.visible = False

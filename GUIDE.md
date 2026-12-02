@@ -10,9 +10,10 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [Overlays tab](#overlays-tab)
   - [Buffs (in the Overlays tab)](#buffs-in-the-overlays-tab)
   - [Choose buffs](#choose-buffs)
-  - [Repair tab](#repair-tab)
-  - [Auto mixing tab](#auto-mixing-tab)
-  - [Teleport tab](#teleport-tab)
+  - [Tools tab](#tools-tab): [Repair](#repair), [Auto Mixing](#auto-mixing), [Teleporter](#teleporter),
+    [Gear Swapper](#gear-swapper), [Bazaar Checker](#bazaar-checker),
+    [Material Tank Lookup](#material-tank-lookup)
+  - [Hotkeys tab](#hotkeys-tab)
   - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
 - [Questions](#questions)
@@ -23,8 +24,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
    Overlay reads the game through it (through the bot bundle IMAGINATION downloads when it
    starts). Without it, CLEAR-B Overlay doesn't start, and says so.
 2. Start `CLEAR-B Overlay.exe` and log in to the game. Your characters appear on the left of the
-   app window, each with its own settings. The app has **two character slots** (see
-   [Two character slots](#two-character-slots)).
+   app window, each with its own settings. The app keeps up to four characters, **two of them
+   active** (see [Character slots](#character-slots)).
 3. Every character needs its **classes**: the first time it shows up (or the first time after
    an update, if it has none yet), the app asks for them, and won't go on until at least one
    is ticked. Tick the ones you play and click **Apply**: the buffs those classes care about
@@ -40,7 +41,13 @@ prefix as the game. It is made on Windows. Through Wine it switches on **Wine mo
 and their ⚙ take clicks while they're unlocked (the General tab, or the unlock hotkey); the app
 never moves the focus between the game and its own windows, so click a panel to type in it and
 click the game to go back. System sounds aren't there (the app's chimes play). The debug report
-says which Wine runs it, and whether Wine mode is on.
+says which Wine runs it, and whether Wine mode is on. In Wine mode the overlays are put back on
+top of the game every second (a window manager can drop a dragged one behind it). On
+**Hyprland**, if they still fall behind the game, window rules may help (not tested yet; check the
+titles with `hyprctl clients`, they start with *CLEAR-B Overlay*):
+`windowrulev2 = float, title:^(CLEAR-B Overlay.*)$`, `windowrulev2 = pin, title:^(CLEAR-B Overlay.*)$`
+and `windowrulev2 = nofocus, title:^(CLEAR-B Overlay.*)$` (newer Hyprland versions write window
+rules differently: see its wiki).
 
 ## The words
 
@@ -63,8 +70,9 @@ says which Wine runs it, and whether Wine mode is on.
 
 On the left: your characters (a green dot means logged in); at the bottom **Activate easter
 egg**, **Found issues? Have suggestions?**, the **Guide** (this page), the version and **Check
-now**, which looks for an update right away. The app's own settings are in the
-[Settings tab](#settings-tab).
+now**, which looks for an update right away. Along the top: **Dashboard**, **Overlays**,
+**Tools** (Repair, Auto Mixing, Teleporter, Gear Swapper, Bazaar Checker, Material Tank Lookup),
+**Hotkeys** and **Settings**. The app's own settings are in the [Settings tab](#settings-tab).
 
 **Activate easter egg** (off): tick it and the app gives you a hint where to find it. Untick it
 for silence.
@@ -74,22 +82,28 @@ it, *Delete*). After asking, this forgets everything kept about that character: 
 its picture, and what enemy skills did to it. Your other characters are not touched. Not while
 it is logged in; log out of it first. Logging in as it again starts it with new settings.
 
-### Two character slots
+### Character slots
 
 Only two characters may be logged in at the same time: having three clients or characters open
-at once is against the community guidelines and may lead to bans. So the app registers two
-characters, and no more.
+at once is against the community guidelines and may lead to bans. So the app keeps **up to four**
+characters, and **two of them are active**: only those get overlays and the other features.
 
-- The first two characters you log in with take the two slots.
-- A third character that logs in gets **no overlays and no other features** (no Repair All, no
-  Auto mixing, no teleport hotbar), and isn't added on the left. A window says why and lists
-  your two characters: **Delete** one (it must be logged out) and the new character takes its
-  slot, or click **Don't register** to leave it without the app. The window comes once per start
-  of the app.
-- Had more than two characters before slots came? At start a window lists them all with a
-  **Delete** button each; delete characters until two are left (**Later** asks again at the next
-  start). Until then, the two you played last keep their overlays and features; the others say
-  *locked: no slot* on the left and get none.
+- The first two characters you log in with are active; the third and fourth are registered
+  **locked** (*locked* under their name on the left).
+- A locked character gets **no overlays and no other features** (no Repair All, no Auto mixing, no
+  teleport hotbar, no price checks, no gear sets), and its settings can't be changed: its page
+  says so instead. To use it, make it active: on its page, **Make ... active, lock ...** (in
+  place of one of the two), or right-click it on the left. Right-click an active character for
+  **Lock**. This works any time: a character locked while it is logged in loses its overlays at
+  once, and one made active gets them at once.
+- A fifth character that logs in gets nothing, and isn't added on the left. A window says why
+  and lists your four characters: **Delete** one (it must be logged out) and the new character
+  takes its place, or click **Don't register** to leave it without the app. The window comes once
+  per start of the app.
+- **Three game clients open** at once: a warning about the two-player rule, once per start.
+- Had more than four characters registered? At start a window lists them all with a **Delete**
+  button each; delete characters until four are left (**Later** asks again at the next start).
+  Updating from a version with two slots, the two you played last are your active two.
 
 Minimizing the window sends it to the tray. Closing the window (or double-clicking its title-bar
 icon, which Windows treats as closing) quits the app.
@@ -128,11 +142,10 @@ also hides it while unlocked for dragging.
 The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips, two
 monitors; the tab it opens on), **Buffs** (what you watch, sounds:
 [below](#buffs-in-the-overlays-tab)), then **Buff list**, **Rotation bar**, **Target frame** and
-**Party frames**, each with that overlay's settings and a **Preview** of it, then **Hotkeys**,
-**Material Tank** and **Price checker**. Each overlay's settings end with **What happens to inactive buffs?**:
+**Party frames**, each with that overlay's settings and a **Preview** of it. Each overlay's settings end with **What happens to inactive buffs?**:
 Greyed out, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
 (the buff list, rotation bar, skill cooldowns, target and party frames, and on the Repair and
-Teleport tabs), the options under it are greyed out. A preview is the overlay as the game would show it with the
+Teleporter tools), the options under it are greyed out. A preview is the overlay as the game would show it with the
 settings next to it, drawn the same way, with made-up buffs. Every preview has an example of
 each state: a buff running, one running low (orange), one about to end (red, blinking), one that
 is off and a reminder, one that is off and not a reminder (so *that are off* shows what each
@@ -144,7 +157,8 @@ run, and pointing at an icon shows its tooltip.
 - **Buff list**: your and your partner's longer buffs. **Enable my list of buffs** (your own
   buffs); **Enable my partner's buffs display** (the *Partner* part of the list).
   **Warning at and below** (5 minutes) and **Blinks at and below** (60 seconds): when a buff
-  counts as running low (orange) and as about to end (red, blinking), on every overlay. The
+  counts as running low (orange) and as about to end (red, blinking), on every overlay, for
+  long buffs (short buffs and debuffs have their own: Rotation bar). The
   square in front of each opens a colour picker for that colour; **default colours** goes back
   to orange and red (the colours are for all characters, the times per character). *My buffs
   that are inactive* and *Partner's buffs that are inactive*. The buffs without a timer, which
@@ -153,9 +167,13 @@ run, and pointing at an icon shows its tooltip.
   of their icons at the end of your buffs. A switch isn't a buff, so the app finds them in the
   client's skills, once per client in the background (a few seconds after logging in).
 - **Rotation bar**: **Enable rotation bar**; *Buffs up to (seconds) are counted as rotation buffs*:
-  besides the rotation buffs, buffs lasting this long or less go on the bar (default 60). An icon
-  glows red and blinks in its last 3 seconds; a long buff you put here by hand (Where) turns
-  orange while it runs low, like in the list. *My buffs that are inactive*.
+  besides the rotation buffs, buffs lasting this long or less go on the bar (default 60).
+  **Short buffs and debuffs (every overlay)**: **Warning at and below** (10 seconds) and **Blinks
+  at and below** (3 seconds), with a colour each and **default colours**, like the Buff list's,
+  for every buff lasting up to the seconds above and for every debuff, wherever it shows (the
+  bar, the target and party frames, the buff list); longer buffs go by the Buff list's. A long
+  buff you put here by hand (Where) turns orange while it runs low, like in the list. *My buffs
+  that are inactive*.
 - **Rotation bar: Skill cooldowns**: skills you pick show in a row of their own on the rotation
   bar, with the time until they can be used again, as the game itself counts it (your cooldown
   reduction and intelligence are in it). Ready: a green frame and *ready*; cooling down: a dark
@@ -175,7 +193,9 @@ run, and pointing at an icon shows its tooltip.
   the seconds until it lands (once its time is learned). The cast is looked at about 30 times a
   second, and a new target shows at once. **Show (de)buff names** (off): each effect on its own line, with its name and time
   left, instead of a grid of icons. Its time turns orange while it runs low and red, blinking,
-  near the end (the same limits as your buffs: Buff list tab).
+  near the end (debuffs and short buffs by the Rotation bar tab's limits, longer ones by the Buff
+  list tab's). **Show debuffs** (on): untick it to leave every debuff off the target frame,
+  watched ones too; its other effects still show.
 - **Target frame**: **Enable enemy's casting bar** (on): a bar under the HP while the target uses a skill:
   its name, element and damage modifier (*×405*), filling until it lands. Red and *→ you* when
   it's aimed at you, blue otherwise. The game's data names enemy skills in Japanese: the
@@ -212,14 +232,16 @@ run, and pointing at an icon shows its tooltip.
   - **Enable HP Focus** (off; with the merged party window): each member's HP in big numbers over
     their row in the game's party list (all but the demon's picture), red at 30 % or less, with
     a thin HP bar under it. Clicks still go through to the game's row.
-- **Equipment durability** (on; switched on and off on the Repair tab, **Enable Equipment
+- **Equipment durability** (on; switched on and off on Tools, Repair, **Enable Equipment
   Durability overlay**): one line, like the game's own, *Equipment Durability (75%)*:
   all your gear's durability together. Its **▾** opens every item with a durability, worst
   first, as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
-  the game closes it. Once a piece reaches its warning (the Repair tab), the line blinks red:
+  the game closes it. Once a piece reaches its warning (Tools, Repair), the line blinks red:
   *Warning: Grid Top at 7 / 30*, and pieces at or below their warning are red in the list.
+  What goes in the Ammo slot (bullets, attack books) has no durability and is left out; what of
+  it expires (a cursed bullet, say) is listed under a line at the bottom, with the days left.
   **Restore durability with Repair kits**, under the list, uses your repair kits right away
-  (the same run as after Repair All, with the Repair tab's settings): the list closes, the
+  (the same run as after Repair All, with Tools, Repair's settings): the list closes, the
   inventory opens, and the durability line says how it goes. Keep the mouse still meanwhile.
   The durability is read from the game as you play; item names are looked up once in the
   background (a minute at most) and kept, so a new item shows as *Item 12345* until then.
@@ -230,49 +252,6 @@ run, and pointing at an icon shows its tooltip.
   game on or off at once; the app's icon in the notification area has the same switch (right-click
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
   hidden** (on): untick it for silence too while they are off.
-- **Hotkeys** tab (for all characters): **Enable hotkeys for CLEAR-B** (off), then each key, with
-  **Set** (press the combination; Escape cancels) and **None**. At first: **Ctrl+H** hide / show
-  all overlays, **Ctrl+M** mute / unmute the app's sounds, **Ctrl+U** unlock / lock the overlays,
-  **Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+F1** to
-  **Ctrl+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
-  set one (keys you hadn't changed from the old Shift+ ones become these). They work only while
-  a game window is in front, so other programs (a chat, a browser) keep every key, and act on
-  the character whose game is in front. The game doesn't get a key the app uses; a letter or
-  digit alone can't be a hotkey. A combination another program already uses can't be set (the
-  card says so).
-- **Material Tank** tab: **Show a search box on the Material Tank** (on; for all characters). While
-  the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
-  of a name (several words: all of them must be in the name): it lists what matches, with the
-  page it's on, how many you have and the most the tank holds; the page you're on is green. The
-  top right says which page the tank shows. Escape clears it and gives the keyboard back to the
-  game. The first time after a login, the app needs a few seconds to find the tank's contents in
-  the game's memory. It only reads: it never clicks the tank or turns its pages.
-- **Price checker** tab, **Bazaar Post**: **Show a price check beside the Bazaar Post** (on; for all
-  characters). While
-  your Bazaar Post (Comm, Bazaar Post) is open, a panel sits beside it with two tabs.
-  **Buying**: a search box for any item (Enter checks the first match). **Selling**: the items in
-  your bazaar and those in your inventory, each with its icon and count, with a search box of its
-  own: type a part of a name to see where you have it (which box, the bazaar, the inventory). Only items that can be
-  traded and put in a bazaar are listed. **Check** opens the item on new-moon-bazaars.link in
-  your browser, with its price history, the median and what's on sale where. The panel opens on
-  the tab you used last. The panel sits on the left of the window (the game's item tooltips open to the
-  right), on the right only if there's no room. It also shows while you set up your bazaar. A
-  bazaar that isn't set up yet is read too.
-- **Price checker** tab, **Item Depository**: **Show a price check beside the Item Depository** (on). A small price-tag
-  button sits on the Item Depository List's title bar (or on a box's window while only that is
-  open); click it for the same panel, on the right of the list (the box windows' tooltips open to
-  the right, and they usually sit on its left). Click the button again to close it; it also
-  closes with the depository. It works while you talk to the depository's NPC too. Nothing is
-  read until you click it. Its **Selling** tab lists each of your boxes that holds something
-  that can go in a bazaar, by the name it has in the Item Depository List (until the app has
-  seen the list, they're Box 1 to Box 10), then your inventory. Amounts update on their own;
-  only an item coming or going redraws the list.
-- **The first time after the game starts**, the app needs 20 seconds or more to find your
-  bazaar's and depository's items in the game's memory (in the background; the lists say
-  "Looking for them" meanwhile). It remembers where while that game runs, so CLEAR-B starting
-  again (after an update, say) doesn't search again. Like the overlays' quick settings, the
-  panels take the keyboard while the cursor is on them, and the overlays stay. They only read;
-  they never click the game.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -337,7 +316,13 @@ Click a column in a buff's row:
 | **WHERE** | switch between *auto*, *bar*, *list* and *both* (see [The words](#the-words)) |
 | **REMIND** | keep it showing, greyed out, while it's off |
 
-### Repair tab
+### Tools tab
+
+A row of tools, each with its own page: **Repair**, **Auto Mixing**, **Teleporter**, **Gear
+Swapper**, **Bazaar Checker** and **Material Tank Lookup**. The Tools tab opens on the one you
+used last.
+
+### Repair
 
 **Repair All** puts a button next to *Repair* in any repair window. It repairs every item the
 window offers, one by one, and checks each payment.
@@ -388,9 +373,9 @@ you can answer yourself. The same goes for repair kits.
 **Never dropped, never sold.** CLEAR-B Overlay never drags an item out of your inventory (that
 drops it) and never sells anything. This is built in, not a setting: it can only click inside
 the repair window, the kit window and their confirm popups, and the only items it ever uses are
-repair kits. Auto mixing is held the same way (see the [Auto mixing tab](#auto-mixing-tab)). Anything else is refused before it reaches the game.
+repair kits. Auto mixing is held the same way (see the [Auto Mixing](#auto-mixing)). Anything else is refused before it reaches the game.
 
-### Auto mixing tab
+### Auto Mixing
 
 Repeats an Item Mix recipe on the character picked on the left until the ingredients run out, at
 about a second a mix: it opens Item Mix with the inventory's **Item Mix** button (or, if that
@@ -439,7 +424,7 @@ only while the buttons there are exactly *Use, Collate, Split, Drop, Details, Cl
 to Split, is never pressed. Mixing uses up the ingredients, and automation may be against your server's
 rules, so check them first.
 
-### Teleport tab
+### Teleporter
 
 The teleport hotbar: buttons over the game for the Ariadne's Thread destinations you use most. A
 click on one opens the Thread's *Choose Destination* list, scrolls to the place with the mouse
@@ -482,6 +467,106 @@ character's other overlays hide meanwhile. It never warps while Repair All or Au
 Before clicking, it checks the rows the window shows against the list (headings and places sit
 at different indents), and stops if they don't match; it clicks only inside the Choose
 Destination window.
+
+### Gear Swapper
+
+Your gear, saved as sets per character, put on with one click.
+
+- **Save current gear**: type a name, and the set is what you're wearing now (all 15 gear slots:
+  head, the two licenses, body, arms, underwear, feet, COMP, ring, the four accessories, weapon,
+  ammo). Each piece is the exact one you wear (a +3 isn't taken for a +0); if it's gone, the same
+  item will do. **Rename** (the set's name becomes a field: Enter keeps the new name, Escape the
+  old one) and **Delete**.
+- A set shows where each piece is now: **worn**, **in your bag**, **box: ...** (a depository box),
+  **in your bazaar**, or **not found**. Boxes are known once you've opened them since the game
+  started.
+- **Equip set**: what's worn stays; a piece in your bag is double-clicked (the game puts it on and
+  takes off what was in that slot; both stay in your bag). With pieces in depository boxes, in
+  this order: it asks you to open the item depository (talk to its NPC) and waits for its list;
+  opens each piece's box (a click on its row); drags the piece onto the bag slot of what you
+  wear in that slot (the two swap places), or double-clicks it out if nothing is worn there;
+  closes the depository (its ×); once the conversation is over, opens the inventory; and puts
+  everything on. A piece in your bazaar or not found is skipped, and the rest is put on; at the
+  end it says what was equipped and what wasn't, and why. Hands off while it runs. If a box's
+  window or the Item Depository List overlaps the inventory (or the list), it is moved first, by
+  its title bar, to the nearest free place; the inventory itself is never moved.
+- **Safety**: it only ever double-clicks pieces of the set in your bag or in a box, clicks a box's
+  row in the Item Depository List and the list's ×, and moves a piece from a box onto the bag. It never presses on the
+  inventory window to move anything out of it (the game's drop), and never stores anything by
+  dragging from the inventory (only a swap started on the box puts the worn piece there): the game must show the pointer over the box's slot before the button is pressed, and
+  its pointer position inside the bag slot before it is let go (else it goes back to the box).
+
+### Bazaar Checker
+
+- **Bazaar Post**: **Show a price check beside the Bazaar Post** (on; for all
+  characters). While
+  your Bazaar Post (Comm, Bazaar Post) is open, a panel sits beside it with two tabs.
+  **Buying**: a search box for any item (Enter checks the first match). **Selling**: the items in
+  your bazaar and those in your inventory, each with its icon and count, with a search box of its
+  own: type a part of a name to see where you have it (which box, the bazaar, the inventory). Only items that can be
+  traded and put in a bazaar are listed. Each item shows its price: *≈ 200k*, the median of
+  its sales, or *from 250k*, the cheapest on sale when there's no median. **Check** shows its
+  prices in the panel: the median and the middle half of the sales (all sales since
+  2026-10-11, modified items left out), how many sold and how many in the last 7 days, and
+  what's on sale now, cheapest per item first (the cheapest unmodified one in green): the price
+  each, the stack, the stall's title and whose it is, the zone and stall, how long it's been
+  there. **Open on website** opens the
+  item on new-moon-bazaars.link (its owner agreed to the app using its data), and **← Back**
+  goes back to the list. A listing's **Map** shows where its stall is, on the game's own map of
+  the zone (Shinjuku Babel, Community Area and Home III; a zone added later shows on a plain
+  background): every stall of that zone seen with something on sale (they're remembered, so the
+  map fills in as the prices update; grey dots, brighter for those with something on sale now),
+  that one marked in green, and, while you're in that zone, you in pink, live: an arrow the way you last
+  walked, a dashed line to the stall, and how far it is and which way (*About 3,700 away,
+  south-west of you*). Under it, how old the prices are (the site reads each zone of the game
+  every 15 minutes) and when the next update is due; the line turns pink when they're over 40
+  minutes old. The prices are fetched while a price panel is open, one file for every item,
+  and only when the site has new readings. The panel opens on
+  the tab you used last. The panel sits on the left of the window (the game's item tooltips open to the
+  right), on the right only if there's no room. It also shows while you set up your bazaar. A
+  bazaar that isn't set up yet is read too. Its **×** folds it into a small price-tag button on
+  the Bazaar Post's title bar; a click on the tag opens it again just as you left it (the same
+  tab, item or map).
+- **Item Depository**: **Show a price check beside the Item Depository** (on). A small price-tag
+  button sits on the Item Depository List's title bar (or on a box's window while only that is
+  open); click it for the same panel, on the right of the list (the box windows' tooltips open to
+  the right, and they usually sit on its left). Click the button again to close it; it also
+  closes with the depository. It works while you talk to the depository's NPC too. Nothing is
+  read until you click it. Its **Selling** tab lists each of your boxes that holds something
+  that can go in a bazaar, by the name it has in the Item Depository List (until the app has
+  seen the list, they're Box 1 to Box 10), then your inventory. Amounts update on their own;
+  only an item coming or going redraws the list.
+- **The first time after the game starts**, the app needs 20 seconds or more to find your
+  bazaar's and depository's items in the game's memory (in the background; the lists say
+  "Looking for them" meanwhile). It remembers where while that game runs, so CLEAR-B starting
+  again (after an update, say) doesn't search again. Like the overlays' quick settings, the
+  panels take the keyboard while the cursor is on them, and the overlays stay. Once you click
+  into a search box (here and on the Material Tank), it keeps the keyboard even with the cursor
+  elsewhere, until you click somewhere else (the game, say) or press Escape. They only read;
+  they never click the game.
+
+### Material Tank Lookup
+
+**Show a search box on the Material Tank** (on; for all characters). While
+the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
+of a name (several words: all of them must be in the name): it lists what matches, with the
+page it's on, how many you have and the most the tank holds; the page you're on is green. The
+top right says which page the tank shows. Escape clears it and gives the keyboard back to the
+game. The first time after a login, the app needs a few seconds to find the tank's contents in
+the game's memory. It only reads: it never clicks the tank or turns its pages.
+
+### Hotkeys tab
+
+For all characters. **Enable hotkeys for CLEAR-B** (off), then each key, with
+**Set** (press the combination; Escape cancels) and **None**. At first: **Ctrl+H** hide / show
+all overlays, **Ctrl+M** mute / unmute the app's sounds, **Ctrl+U** unlock / lock the overlays,
+**Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+F1** to
+**Ctrl+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
+set one (keys you hadn't changed from the old Shift+ ones become these). They work only while
+a game window is in front, so other programs (a chat, a browser) keep every key, and act on
+the character whose game is in front. The game doesn't get a key the app uses; a letter or
+digit alone can't be a hotkey. A combination another program already uses can't be set (the
+card says so).
 
 ### Settings tab
 
@@ -537,16 +622,25 @@ The app's own settings, the same for every character:
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
   want, every debuff on them; or, with **Merge SMT party window with the overlay** (on by default),
   those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.
-- **Teleport hotbar** (bottom middle, once it has places): see [Teleport tab](#teleport-tab).
+- **Teleport hotbar** (bottom middle, once it has places): see [Teleporter](#teleporter).
+- **Gear sets bar** (above the teleport hotbar, once you have a set): one icon per gear set, its
+  name under it; click one to put that set on (as **Equip set** does, see
+  [Gear Swapper](#gear-swapper)). Its header names the set under the pointer, says how it goes,
+  and then what it did. Its **⚙**: **Create quick set** (what you wear now, as a new set), and
+  for the picked set (with the ⚙ open, click a set on the bar to pick it) its name, its icon
+  (sword, demon, XP, digitalize, defense, luck, healing, star), **Overwrite** (the set becomes
+  what you wear now) and **Delete set** (click it twice). The bar shows your first 8 sets; the
+  Hotkeys tab has **Equip gear set 1** to **8** (no keys at first). While a set is being put
+  on, the other sets are dimmed and take no clicks; click the same set again to cancel it.
 
 Every overlay has a **⚙** on the right (in its header, or at the end of its first line): its quick
-settings. *Unlock to drag*, switch it on or off (the durability overlay: on the Repair tab only),
+settings. *Unlock to drag*, switch it on or off (the durability overlay: on Tools, Repair only),
 its sizes (width, icons, text). The buff list's ⚙ also lists your watched buffs to switch off
 for now (*ticked off*) and their **Remind** boxes, and the party frames' ⚙ your party buffs.
 **Drag a buff by its ≡** to change its place: the overlays show buffs in this order (the buff
 list, with the buffs that are just "on" still last; the rotation bar; the party frames). You and
 your partner each have your own order. The teleport hotbar's sets its picture size and how many
-per row. A click anywhere else closes the quick settings.
+per row; the gear sets bar's sets its icon size. A click anywhere else closes the quick settings.
 
 ## Questions
 
@@ -582,7 +676,7 @@ it does and how long it has left. Off in the Overlays tab: *Show what a buff doe
 at it* (for all characters).
 
 **The teleport hotbar says *Failed: ...*.** *no Ariadne's Thread in the inventory*: put one in
-your inventory (the main one, not Valuables), or tick the Ariadne skill in the Teleport tab.
+your inventory (the main one, not Valuables), or tick the Ariadne skill in Tools, Teleporter.
 *didn't open the destination list*: the Thread has expired, or the skill isn't on the key you
 picked. *isn't in this character's destination list*: this character hasn't unlocked that place.
 

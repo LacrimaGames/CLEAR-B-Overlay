@@ -1,0 +1,452 @@
+"""The Gear sets tab: quick equip's sets per character (equip.py), and the run that puts one on.
+
+Left: the character's sets, Save current gear (with a name), each set to pick. Right: the picked
+set's pieces, each with where it is now (worn, in the bag, in which depository box, in your
+bazaar, not found), read every 2 seconds while the tab shows; Equip set; Rename; Delete; and,
+after a run, what was equipped and what wasn't, and why.
+"""
+import logging
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from . import enchants, equip as E, safety as S, theme as T
+from .gear import _known_names
+
+log = logging.getLogger("equip")
+POLL_MS = 150
+READ_EVERY = 2.0
+STATUS = {E.WORN: ("worn", T.GREEN), E.BAG: ("in your bag", T.MUTED), E.BOX: ("box: {box}", T.ACCENT_HI),
+          E.POSTED: ("in your bazaar", T.PINK), E.MISSING: ("not found", T.RED)}
+
+
+def item_name(item):
+    return _known_names().get(str(item), f"Item {item}")
+
+
+def summary(report):
+    """(lines, failed) of a run's report: what was equipped, then each piece that wasn't, and why."""
+    on = [p for p, why in report if why is None and p.status == E.WORN]
+    done = [p for p, why in report if why is None and p.status != E.WORN]
+    failed = [(p, why) for p, why in report if why]
+    first = (f"Equipped {len(done)}" if done else "Nothing equipped" if failed else "Nothing needed equipping") + \
+        (f" · {len(on)} {'was' if len(on) == 1 else 'were'} on already" if on else "") + "."
+    return [first] + [f"✗ {item_name(p.item)}: {why}" for p, why in failed], failed
+
+
+class GearPage:
+    def __init__(self, app, parent):
+        self.app = app
+        self.q = queue.Queue()
+        self.running = None                  # the client while a run is under way
+        self.worn = {}                       # {pid: equip.Worn}
+        self.mems = {}                       # {pid: (Memory, Reads)}: the bag's own reading
+        self.picked = 0
+        self.renaming = None                 # the name field while a set is renamed
+        self.planned = None
+        self.read_at = 0.0
+        self.report = None
+        self.notify = None                   # while a run started from the gear sets bar: its say()
+        self.running_set = None              # the name of the set being put on
+        self.stopping = threading.Event()    # set: the run is cancelled (the same set clicked again)
+
+        self.frame, content = T.scrolled(parent)
+        row = tk.Frame(content, bg=T.BG)
+        row.pack(fill="both", expand=True)
+        row.columnconfigure(0, weight=2, uniform="g")
+        row.columnconfigure(1, weight=3, uniform="g")
+        left, right = tk.Frame(row, bg=T.BG), tk.Frame(row, bg=T.BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        body = app._section(left, "Gear Swapper", "Your gear, saved as sets: one click puts a set on. Pieces in "
+                                              "your bag are equipped; pieces in a depository box are taken "
+                                              "out first while the depository is open (what they replace "
+                                              "goes into the box). Missing pieces are skipped. Hands off "
+                                              "for the few seconds it takes.")
+        names = tk.Frame(body, bg=T.CARD)
+        names.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 4))
+        self.v_name = tk.StringVar()
+        ttk.Entry(names, textvariable=self.v_name, width=18).pack(side="left", fill="x", expand=True)
+        ttk.Button(names, text="Save current gear", style="Accent.TButton", command=self.save_current).pack(
+            side="left", padx=(6, 0))
+        self.sets_box = tk.Frame(body, bg=T.CARD)
+        self.sets_box.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        self.note = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
+        self.note.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        body.columnconfigure(0, weight=1)
+
+        self.detail = app._section(right, "Set", None)
+        head = tk.Frame(self.detail, bg=T.CARD)
+        head.grid(row=0, column=0, columnspan=4, sticky="ew")
+        for w in self.detail.grid_slaves(row=0):
+            if w is not head:
+                w.destroy()
+        self.title = T.label(head, "", font=T.FONT_HEAD)
+        self.title.pack(side="left")
+        ttk.Button(head, text="Delete", style="Small.TButton", command=self.delete).pack(side="right")
+        ttk.Button(head, text="Rename", style="Small.TButton", command=self.rename).pack(side="right", padx=(0, 6))
+        self.rows = tk.Frame(self.detail, bg=T.CARD)
+        self.rows.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        self.hint = T.paragraph(self.detail, "", fg=T.FAINT, font=T.FONT_SMALL)
+        self.hint.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        buttons = tk.Frame(self.detail, bg=T.CARD)
+        buttons.grid(row=4, column=0, columnspan=4, sticky="e", pady=(8, 0))
+        self.equip_button = ttk.Button(buttons, text="Equip set", style="Accent.TButton", command=self.equip)
+        self.equip_button.pack(side="right")
+        self.result = T.paragraph(self.detail, "", font=T.FONT_SMALL)
+        self.result.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        self.detail.columnconfigure(0, weight=1)
+        self.frame.after(POLL_MS, self.poll)
+
+    # ------------------------------------------------------------ the character's sets
+
+    def settings(self):
+        name = self.app.current
+        return self.app.char_settings(name) if name else {}
+
+    def sets(self):
+        return self.sets_of(self.app.current)
+
+    def sets_of(self, name):
+        """The sets of character `name`: the very list kept in its settings, the same dicts every
+        time (so a change made through one, the gear sets bar's ⚙ say, is kept). Checked once."""
+        if not name:
+            return []
+        s = self.app.char_settings(name)
+        sets = s.get("gear_sets", [])
+        checked = self.__dict__.setdefault("checked_sets", {})
+        if checked.get(name) is not sets:
+            sets = s["gear_sets"] = E.clean_sets(sets)
+            checked[name] = sets
+        return sets
+
+    def save_worn(self, client, name=None, icon=E.DEFAULT_ICON, index=None):
+        """Save what `client`'s character wears now as a new set (`index` None) or into set
+        `index` (Overwrite). Returns what to say."""
+        try:
+            worn, bag, _, _ = self._read(client)
+        except Exception as e:
+            return f"Can't read your gear: {e}"
+        if worn is None:
+            return "Finding your worn gear in the game (the first time takes a moment): try again in a few seconds."
+        sets = self.sets_of(client.name)
+        if index is None:
+            if len(sets) >= E.MOST_SETS:
+                return f"At most {E.MOST_SETS} sets: delete one first."
+            name = name or f"Set {len(sets) + 1}"
+            sets.append(E.set_from_worn(name, worn, bag, icon))
+            said = f"Saved {name}: {len(sets[-1]['pieces'])} pieces."
+        else:
+            if not 0 <= index < len(sets):
+                return "That set is gone."
+            old = sets[index]
+            sets[index] = E.set_from_worn(old["name"], worn, bag, old.get("icon", icon))
+            said = f"{old['name']} now holds what you wear: {len(sets[index]['pieces'])} pieces."
+        self.app.save_settings()
+        if client.name == self.app.current:
+            self.planned, self.report, self.read_at = None, None, 0.0
+            self.show_sets()
+            self.show_set()
+        return said
+
+    def delete_set(self, name, index):
+        sets = self.sets_of(name)
+        if not 0 <= index < len(sets):
+            return ""
+        gone = sets.pop(index)
+        self.app.save_settings()
+        if name == self.app.current:
+            self.picked = min(self.picked, max(0, len(sets) - 1))
+            self.load()
+        return f"Deleted {gone['name']}."
+
+    def client(self):
+        return next((c for c in list(self.app.clients.values()) if c.name and c.name == self.app.current), None)
+
+    def load(self):
+        """Another character picked (or its settings loaded): show its sets."""
+        self.picked, self.planned, self.report, self.read_at = 0, None, None, 0.0
+        self.show_sets()
+        self.show_set()
+
+    def show_sets(self):
+        for w in self.sets_box.winfo_children():
+            w.destroy()
+        sets = self.sets()
+        if not sets:
+            T.label(self.sets_box, "No sets yet: put on a set of gear in the game, name it above and save it.",
+                    fg=T.FAINT, wraplength=260, justify="left").pack(anchor="w")
+        for i, s in enumerate(sets):
+            row = T.label(self.sets_box, f"{s['name']}  ·  {len(s['pieces'])} pieces", anchor="w", cursor="hand2",
+                          bg=T.CARD_HI if i == self.picked else T.CARD, padx=8, pady=5)
+            row.pack(fill="x", pady=1)
+            row.bind("<Button-1>", lambda e, k=i: self.pick(k))
+
+    def pick(self, i):
+        self.picked, self.planned, self.report, self.read_at = i, None, None, 0.0
+        self.show_sets()
+        self.show_set()
+
+    def current_set(self):
+        sets = self.sets()
+        return sets[self.picked] if 0 <= self.picked < len(sets) else None
+
+    def _read(self, client):
+        """(worn, bag, boxes, posted) of `client` now; worn None while it's being found."""
+        from .bundle import memory as M, reads as RD
+        if client.pid not in self.mems:
+            mem = M.Memory(client.pid)
+            self.mems[client.pid] = (mem, RD.Reads(mem))
+        mem, reads = self.mems[client.pid]
+        bag = E.read_bag(reads, mem)
+        worn_reader = self.worn.setdefault(client.pid, E.Worn(client))
+        worn = worn_reader.read({p.instance for p in bag.values()})
+        prices = getattr(client, "prices", None)
+        post = getattr(prices, "post", None)
+        boxes = post.boxes(full=True) if post else None
+        if boxes is not None and not any(boxes) and self.app.tab == "gear":
+            post.look_again()        # (only the game's empty look-alike found so far: look for yours)
+        posted = (post.items() or []) if post else []
+        return worn, bag, boxes, posted
+
+    def save_current(self):
+        client = self.client()
+        if client is None:
+            return self._say("Log in with this character first.")
+        before = len(self.sets())
+        said = self.save_worn(client, self.v_name.get().strip() or None)
+        if len(self.sets()) > before:
+            self.v_name.set("")
+            self.pick(len(self.sets()) - 1)
+        self._say(said)
+
+    def rename(self):
+        """The set's title becomes a name field: Enter keeps the new name, Escape the old one."""
+        s = self.current_set()
+        if s is None or self.renaming is not None:
+            return
+        var = tk.StringVar(value=s["name"])
+        field = ttk.Entry(self.title.master, textvariable=var, width=24)
+        self.title.pack_forget()
+        field.pack(side="left")
+        field.focus_set()
+        field.select_range(0, "end")
+        self.renaming = field
+
+        def done(keep):
+            if self.renaming is not field:
+                return
+            name = var.get().strip()[:40]
+            self.renaming = None
+            field.destroy()
+            self.title.pack(side="left")
+            if keep and name:
+                self.current_set()["name"] = name
+                self.app.save_settings()
+                self.show_sets()
+            self.show_set()
+        field.bind("<Return>", lambda e: done(True))
+        field.bind("<KP_Enter>", lambda e: done(True))
+        field.bind("<Escape>", lambda e: done(False))
+        field.bind("<FocusOut>", lambda e: done(True))
+
+    def delete(self):
+        said = self.delete_set(self.app.current, self.picked)
+        if said:
+            self._say(said)
+
+    def _say(self, text):
+        self.note.configure(text=text)
+
+    # ------------------------------------------------------------ the picked set
+
+    def box_name(self, box, name=None):
+        settings = self.app.char_settings(name) if name else self.settings()
+        names = settings.get("depository_boxes") or []
+        return names[box] if box < len(names) else f"Box {box + 1}"
+
+    def show_set(self):
+        for w in self.rows.winfo_children():
+            w.destroy()
+        s = self.current_set()
+        self.title.configure(text=s["name"] if s else "No set picked")
+        if s is None:
+            self.hint.configure(text="")
+            return
+        planned = {p.gear_slot: p for p in self.planned or ()}
+        for r, (gear_slot, item, instance, tarot, soul) in enumerate(sorted(s["pieces"])):
+            T.label(self.rows, E.GEAR_SLOTS[gear_slot], fg=T.MUTED).grid(row=r, column=0, sticky="nw", pady=1)
+            T.label(self.rows, enchants.full_name(item_name(item), tarot, soul), anchor="w", justify="left",
+                    wraplength=260).grid(row=r, column=1, sticky="w", padx=(10, 0))
+            p = planned.get(gear_slot)
+            if p is None:
+                text, color = ("…", T.FAINT)
+            else:
+                text, color = STATUS[p.status]
+                text = text.format(box=self.box_name(p.box) if p.box is not None else "")
+                if p.note and p.status in (E.BAG, E.BOX):
+                    text, color = text + " (other tarot/soul stone)", T.PINK
+            T.label(self.rows, text, fg=color).grid(row=r, column=2, sticky="ne", padx=(10, 0))
+        self.rows.columnconfigure(1, weight=1)
+        self.hint.configure(text=self._hint())
+        self._show_report()
+
+    def _hint(self):
+        if self.planned is None:
+            client = self.client()
+            return ("Log in with this character to see where each piece is." if client is None else
+                    "Looking at your gear…")
+        boxed = [p for p in self.planned if p.status == E.BOX]
+        cant = [p for p in self.planned if p.status in (E.POSTED, E.MISSING)]
+        todo = [p for p in self.planned if p.status in (E.BAG, E.BOX)]
+        parts = []
+        if not todo:
+            parts.append("All of it is on already." if not cant else "Nothing here to put on.")
+        if boxed:
+            parts.append(f"{len(boxed)} from the depository: keep it open (and its Item Depository List).")
+        if cant:
+            parts.append(f"{len(cant)} can't be equipped: the rest will be.")
+        parts.append("The depository's boxes are known once you've opened them since the game started.")
+        return " ".join(parts)
+
+    def _show_report(self):
+        if not self.report:
+            self.result.configure(text="")
+            return
+        lines, failed = summary(self.report)
+        self.result.configure(text="\n".join(lines), fg=T.RED if failed else T.GREEN)
+
+    # ------------------------------------------------------------ equipping
+
+    def equip(self, client=None, s=None, notify=None):
+        """Put set `s` on `client`'s character (by default: the tab's character and picked set).
+        `notify(text, failed)` (the gear sets bar's) hears how it goes, and the result."""
+        if client is None:
+            client, s = self.client(), self.current_set()
+        say = notify or (lambda text, failed=False: self._say(text))
+        if client is None or s is None:
+            return say("Log in with this character, and pick a set.", True)
+        for busy, why in ((self.running is not None, "Already equipping"),
+                          (getattr(self.app, "busy", None) is not None, "Repair All is running"),
+                          (self.app.mixer.busy(), "Auto mixing is running"),
+                          (self.app.teleports.busy(), "A warp is under way")):
+            if busy:
+                return say(why, True)
+        try:
+            worn, bag, boxes, posted = self._read(client)
+        except Exception as e:
+            return say(f"Can't read your gear: {e}", True)
+        if worn is None and self.worn[client.pid].none_found():
+            worn = {}                    # (nothing worn to find the list by: so nothing is worn)
+            log.info("quick equip: no worn gear found: equipping as if nothing is worn")
+        if worn is None:
+            return say("Finding your worn gear in the game (the first time takes a moment): try again in a "
+                       "few seconds.", True)
+        planned = E.plan(s["pieces"], worn, bag, boxes, posted)
+        if not any(p.status in (E.BAG, E.BOX) for p in planned):
+            if client.name == self.app.current and s is self.current_set():
+                self.planned = planned
+                self.show_set()
+            cant = [p for p in planned if p.status in (E.POSTED, E.MISSING)]
+            return say(f"{s['name']}: {len(cant)} piece(s) can't be had" if cant else f"{s['name']} is on already",
+                       bool(cant))
+        self.running = client
+        self.stopping = stop = threading.Event()
+        self.running_set = s["name"]
+        self.notify = notify
+        self.equip_button.state(["disabled"])
+        names = [self.box_name(b, client.name) for b in range(10)]
+        q, pid, worn_reader = self.q, client.pid, self.worn[client.pid]
+        heads = {"head": worn_reader.head}
+        holders = list(getattr(getattr(client, "prices", None), "post", None).holders or [])
+
+        def work():
+            from .bundle import game as G, memory as M, reads as RD
+            from .bazaar import read_boxes
+            from .repair import kits as KITS
+            own = M.Memory(pid)
+            own_reads = RD.Reads(own)
+
+            def box_item(box, slot):
+                for h in holders:
+                    try:
+                        got = read_boxes(own, h)
+                    except Exception:
+                        got = None
+                    if got and any(got):
+                        return next((item for s_, item, _ in got[box] if s_ == slot), None)
+                return None
+            try:
+                with S.EquipGame(G.Game(pid)) as g:
+                    g.begin_command()
+                    # (the inventory is opened by the run, once out of the depository: while
+                    # it is open, its own Inventory window shows instead)
+                    inp = S.equip_input(g, box_item)
+                    def worn_read():
+                        # (nothing was worn: the list is found once the first piece is on)
+                        if heads["head"] is None:
+                            bag_now = E.read_bag(own_reads, own)
+                            heads["head"] = E.find_worn_head(pid, own, {p.instance for p in bag_now.values()})
+                            if heads["head"] is None:
+                                return {}
+                            worn_reader.head = heads["head"]
+                        return E.walk_worn(own, heads["head"]) or {}
+                    report = E.run(g, inp, planned, worn_read,
+                                   lambda: E.read_bag(own_reads, own), names,
+                                   progress=lambda text: q.put(("say", text)),
+                                   open_inventory=lambda: KITS.open_inventory(g), stop=stop.is_set)
+            except Exception as e:
+                log.exception("quick equip stopped")
+                report = [(p, f"stopped: {e}") for p in planned if p.status in (E.BAG, E.BOX)]
+            finally:
+                try:
+                    own.close()
+                except Exception:
+                    pass
+            q.put(("done", report))
+
+        self._say("Equipping, hands off…")
+        threading.Thread(target=work, name="quick equip", daemon=True).start()
+
+    def cancel(self):
+        """Cancel the run under way: it stops before its next step (a drag under way still lets go
+        where it's safe)."""
+        if self.running is not None:
+            self.stopping.set()
+
+    def poll(self):
+        try:
+            while True:
+                kind, *data = self.q.get_nowait()
+                if kind == "say":
+                    self._say(data[0])
+                    if self.notify:
+                        self.notify(data[0], False)
+                elif kind == "done":
+                    client = self.running
+                    self.running, self.running_set = None, None
+                    self.equip_button.state(["!disabled"])
+                    self.report = data[0] if client is not None and client.name == self.app.current else None
+                    self._say("")
+                    self.read_at = 0.0
+                    if self.notify:
+                        lines, failed = summary(data[0])
+                        self.notify(lines[0] if not failed else lines[0] + " " + lines[1], bool(failed))
+                        self.notify = None
+        except queue.Empty:
+            pass
+        if self.app.tab == "gear" and self.running is None and self.renaming is None and \
+                time.monotonic() - self.read_at >= READ_EVERY:
+            self.read_at = time.monotonic()
+            client, s = self.client(), self.current_set()
+            if client is not None and s is not None:
+                try:
+                    worn, bag, boxes, posted = self._read(client)
+                    self.planned = E.plan(s["pieces"], worn, bag, boxes, posted) if worn is not None else None
+                except Exception as e:
+                    log.debug("gear sets: can't read: %s", e)
+                    self.planned = None
+            self.show_set()
+        self.frame.after(POLL_MS, self.poll)

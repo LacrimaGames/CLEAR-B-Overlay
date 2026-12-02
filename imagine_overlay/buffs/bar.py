@@ -10,10 +10,10 @@ sizes.
 import math
 
 from .. import cooldowns as CD
-from ..overlays.floating import COLORS, Floating, seconds_text
+from ..overlays.floating import COLORS, Floating, seconds_text, warn_colors
 from .presets import in_rotation
 
-GLOW_BELOW = 3.0          # seconds: the icon's frame turns red and blinks
+GLOW_BELOW = 3.0          # seconds: a short buff blinks at first (its own setting: short_critical_seconds)
 SOON = 3.0                # seconds: a skill's cooldown is nearly over (orange)
 PAD, GAP = 6, 8
 
@@ -126,17 +126,18 @@ class RotationBar(Floating):
             for row in rows:
                 ix = x + (cell - GAP - icon) // 2
                 on = row.state != "missing"
-                warn = self.limits()[1]
-                long_ = row.full is not None and row.full > warn       # (short ones would always be orange)
-                self.icon(c, row.sid, ix, y, icon, row.left if on else None, on, small, GLOW_BELOW,
-                          warn_at=warn if long_ else None)
+                critical, warn, short = self.limits(row.sid, row.full)
+                # (a long one: never orange for a warning longer than it lasts)
+                long_ = short or (row.full is not None and row.full > warn)
+                self.icon(c, row.sid, ix, y, icon, row.left if on else None, on, small, critical,
+                          warn_at=warn if long_ else None, short=short)
                 frac = row.fraction
                 if on and frac is not None:
                     by = y + icon + 2
                     c.create_rectangle(ix, by, ix + icon, by + 3, fill=COLORS["bar_bg"], outline="")
-                    glow = row.left is not None and row.left <= GLOW_BELOW
+                    glow = row.left is not None and row.left <= critical
                     c.create_rectangle(ix, by, ix + icon * frac, by + 3,
-                                       fill=COLORS["blink"] if glow else COLORS["ok"], outline="")
+                                       fill=warn_colors(short)[0] if glow else COLORS["ok"], outline="")
                 x += cell
             if who == "partner":
                 self.text(c, PAD + 4, y + 6, "P", COLORS["text"], self.font(8, True))

@@ -53,6 +53,7 @@ from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, preview
 from .teleport import places as TP
 from .tank import TankSearch
 from .bazaar import DepositoryCheck, PriceCheck
+from .equip_page import GearPage
 from .mixer.page import MixerPage
 from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
@@ -81,9 +82,9 @@ GLOBAL_DEFAULTS = {
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
-    "hotkeys_on": False,               # the app's own hotkeys (Overlays, Hotkeys tab; hotkeys.py)
-    "tank_search": True,                # a search box on the game's Material Tank (Overlays, Material Tank tab; tank.py)
-    "bazaar_price_check": True,        # a price check beside the Bazaar Post (Overlays, Price checker tab; bazaar.py)
+    "hotkeys_on": False,               # the app's own hotkeys (Hotkeys tab; hotkeys.py)
+    "tank_search": True,                # a search box on the game's Material Tank (Tools, Material Tank Lookup; tank.py)
+    "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
     "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
@@ -94,12 +95,16 @@ GLOBAL_DEFAULTS = {
     "windows_sound_ended": "SystemExclamation", # ... and for one that has run out
     "color_warn": "",                  # the colour of buffs running low ("": the overlays' own, orange)
     "color_blink": "",                 # ... and of those about to end, blinking ("": red)
+    "color_short_warn": "",            # the same two for short buffs and debuffs (Rotation bar tab)
+    "color_short_blink": "",
     "easter_egg": False,               # a falling metal pipe when your character or demon dies (easter_egg.py)
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
     # every client's overlays show while any game client is in front (for two monitors)
     "overlays_all_clients": False,
+    "active_characters": [],   # the (at most two) characters with overlays and features (slots.py)
+    "active_chosen": False,    # the list was set up (from the two played last, for settings from before)
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -117,6 +122,8 @@ CHARACTER_DEFAULTS = {
     "level": 0,                # the character's level, as last seen in game (0: not seen yet)
     "bar_enabled": True,       # short buffs go to the rotation bar
     "bar_max_seconds": 60,     # "short": a full duration up to this
+    "short_warn_seconds": 10,  # short buffs and debuffs: orange at and below (seconds) ...
+    "short_critical_seconds": 3,   # ... red and blinking at and below (seconds)
     "bar_position": [],        # [dx, dy] of the bar from the client's bottom centre; [] = default
     "buff_place": {},          # {"status ID": "bar" | "list" | "both"}: chosen by hand, over the rule
     "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
@@ -141,6 +148,7 @@ CHARACTER_DEFAULTS = {
     "party_focus_hp": False,   # ... and each member's HP in big numbers over the game's own row
     "party_names": False,      # the party frames' buffs with their names
     "target_names": False,     # the target frame's effects with their names, one per line
+    "target_debuffs": True,    # the target frame shows debuffs (off: only its other effects)
     "target_style": "slim",    # the target frame's look: "slim", "cast" (on top) or "minimal"
     "cooldown_enabled": True,  # the rotation bar's skill row: the tracked skills' cooldowns (cooldowns.py)
     "repair_button": True,     # the Repair All button in repair windows (Repair tab)
@@ -158,6 +166,9 @@ CHARACTER_DEFAULTS = {
     "teleport_key_name": "",   # how its key is shown ("=", "Num 1"), for one pressed by its key code
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
+    "depository_boxes": [],    # the depository boxes' names, top to bottom (as last seen in the game)
+    "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
+    "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -218,6 +229,15 @@ def _clean(key, value):
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")) or key == "cooldown_skills":
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
+    if key == "gear_sets":
+        from .equip import clean_sets
+        return clean_sets(value)
+    if key == "gear_sets_position":
+        return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
+    if key == "active_characters":
+        return list(dict.fromkeys(str(v) for v in value if isinstance(v, str)))[:SL.SLOTS]
+    if key == "depository_boxes":
+        return [v[:40] for v in value if isinstance(v, str)][:10]
     if key == "buff_place":
         return {str(k): v for k, v in value.items()
                 if str(k).isdigit() and isinstance(v, str) and v in ("bar", "list", "both")}
@@ -297,6 +317,11 @@ def load_settings():
     for s in settings["characters"].values():        # newer class presets: given once
         if s["classes_asked"] and s["presets_version"] < P.PRESETS_VERSION:
             P.apply_classes(s, s["classes"], s["classes_demon"])
+    if not settings["active_chosen"]:                # (settings from before: the two played last)
+        chars = settings["characters"]
+        settings["active_characters"] = sorted(SL.in_slots(chars), key=lambda n: -int(chars[n].get("last_seen") or 0))
+        settings["active_chosen"] = True
+    settings["active_characters"] = [n for n in settings["active_characters"] if n in settings["characters"]]
     return settings
 
 
@@ -540,24 +565,56 @@ class App:
 
     def char_settings(self, name):
         """The settings of character `name`, created from the starting settings the first time,
-        while a character slot is free (slots.py). Without one: the defaults, not kept."""
+        while a place is free (slots.py: four), active if one of the two active slots is free.
+        Without a place: the defaults, not kept."""
         if not name:
             return copy.deepcopy(CHARACTER_DEFAULTS)
         characters = self.settings["characters"]
         if name not in characters:
-            if len(characters) >= SL.SLOTS:
+            if len(characters) >= SL.MOST:
                 return copy.deepcopy(CHARACTER_DEFAULTS)
             characters[name] = copy.deepcopy(self.settings["new_character"])
             characters[name].update({k: copy.deepcopy(CHARACTER_DEFAULTS[k]) for k in NEW_CHARACTER_KEYS})
+            active = self.active_list()
+            if len(active) < SL.SLOTS:
+                active.append(name)
             self.save_settings()
         return characters[name]
+
+    def active_list(self):
+        """The settings' list of the active characters (changed in place by slots.make_active, lock)."""
+        if "active_characters" not in self.settings or not isinstance(self.settings["active_characters"], list):
+            self.settings["active_characters"] = sorted(SL.in_slots(self.settings["characters"]))
+        return self.settings["active_characters"]
+
+    def is_locked(self, name):
+        """Whether registered character `name` is locked (not one of the two active ones)."""
+        return bool(name) and name in self.settings["characters"] and not self.allowed(name)
+
+    def set_active(self, name, instead=None):
+        """Make `name` active (in place of `instead` when both slots are taken): its overlays and
+        features start, `instead`'s stop at once (logged in or not)."""
+        if SL.make_active(self.active_list(), name, instead):
+            log.info("a character made active%s", " in place of another" if instead else "")
+            self.save_settings()
+        self._refresh_view()
+        self._layout()
+
+    def lock_character(self, name):
+        """Lock `name`: no overlays or features (they stop at once if it's logged in), its settings
+        can't be changed, until it is made active again."""
+        if SL.lock(self.active_list(), name):
+            log.info("a character locked")
+            self.save_settings()
+        self._refresh_view()
+        self._layout()
 
     def live_names(self):
         return {c.name for c in self.clients.values() if c.name}
 
     def allowed(self, name):
         """Whether `name` has a character slot (or can take a free one): overlays and features."""
-        return SL.allowed(self.settings["characters"], name, self.live_names())
+        return SL.allowed(self.settings["characters"], name, self.live_names(), self.active_list())
 
     def save_settings(self):
         try:
@@ -605,13 +662,21 @@ class App:
         tabs = tk.Frame(main, bg=T.BG)
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
-        for key, text in (("home", "Dashboard"), ("overlays", "Overlays"),
-                          ("repair", "Repair"), ("mixing", "Auto mixing"), ("teleport", "Teleport"),
-                          ("settings", "Settings")):
+        for key, text in self.TOP_TABS:
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tab_buttons[key] = b
+        # the Tools tab: a row of its own tools, each one's page under it
+        self.tools_bar = tk.Frame(main, bg=T.BG)
+        self.tool_buttons = {}
+        for key, text in self.TOOL_TABS:
+            b = tk.Label(self.tools_bar, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4,
+                         cursor="hand2")
+            b.pack(side="left", padx=(0, 4))
+            b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
+            self.tool_buttons[key] = b
+        self.tool = self.TOOL_TABS[0][0]          # (the tool the Tools tab opens on: the last one shown)
         self.ov_vars = {}                 # settings shown on the Overlays tab
         self.enable_groups = {}           # {"Enable ..." settings key: the widgets it greys out}
         self.dashboard = Dashboard(self, main)
@@ -620,7 +685,10 @@ class App:
         self.mixer = MixerPage(self, main)
         self.teleports = TeleportPage(self, main)
         self.pages["teleport"] = self.teleports.frame
+        self.gear = GearPage(self, main)
+        self.pages["gear"] = self.gear.frame
         self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
+        self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
         self._show_tab("home")
@@ -913,17 +981,62 @@ class App:
 
     # ------------------------------------------------------------ showing a character
 
+    # the tabs along the top; Tools: a row of tools, each its own page
+    TOP_TABS = (("home", "Dashboard"), ("overlays", "Overlays"), ("tools", "Tools"), ("hotkeys", "Hotkeys"),
+                ("settings", "Settings"))
+    TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
+                 ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"))
+    TOOLS = tuple(k for k, _ in TOOL_TABS)
+
     def _show_tab(self, key):
+        """Show a page: a top tab's, or a tool's ("tools": the tool shown last)."""
+        if key == "tools":
+            key = self.tool
+        if key in self.TOOLS:
+            self.tool = key
         self.tab = key
+        top = "tools" if key in self.TOOLS else key
         for k, b in self.tab_buttons.items():
+            b.configure(bg=T.ACCENT_SOFT if k == top else T.BG, fg=T.TEXT if k == top else T.MUTED)
+        for k, b in self.tool_buttons.items():
             b.configure(bg=T.ACCENT_SOFT if k == key else T.BG, fg=T.TEXT if k == key else T.MUTED)
         self._layout()
+
+    def _show_locked(self, name):
+        """A locked character's page: why, and buttons to make it active (in place of one of the
+        active two)."""
+        frame = getattr(self, "locked_page", None)
+        if frame is None:
+            frame = self.locked_page = tk.Frame(self.empty.master, bg=T.BG)
+        for w in frame.winfo_children():
+            w.destroy()
+        frame.pack(fill="both", expand=True, pady=20)
+        T.label(frame, f"{name} is locked", bg=T.BG, font=T.FONT_HEAD).pack(anchor="w")
+        T.label(frame, f"CLEAR-B Overlay keeps up to {SL.MOST} characters, and works with {SL.SLOTS} of them "
+                       f"at a time: only two characters may be logged in at once. {name} gets no overlays and "
+                       f"no other features while it is locked, and its settings can't be changed.",
+                bg=T.BG, fg=T.MUTED, wraplength=520, justify="left").pack(anchor="w", pady=(8, 12))
+        active = [n for n in self.active_list() if n in self.settings["characters"]]
+        if len(active) < SL.SLOTS:
+            ttk.Button(frame, text=f"Make {name} active", style="Accent.TButton",
+                       command=lambda: self.set_active(name)).pack(anchor="w")
+        else:
+            for other in active:
+                ttk.Button(frame, text=f"Make {name} active, lock {other}", style="Ghost.TButton",
+                           command=lambda o=other: self.set_active(name, o)).pack(anchor="w", pady=2)
 
     def _layout(self):
         for page in self.pages.values():
             page.pack_forget()
+        self.tools_bar.pack_forget()
         self.empty.pack_forget()
-        if self.current or self.tab == "settings":           # the app's settings need no character
+        if getattr(self, "locked_page", None) is not None:
+            self.locked_page.pack_forget()
+        if self.current and self.tab != "settings" and self.is_locked(self.current):
+            self._show_locked(self.current)          # (no settings to change while locked)
+        elif self.current or self.tab == "settings":           # the app's settings need no character
+            if self.tab in self.TOOLS:
+                self.tools_bar.pack(fill="x", pady=(0, 10))
             self.pages[self.tab].pack(fill="both", expand=True)
             if self.tab == "home":
                 self.root.after_idle(self.dashboard.refresh)
@@ -947,6 +1060,7 @@ class App:
         self.v_kits_most.set(str(s["kits_most"]))
         self._show_sounds()
         self.teleports.load()
+        self.gear.load()
         self._refresh_view()
         self._layout()
 
@@ -1003,7 +1117,7 @@ class App:
                 self._select(names[0])
             else:
                 self._layout()
-        have = SL.in_slots(self.settings["characters"], live)
+        have = SL.active_of(self.settings["characters"], self.active_list(), live)
         for name, row in self.char_rows.items():
             selected, online, locked = name == self.current, name in live, name not in have
             bg = T.ACCENT_SOFT if selected else T.SIDEBAR
@@ -1011,7 +1125,8 @@ class App:
                 w.configure(bg=bg)
             row["bar"].configure(bg=T.ACCENT_HI if selected else T.SIDEBAR)
             row["dot"].configure(fg=T.FAINT if locked else T.GREEN if online else T.FAINT)
-            row["sub"].configure(text=("locked: no slot" if locked else "in game" if online else "offline"))
+            row["sub"].configure(text=("locked" + (" · in game" if online else "") if locked else
+                                       "in game" if online else "offline"))
 
     def _leave_row(self, row, bin_):
         """The ✕ hides once the cursor is off the row (not just onto one of its parts)."""
@@ -1024,6 +1139,16 @@ class App:
 
     def _character_menu(self, e, name):
         menu = tk.Menu(self.root, tearoff=0)
+        active = [n for n in self.active_list() if n in self.settings["characters"]]
+        if name in active:
+            menu.add_command(label=f"Lock {name}", command=lambda: self.lock_character(name))
+        elif len(active) < SL.SLOTS:
+            menu.add_command(label=f"Make {name} active", command=lambda: self.set_active(name))
+        else:
+            for other in active:
+                menu.add_command(label=f"Make {name} active, lock {other}",
+                                 command=lambda o=other: self.set_active(name, o))
+        menu.add_separator()
         menu.add_command(label=f"Delete {name}...", command=lambda: self._delete_character(name))
         try:
             menu.tk_popup(e.x_root, e.y_root)
@@ -1046,6 +1171,8 @@ class App:
                 icon="warning", default="no", parent=parent):
             return False
         self.settings["characters"].pop(name, None)
+        if isinstance(self.settings.get("active_characters"), list):
+            SL.lock(self.settings["active_characters"], name)
         self.save_settings()
         casts = getattr(self, "casts", None)
         if casts is not None:
@@ -1082,7 +1209,7 @@ class App:
         else:
             self.h_dot.configure(fg=T.FAINT)
             self.h_status.configure(text="Not in game" if self.allowed(name) else
-                                    "Locked: no character slot (two characters at most)")
+                                    "Locked: not one of your two active characters")
             partner = None
         if partner:
             pname, plevel = partner
@@ -1248,11 +1375,15 @@ class App:
         ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
          [("bar_enabled", "check", "Enable rotation bar"),
           ("bar_max_seconds", "number", "Buffs up to (seconds) are counted as rotation buffs"),
+          ("", "header", "Short buffs and debuffs (every overlay)"),
+          ("short_warn_seconds", "threshold", ("short_warn", "Warning at and below", "seconds")),
+          ("short_critical_seconds", "threshold", ("short_blink", "Blinks at and below", "seconds")),
           ("", "header", INACTIVE),
           ("off_bar", "mode", "My buffs that are inactive")]),
         ("Target frame", "Your target's name, HP and every effect on it; hover an effect for what it does.",
          [("target_enabled", "check", "Enable target overlay"), ("target_style", "choice", "Style"),
           ("target_names", "check", "Show (de)buff names"),
+          ("target_debuffs", "check", "Show debuffs"),
           ("target_affinities", "check", "Enable Reflect, Drain and Weakness display"),
           ("target_casts", "check", "Enable enemy's casting bar"),
           ("", "header", INACTIVE),
@@ -1295,10 +1426,10 @@ class App:
                 e.bind("<FocusOut>", lambda _, k=key: self._save_overlay(k))
                 e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
                 T.label(line, unit, fg=T.MUTED).pack(side="left", padx=(6, 0))
-                if color_key == "blink":
+                if color_key in ("blink", "short_blink"):
                     link = T.label(line, "default colours", fg=T.FAINT, font=T.FONT_SMALL, cursor="hand2")
                     link.pack(side="left", padx=(14, 0))
-                    link.bind("<Button-1>", lambda e: self._default_colors())
+                    link.bind("<Button-1>", lambda e, k=color_key: self._default_colors(k))
                 self.ov_vars[key] = ("number", var)
                 continue
             elif kind in ("mode", "choice"):
@@ -1336,8 +1467,7 @@ class App:
 
     # its own tabs: one per overlay (its settings, and a preview of it), and General
     OVERLAY_TABS = (("general", "General"), ("buffs", "Buffs"), ("list", "Buff list"), ("bar", "Rotation bar"),
-                    ("target", "Target frame"), ("party", "Party frames"), ("hotkeys", "Hotkeys"),
-                    ("tank", "Material Tank"), ("prices", "Price checker"))
+                    ("target", "Target frame"), ("party", "Party frames"))
     PREVIEW_TABS = ("list", "bar", "target", "party")     # (their cards: OVERLAY_CARDS, in this order)
 
     def _build_overlays_page(self, parent):
@@ -1375,14 +1505,16 @@ class App:
             self.ov_pages[key] = sub
         general = tk.Frame(holder, bg=T.BG)
         self.ov_pages["general"] = general
-        columns = {}                                 # Hotkeys, Material Tank, Price checker: a card each
+        # Hotkeys (a tab of its own), Material Tank and Price checker (tools): a page each, a card
+        # in its left half (built here, with the rest of the Overlays tab's settings)
+        columns, self.own_pages = {}, {}
         for key in ("hotkeys", "tank", "prices"):
-            tab = tk.Frame(holder, bg=T.BG)               # (not "page": that's the page this returns)
-            tab.columnconfigure(0, weight=1, uniform="c")
-            tab.columnconfigure(1, weight=1, uniform="c")
-            columns[key] = tk.Frame(tab, bg=T.BG)
+            own, inner = T.scrolled(parent)               # (not "page": that's the page this returns)
+            inner.columnconfigure(0, weight=1, uniform="c")
+            inner.columnconfigure(1, weight=1, uniform="c")
+            columns[key] = tk.Frame(inner, bg=T.BG)
             columns[key].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-            self.ov_pages[key] = tab
+            self.own_pages[key] = own
         for key, name in self.OVERLAY_TABS:
             b = tk.Label(bar, text=name, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4, cursor="hand2")
             b.pack(side="left", padx=(0, 4))
@@ -1471,7 +1603,7 @@ class App:
 
     def _show_colors(self):
         warn, blink = LOOK.default_colors(self.settings.get("colorblind", False))
-        for key, default in (("warn", warn), ("blink", blink)):
+        for key, default in (("warn", warn), ("blink", blink), ("short_warn", warn), ("short_blink", blink)):
             swatch = self.color_swatches.get(key)
             if swatch is not None:
                 swatch.configure(bg=self.settings.get(f"color_{key}") or default)
@@ -1483,7 +1615,9 @@ class App:
         if getattr(self.color_swatches[key], "greyed", False):
             return
         current = self.color_swatches[key].cget("bg")
-        title = "Colour of buffs running low" if key == "warn" else "Colour of buffs about to end (blinking)"
+        title = {"warn": "Colour of buffs running low", "blink": "Colour of buffs about to end (blinking)",
+                 "short_warn": "Colour of short buffs and debuffs running low",
+                 "short_blink": "Colour of short buffs and debuffs about to end (blinking)"}[key]
         picked = colorchooser.askcolor(color=current, title=title, parent=self.root)[1]
         if not picked:
             return
@@ -1493,10 +1627,13 @@ class App:
         self._show_colors()
         self._draw_preview()
 
-    def _default_colors(self):
-        if getattr(self.color_swatches.get("blink"), "greyed", False):
+    def _default_colors(self, which="blink"):
+        """The default colours back: the long buffs' (Buff list tab), or with "short_blink" the
+        short buffs' and debuffs' (Rotation bar tab)."""
+        if getattr(self.color_swatches.get(which), "greyed", False):
             return
-        self.settings["color_warn"] = self.settings["color_blink"] = ""
+        prefix = "short_" if which.startswith("short") else ""
+        self.settings[f"color_{prefix}warn"] = self.settings[f"color_{prefix}blink"] = ""
         self.save_settings()
         self.apply_overlay_look()
         self._show_colors()
@@ -1825,19 +1962,29 @@ class App:
                 return
 
     def _no_slot(self, name):
-        """`name` logged in without a character slot: say so, once a run (slots.py)."""
+        """`name` logged in without overlays: a locked character is only shown as locked in the
+        app (its page says how to make it active); a new one with all four places taken gets the
+        window that offers to free one, once a run (slots.py)."""
+        if name not in self.settings["characters"] and len(self.settings["characters"]) < SL.MOST:
+            self.char_settings(name)             # a free place: registered, locked (both active slots taken)
+            log.info("a new character registered, locked")
+            self._refresh_view()
+            return
         if name in self.slots_asked or self.slots_window is not None:
             return
         self.slots_asked.add(name)
-        registered = name in self.settings["characters"]
-        log.info("a character without a slot logged in (%s)", "registered, locked" if registered else "new")
-        self.slots_window = SL.SlotsWindow(self, None if registered else name)
+        if name in self.settings["characters"]:
+            log.info("a locked character logged in")
+            self._refresh_view()
+            return
+        log.info("a new character logged in with all places taken")
+        self.slots_window = SL.SlotsWindow(self, name)
 
     def _ask_slots_at_start(self):
-        """Settings from before slots with more characters than slots: ask to delete down to two."""
+        """Settings from before with more characters than places: ask to delete down to four."""
         if self.closing or self.slots_window is not None:
             return
-        if len(self.settings["characters"]) > SL.SLOTS:
+        if len(self.settings["characters"]) > SL.MOST:
             self.slots_asked |= set(self.settings["characters"])
             self.slots_window = SL.SlotsWindow(self)
 
@@ -1896,6 +2043,10 @@ class App:
         except Exception as e:
             log.debug("client scan failed: %s", e)
             pids = set(self.clients)
+        if len(pids) > SL.SLOTS and not getattr(self, "third_warned", False):
+            self.third_warned = True             # (once a run)
+            log.info("%s game clients are open", len(pids))
+            self.root.after_idle(lambda: messagebox.showwarning(APP_NAME, SL.THIRD_CLIENT, parent=self.root))
         for pid in pids - set(self.clients):
             try:
                 self.clients[pid] = Client(self, pid)
@@ -2099,7 +2250,7 @@ class App:
         log.info("Wine mode %s", "on" if WINE["mode"] else "off")
 
     def _build_tank_card(self, parent):
-        body = self._section(parent, "Material Tank", "While the game's Material Tank is open, a search box "
+        body = self._section(parent, "Material Tank Lookup", "While the game's Material Tank is open, a search box "
                                                       "sits on it: type a part of a name, and it tells on which "
                                                       "page the item is, and how many you have. It only reads.")
         self.v_tank_search = tk.BooleanVar(value=self.settings.get("tank_search", True))
@@ -2110,7 +2261,7 @@ class App:
         body.columnconfigure(0, weight=1)
 
     def _build_prices_card(self, parent):
-        body = self._section(parent, "Price checker",
+        body = self._section(parent, "Bazaar Checker",
                              "A panel beside your Bazaar Post (Comm, Bazaar Post) while it is open, and beside "
                              "the Item Depository by the price-tag button on its list's title bar. Buying: look "
                              "up any item. Selling: what's in your bazaar, depository boxes and inventory, with a "
@@ -2236,6 +2387,13 @@ class App:
             self.save_settings()
             if client.name == self.current:
                 self._load_overlay_form(s)
+        elif action.startswith("gearset"):
+            n = int(action[len("gearset"):])
+            sets = self.gear.sets_of(client.name)
+            if n > len(sets) or not client.buffs:
+                sounds.play("failed")
+            else:
+                client.buffs.gear_sets.equip(n - 1)
         elif action.startswith("teleport"):
             places = self.char_settings(client.name).get("teleport_places") or []
             n = int(action[len("teleport"):])
@@ -2280,7 +2438,9 @@ class App:
         """The overlays in the game: the Dashboard theme's look, or their own (overlays/look.py)."""
         theme = DB.THEMES.get(self.settings["dashboard_theme"]) if self.settings["overlays_themed"] else None
         LOOK.apply(theme, colorblind=self.settings.get("colorblind", False),
-                   warn=self.settings.get("color_warn") or None, blink=self.settings.get("color_blink") or None)
+                   warn=self.settings.get("color_warn") or None, blink=self.settings.get("color_blink") or None,
+                   short_warn=self.settings.get("color_short_warn") or None,
+                   short_blink=self.settings.get("color_short_blink") or None)
 
     def _portrait_saved(self, name):
         if self.portrait_asked == name:

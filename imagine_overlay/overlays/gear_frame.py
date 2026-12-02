@@ -28,6 +28,7 @@ class GearFrame(Floating):
     def __init__(self, overlay):
         super().__init__(overlay)
         self.items = []
+        self.ammo = []               # bullets and the like that expire (listed apart, by days left)
         self.waiting = True          # the first read hasn't come back yet
         self.read_at = 0.0
         # the ▾ at the left of the line opens and closes the list of pieces (a quick panel, like
@@ -45,6 +46,7 @@ class GearFrame(Floating):
         if tracker is None:
             tracker = client.gear_tracker = GR.Tracker(self.app.item_names)
         self.items = tracker.read(client)
+        self.ammo = list(tracker.ammo)
         self.waiting = not self.items and (tracker.scanning or not tracker.searched)
 
     def paint_buttons(self, c, w):

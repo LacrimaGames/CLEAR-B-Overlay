@@ -212,6 +212,15 @@ def move_window(toplevel, x, y, on_top=True):
                         SWP_NOSIZE | SWP_NOACTIVATE | (0 if on_top else SWP_NOZORDER))
 
 
+def keep_on_top(toplevel):
+    """Put a Tk toplevel back on top of the other windows, without moving or activating it.
+    Through Wine, a window that was dragged or clicked active can lose its place above the
+    game once the game is active again; this puts it back."""
+    hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
+    HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = -1, 0x1, 0x2, 0x10
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+
+
 def overlay_style(toplevel, click_through=False):
     """Make a Tk toplevel an overlay: always on top, no taskbar entry, and never taking focus
     from the game. Normally it takes mouse clicks, so they never reach the game (where a click

@@ -55,10 +55,11 @@ def default_colors(colorblind=False):
     return meaning["warn"], meaning["critical"]
 
 
-def apply(theme=None, colorblind=False, warn=None, blink=None):
+def apply(theme=None, colorblind=False, warn=None, blink=None, short_warn=None, short_blink=None):
     """The overlays in `theme`'s look (a dashboard Theme), or their own with None; with
     `colorblind`, their meaning colours from the colour-blind palette and letter tags on icons.
-    `warn` and `blink`: the colours chosen for buffs running low and about to end (Buff list tab)."""
+    `warn` and `blink`: the colours chosen for buffs running low and about to end (Buff list tab);
+    `short_warn` and `short_blink`: for short buffs and debuffs (Rotation bar tab)."""
     if theme is None:
         floating, listed, head = DEFAULT_FLOATING, DEFAULT_LIST, DEFAULT_HEAD
     else:
@@ -71,6 +72,9 @@ def apply(theme=None, colorblind=False, warn=None, blink=None):
         L.COLORS["warn"] = F.COLORS["low"] = warn
     if blink:
         L.COLORS["critical"] = F.COLORS["blink"] = blink
+    default_warn, default_blink = default_colors(colorblind)
+    L.COLORS["short_warn"] = F.COLORS["short_low"] = short_warn or default_warn
+    L.COLORS["short_critical"] = F.COLORS["short_blink"] = short_blink or default_blink
     F.BADGES["on"] = bool(colorblind)
     HEAD["family"] = head
 

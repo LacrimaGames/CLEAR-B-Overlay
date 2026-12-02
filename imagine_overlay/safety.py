@@ -36,6 +36,14 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 picked, a click at a point only on that window's scroll bar, and one key: the
                 key (a digit, a letter or F1-F12) the player set for the Ariadne skill. No drags, no
                 held buttons, nothing in the inventory window.
+  EquipGame     quick equip's Game: reading, opening the inventory, and double-clicking (equipping)
+                a bag slot, only one that holds an item of the set being equipped.
+  EquipInput    quick equip's mouse: one click on a box's row in the Item Depository List, and
+                swap_in: pressed on a depository box's cell and let go on a bag cell (the box's
+                piece into the bag, the bag's into the box). The press is never inside the
+                inventory window (the game must say the pointer is over the box's cell, and not
+                over the inventory, before it), and the button is let go over the bag cell, or
+                back over the box cell. No clicks in the inventory window, no keys.
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
@@ -687,3 +695,898 @@ class TeleportInput:
                     logging.getLogger("teleport").info("F10 put the game in Windows' menu mode: ended it")
                     break
         return done
+
+
+# ---------------------------------------------------------------- quick equip
+
+# The depository's windows, by class (their control numbers differ between clients). A box's
+# window is of the inventory window's class, titled with the box's name; its 50 cells, left to
+# right and top to bottom, are its slots.
+BOX_WINDOW_CLASS, BOX_LIST_CLASS, BOX_CELL_CLASS = 0x171A424, 0x173D34C, 0x174B1C4
+BOX_ROW_CLASS = 0x174F7AC           # a box's row in the Item Depository List
+BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open, Extend, Search, Close All
+BOX_CELLS, CELL_SIZE_AT_100 = 50, 37
+CELL_SLOT_AT = 0x150                 # a box cell's own slot number (u32)
+# A depository window's title bar (a box's, the list's: 39 high at 100 %, its icon on the left, a
+# control of the cells' class, the small buttons on the right): taken by its middle, where the
+# game reports the title's own parts under the pointer.
+TITLE_BAR_AT_100, TITLE_CLEAR_LEFT, SMALL_BUTTON_AT_100 = 39, 50, 12
+TITLE_PARTS = (0x1705014, 0x16EC0E0)     # its label, and the bar's own pieces
+SPOT_STEP = 12                           # pixels between the places looked at for a moved window
+
+
+class NoRoom(Stop):
+    """The depository's windows can't all be placed side by side in the game window."""
+
+
+def _inside_rect(rect, px, py):
+    x, y, w, h = rect
+    return x <= px < x + w and y <= py < y + h
+
+
+def _overlap(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _free_spot(rect, blocks, cw, ch):
+    """The (x, y) nearest `rect`'s own where a window its size, inside the game's `cw` x `ch`, overlaps
+    none of `blocks` (rects); None if there's none."""
+    x0, y0, w, h = rect
+    best = None
+    for x in range(0, max(1, cw - w + 1), SPOT_STEP):
+        for y in range(0, max(1, ch - h + 1), SPOT_STEP):
+            if not any(_overlap((x, y, w, h), b) for b in blocks):
+                d = (x - x0) ** 2 + (y - y0) ** 2
+                if best is None or d < best[0]:
+                    best = (d, x, y)
+    return (best[1], best[2]) if best else None
+
+
+SCAN_FOR = 5.0                      # seconds the depository windows' look-through is kept
+PACE = {"factor": 0.35}             # quick equip's fixed pauses scaled by this (lower: faster).
+                                    # tools/gear_swap_test.py threshold (2026-12-02): clean down to
+                                    # 0.25, stumbling from 0.18, failing at 0.135; 0.35 leaves room
+
+
+def _pause(seconds):
+    time.sleep(seconds * PACE["factor"])
+
+
+HOVER_WAIT = 1.0                    # seconds for the game to show the pointer over a control
+BUTTON_GAP = 0.15                   # between pressing and moving, and moving and letting go
+
+
+def _left_button(down):
+    """The left mouse button, pressed or let go, where the pointer is (Windows' SendInput)."""
+    _PUT["held"] = bool(down)
+    event = _Input(type=0)                                               # INPUT_MOUSE
+    event.mi = _MouseInput(0, 0, 0, 0x0002 if down else 0x0004, 0, 0)     # LEFTDOWN / LEFTUP
+    ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_Input))
+
+
+# ---- the player's own mouse: quick equip pauses while it is in use
+# The pointer is always where quick equip last put it, unless the player moved it; a button held
+# that quick equip didn't press is the player's too. Then: wait until the mouse has been still
+# (no button held) for USER_STILL seconds, and go on from where the pointer is.
+USER_STILL = 1.0
+USER_WAIT_MOST = 300.0
+USER_SLACK = 2                        # pixels the pointer may be off from where it was put
+_PUT = {"at": None, "held": False}    # where quick equip last put the pointer; its button held
+_VK_BUTTONS = (0x01, 0x02, 0x04, 0x05, 0x06)
+
+
+class UserMoved(Stop):
+    """The player moved the mouse (during a drag: the piece went back to its box)."""
+
+
+def _cursor():
+    point = W.POINT()
+    ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
+    return point.x, point.y
+
+
+def _set_cursor(x, y):
+    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    _PUT["at"] = _cursor()               # (where it really went: the screen's edge, a clip)
+
+
+def _resync():
+    """After a move quick equip didn't make itself (the game input's own): it is where it is."""
+    _PUT["at"] = _cursor()
+
+
+def _buttons_down():
+    keys = ctypes.windll.user32.GetAsyncKeyState
+    return [vk for vk in _VK_BUTTONS if keys(vk) & 0x8000]
+
+
+def user_active():
+    """Whether the player is using the mouse: the pointer isn't where quick equip put it, or a
+    button is held that quick equip didn't press."""
+    at = _PUT["at"]
+    if at is not None:
+        x, y = _cursor()
+        if abs(x - at[0]) > USER_SLACK or abs(y - at[1]) > USER_SLACK:
+            return True
+    down = _buttons_down()
+    if _PUT["held"]:
+        down = [vk for vk in down if vk != 0x01]
+    return bool(down)
+
+
+def hands_off(notify=None, stop=lambda: False, still=USER_STILL, most=USER_WAIT_MOST):
+    """Before a move or click: if the player is using the mouse (user_active), wait until it has
+    been still, with no button held, for `still` seconds; then go on from where it is. True if it
+    waited. Stop after `most` seconds; returns at once if `stop()` (cancelled)."""
+    if not user_active():
+        return False
+    logging.getLogger("equip").info("quick equip: the player is using the mouse: paused")
+    if notify:
+        notify("Paused: you're using the mouse. It goes on once you leave it still.")
+    last, since, end = _cursor(), time.monotonic(), time.monotonic() + most
+    while not stop():
+        time.sleep(0.05)
+        now, at = time.monotonic(), _cursor()
+        if at != last or _buttons_down():
+            last, since = at, now
+        elif now - since >= still:
+            break
+        if now > end:
+            raise Stop("the mouse was in use for too long: equip again")
+    _PUT["at"] = _cursor()
+    logging.getLogger("equip").info("quick equip: the mouse is still again: going on")
+    if notify:
+        notify("Going on…")
+    return True
+
+
+def _pin(x, y):
+    """Hold the pointer on screen point (x, y) (Windows' ClipCursor to that one pixel): for a
+    press or a let-go, so the player's own moving can't shift it meanwhile. _unpin after."""
+    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    rect = W.RECT(int(x), int(y), int(x) + 1, int(y) + 1)
+    ctypes.windll.user32.ClipCursor(ctypes.byref(rect))
+    _PUT["at"] = (int(x), int(y))
+
+
+def _unpin():
+    ctypes.windll.user32.ClipCursor(None)
+
+
+def _back_to(home, steps=8):
+    """Move the pointer back to screen point `home` (where a drag's press was: its box cell) in
+    small steps, reading nothing from the game (for when a read failed or the player moved the
+    mouse during the drag), and pin it there (_pin) for the let-go: unpinned after it."""
+    x0, y0 = _cursor()
+    for i in range(1, steps + 1):
+        _set_cursor(x0 + (home.x - x0) * i / steps, y0 + (home.y - y0) * i / steps)
+        time.sleep(0.015)
+    _pin(home.x, home.y)
+    time.sleep(0.1)                                  # (the game sees it there before the let-go)
+
+
+class EquipGame(ReadOnlyGame):
+    """Quick equip's Game: reading, opening the inventory, and double-clicking (equipping) a bag
+    slot, only one that holds an item of the set being equipped (allow_items)."""
+
+    def __getattr__(self, name):
+        _check_name(name, GAME_READS | GAME_ACTIONS, "Game")
+        return getattr(self._game, name)
+
+    def allow_items(self, items):
+        object.__setattr__(self, "_allowed", frozenset(items))
+
+    def pause_with(self, notify, stop):
+        """The pause while the player uses the mouse (hands_off): its progress text, and the run's
+        cancel."""
+        object.__setattr__(self, "notify", notify)
+        object.__setattr__(self, "stop", stop)
+
+    def _double_click_item(self, slot):
+        held = self._game.reads.inventory().get(slot)
+        allowed = getattr(self, "_allowed", frozenset())
+        if not held or held[0] not in allowed:
+            raise Forbidden(f"bag slot {slot} holds {held}, not a piece of the set; not equipping it")
+        hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        try:
+            return self._game._double_click_item(slot)
+        finally:
+            _resync()                    # (the game input moved it: where it is is quick equip's)
+
+
+def equip_input(g, box_item, notify=None):
+    """Quick equip's mouse for the EquipGame `g`, the game in front. `box_item(box, slot)` reads
+    what a depository box's slot holds now (its item number, or None)."""
+    if not isinstance(g, EquipGame):
+        raise Forbidden("quick equip's input needs quick equip's Game")
+    game = object.__getattribute__(g, "_game")
+    notify = notify or (lambda *a, **k: logging.getLogger("equip").info(" ".join(map(str, a))))
+    inp = EquipInput(g, game._input or I.Input(game.m, notify=notify), box_item)
+    inp.bring_to_front()
+    return inp
+
+
+class EquipInput:
+    """Quick equip's mouse: one click on a box's row in the Item Depository List (to open the
+    box); take_out: a double click on a box's cell holding a piece of the set (the game moves it
+    into the bag); swap_in: pressed on a box's cell and let go on a bag cell, which brings the
+    box's piece into the bag (and what was on that bag slot into the box); and one click on the
+    Item Depository List's ×. Nothing else: no clicks in the inventory window, no keys, and never
+    a press inside the inventory window - a drag out of the inventory is the game's drop."""
+
+    def __init__(self, g, inp, box_item, gui=None):
+        self._g, self._inp, self._box_item = g, inp, box_item
+        self._gui = gui or I.Gui(g.m)
+        self._allowed = frozenset()
+        self._hwnd = None                # the game's window (_glide), found when first needed
+        self.list_needed = True          # the Item Depository List kept clear too (arrange)
+        _PUT.update(at=None, held=False)  # (where the pointer was put: not known before this run's first move)
+        self.notify = None               # progress text (the pause while the player uses the mouse)
+        self.stop = lambda: False        # the run cancelled
+        self._scan = (0.0, {})           # (when, {class: [controls]}): the depository's windows (_scan_windows)
+
+    def __getattr__(self, name):
+        _check_name(name, INPUT_ALLOWED, "Input")
+        return getattr(self._inp, name)
+
+    def allow_items(self, items):
+        self._allowed = frozenset(items)
+
+    def _titles(self, window):
+        out = []
+        for k in self._g.reads.children(window) or ():
+            try:
+                label = self._g.m.ptr(k + 0x100)
+                text = self._g.m.ptr(label + 0x1C)
+                size = self._g.m.u32(text)
+                if 0 < size <= 64:
+                    out.append(self._g.m.read(text + 4, 2 * size).decode("utf-16-le", "replace"))
+            except Exception:
+                continue
+        return out
+
+    def _scan_windows(self):
+        """{class: [controls]} of the depository's window classes, from one look through every
+        control the client has (half a second): kept for SCAN_FOR seconds (the windows stay the
+        same controls when they close and open again; whether one is shown is read each time)."""
+        when, found = self._scan
+        if time.monotonic() - when < SCAN_FOR:
+            return found
+        import types
+        wanted = {f"class {cls:#x})": cls for cls in (BOX_WINDOW_CLASS, BOX_LIST_CLASS)}
+        found = {cls: [] for cls in wanted.values()}
+        for n, c in controls(types.SimpleNamespace(reads=self._g.reads)):
+            text = str(describe(self._gui, c))
+            for mark, cls in wanted.items():
+                if mark in text:
+                    found[cls].append(c)
+        self._scan = (time.monotonic(), found)
+        return found
+
+    def _shown_windows(self, cls, fresh=False):
+        if fresh:
+            self._scan = (0.0, {})
+        reads = self._g.reads
+        if cls not in (BOX_WINDOW_CLASS, BOX_LIST_CLASS):
+            import types
+            return [c for n, c in controls(types.SimpleNamespace(reads=reads))
+                    if _is(self._gui, c, cls) and reads.shown(c) is True and "(hidden)" not in str(describe(self._gui, c))]
+        return [c for c in self._scan_windows().get(cls, ())
+                if reads.shown(c) is True and "(hidden)" not in str(describe(self._gui, c))]
+
+    def list_names(self):
+        """The boxes' names in the shown Item Depository List, top to bottom (the boxes' order),
+        or [] without it."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            return []
+        labels, level = [], [lists[0]]
+        for _ in range(4):
+            level = [k for o in level for k in (self._g.reads.children(o) or ())]
+            for k in level:
+                for text in self._titles_of(k):
+                    if text and text != "Item Depository List" and not text.startswith("Expires") and \
+                            self._g.reads.shown(k) is True:
+                        (x, y, w, h), _ = self._gui.geometry(k)
+                        labels.append((y, text))
+        return [t for _, t in sorted(labels)]
+
+    def _inventories(self):
+        """Every inventory window there is: the usual one (the game's own reader), and the one the
+        depository shows instead while it is open (of the same class, titled "Inventory")."""
+        out = []
+        usual = self._g.reads.inventory_control()
+        if usual:
+            out.append(usual)
+        out += [w for w in self._shown_windows(BOX_WINDOW_CLASS)
+                if w not in out and "Inventory" in self._titles(w)]
+        return out
+
+    def _bag(self):
+        """(the shown inventory window, {bag slot: its cell}), or (None, {})."""
+        usual = self._g.reads.inventory_control()
+        if usual and self._g.reads.shown(usual) is True:
+            cells = self._g.reads.inventory_cells() or {}
+            if cells:
+                return usual, cells
+        for w in self._inventories():
+            if w != usual and self._g.reads.shown(w) is True:
+                cells = self._slotted(w)
+                if cells:
+                    return w, cells
+        return None, {}
+
+    def _in_any_inventory(self, control):
+        return any(_within(self._g, inv, control) for inv in self._inventories())
+
+    def depository_open(self):
+        """Whether the Item Depository List or a box's window shows (read only)."""
+        if self._shown_windows(BOX_LIST_CLASS):
+            return True
+        # (a box's window is of the inventory window's class: an inventory window isn't one)
+        inventories = self._inventories()
+        return any(w not in inventories for w in self._shown_windows(BOX_WINDOW_CLASS))
+
+    def box_window(self, name):
+        """The shown window of the box named `name`, or None."""
+        if name in ("", "Inventory"):
+            raise Forbidden(f"{name!r} is not a depository box's name")
+        for fresh in (False, True):          # (a window not seen in the last look: look again)
+            w = next((w for w in self._shown_windows(BOX_WINDOW_CLASS, fresh) if name in self._titles(w)), None)
+            if w is not None:
+                return w
+        return None
+
+    def open_box(self, name):
+        """One click on the box's row in the Item Depository List, and wait for its window."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            raise Stop(f"open the Item Depository List (box {name} isn't open)")
+        # the row (its whole 312x36 strip) that holds the box's name: the name's label alone
+        # isn't what the game reports the pointer over
+        rows = [r for r in self._g.reads.children(lists[0]) or ()
+                if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True
+                and any(name in self._titles_of(k) for k in self._g.reads.children(r) or ())]
+        if not rows:
+            raise Stop(f"box {name} isn't in the Item Depository List")
+        try:
+            self.arrange(lists[0])               # (nothing over its rows and its Open button)
+        except NoRoom:
+            pass                                 # (its rows' own checks say if one is covered)
+        # one click picks the row; then the list's Open button (never another of its buttons:
+        # Extend costs)
+        self._click(rows[0])
+        _pause(0.2)
+        button = self._open_button(lists[0])
+        if button is None:
+            raise Stop("the Item Depository List's Open button isn't there: open the box yourself, and equip again")
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            w = self.box_window(name)
+            if w:
+                return w
+            time.sleep(0.1)
+        raise Stop(f"box {name} didn't open: open it yourself, and equip again")
+
+    def _caption(self, button):
+        """A depository list button's caption ("Open", "Extend", ...), or ""."""
+        try:
+            text = self._g.m.ptr(self._g.m.ptr(button + 0x110) + 0x1C)
+            size = self._g.m.u32(text)
+            if 0 < size <= 32:
+                return self._g.m.read(text + 4, 2 * size).decode("utf-16-le", "replace")
+        except Exception:
+            pass
+        return ""
+
+    def _open_button(self, window):
+        """The Item Depository List's shown button captioned exactly "Open", or None."""
+        level = [window]
+        for _ in range(2):
+            level = [k for o in level for k in (self._g.reads.children(o) or ())]
+            for k in level:
+                if _is(self._gui, k, BOX_BUTTON_CLASS) and self._g.reads.shown(k) is True and \
+                        self._caption(k) == "Open":
+                    return k
+        return None
+
+    def _titles_of(self, control):
+        try:
+            label = self._g.m.ptr(control + 0x100)
+            text = self._g.m.ptr(label + 0x1C)
+            size = self._g.m.u32(text)
+            if 0 < size <= 64:
+                return [self._g.m.read(text + 4, 2 * size).decode("utf-16-le", "replace")]
+        except Exception:
+            pass
+        return []
+
+    def _slot_of(self, cell):
+        """The slot a box (or depository inventory) cell shows, by its own account (+0x150)."""
+        try:
+            return self._g.m.u32(cell + CELL_SLOT_AT)
+        except Exception:
+            return None
+
+    def _slotted(self, window):
+        """{slot: cell} of a box's (or the depository inventory's) window, each cell by the slot it
+        says it shows, which must also be its place in the grid (row by row): {} if any cell
+        disagrees, or the slots aren't 0..49 once each. Never a cell picked by place alone: a wrong
+        one would take out (or swap onto) another item."""
+        cells = self._cells(window)
+        if len(cells) != BOX_CELLS:
+            return {}
+        slots = [self._slot_of(c) for c in cells]
+        if slots != list(range(BOX_CELLS)):
+            logging.getLogger("equip").warning(
+                "quick equip: a window's cells don't say the slots their places do: %s", slots)
+            return {}
+        return dict(enumerate(cells))
+
+    def _box_cell(self, window, name, box_slot):
+        cells = self._slotted(window)
+        if not cells:
+            raise Stop(f"box {name}'s window doesn't show its {BOX_CELLS} slots in order: nothing taken out")
+        cell = cells[box_slot]
+        if self._slot_of(cell) != box_slot:
+            raise Stop(f"box {name}'s cell doesn't show slot {box_slot}: nothing taken out")
+        return cell
+
+    def _cells(self, window):
+        cells = []
+        for k in self._g.reads.children(window) or ():
+            for k2 in self._g.reads.children(k) or ():
+                if _is(self._gui, k2, BOX_CELL_CLASS):
+                    (x, y, w, h), _ = self._gui.geometry(k2)
+                    if w == h and w >= CELL_SIZE_AT_100 // 2:
+                        cells.append((y, x, k2))
+        return [k for _, _, k in sorted(cells)]
+
+    def _hovering(self, control):
+        hovered = self._gui.hovered()
+        return bool(hovered) and (hovered == control or _within(self._g, control, hovered))
+
+    def _onto(self, control):
+        """Move the pointer onto `control` (quickly, _glide) and wait until the game reports it
+        there both ways: `control` under the pointer, and its pointer position inside it (after a
+        move the position can lag behind what's under the pointer, and the inventory check reads
+        the position)."""
+        self._glide(control)
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end:
+            if self._hovering(control) and self._pointer_on(control, margin=0):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def _click(self, control):
+        """One left click on `control` (a row, a button) of a depository window: only with the
+        pointer on it by the game's own account (_onto), and never in an inventory window."""
+        if self._in_any_inventory(control):
+            raise Forbidden("that control is in an inventory window: not clicking it")
+        for _ in range(3):
+            if not self._onto(control):
+                raise Stop("the pointer didn't get onto the depository's button: nothing clicked")
+            if not self.hands_off():             # (moved meanwhile: onto it again)
+                break
+        if self._in_inventory():
+            raise Forbidden("the pointer is over an inventory window: not clicking")
+        self._pinned_click(1)
+
+    def _over(self, control, what):
+        """Put the pointer on `control` and wait for the game to say it is there."""
+        self.hands_off()
+        self._inp.hover_control(control, what=what)
+        _resync()
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end:
+            if self._hovering(control):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def _in_inventory(self):
+        """Whether the pointer is inside an inventory window (by the game's own account, or by
+        where the window is): the usual one, or the depository's own."""
+        at = self._gui.window_at_cursor()
+        cx, cy = self._gui.cursor()
+        for inventory in self._inventories():
+            if at and (at == inventory or _within(self._g, inventory, at)):
+                return True
+            if self._g.reads.shown(inventory) is True:
+                (x, y, w, h), _ = self._gui.geometry(inventory)
+                if x <= cx < x + w and y <= cy < y + h:
+                    return True
+        return False
+
+    def _pointer_on(self, control, margin=4):
+        """Whether the game's own pointer position is inside `control` (`margin` pixels clear of its
+        edges). While a button is held (a drag), the game keeps reporting the control the press
+        began on as the one under the pointer, so its position is what tells where it is."""
+        (x, y, w, h), _ = self._gui.geometry(control)
+        cx, cy = self._gui.cursor()
+        return x + margin <= cx < x + w - margin and y + margin <= cy < y + h - margin
+
+    def hands_off(self):
+        """Wait while the player uses the mouse (hands_off); True if it waited."""
+        return hands_off(self.notify, self.stop)
+
+    def _move_to(self, tx, ty, steps=12):
+        """The pointer to screen point (tx, ty) in small steps. Without quick equip's button held:
+        first a wait while the player uses the mouse, and again (from where it is then) if the
+        player moves it on the way. With it held (a drag): UserMoved if the player moves it."""
+        for _ in range(5):
+            if not _PUT["held"]:
+                self.hands_off()
+            elif user_active():
+                raise UserMoved("you moved the mouse during the drag: the piece went back to its box")
+            sx, sy = _cursor()
+            for i in range(1, steps + 1):
+                if user_active():
+                    break
+                _set_cursor(sx + (tx - sx) * i / steps, sy + (ty - sy) * i / steps)
+                _pause(0.015)
+            else:
+                return
+            if _PUT["held"]:
+                raise UserMoved("you moved the mouse during the drag: the piece went back to its box")
+        raise Stop("the mouse kept being moved: equip again")
+
+    def _pinned_click(self, times):
+        """`times` left clicks where the pointer is, pinned there (_pin) so the player's moving
+        can't shift them."""
+        x, y = _cursor()
+        _pin(x, y)
+        try:
+            for _ in range(times):
+                _left_button(True)
+                _pause(0.03 if times > 1 else 0.04)
+                _left_button(False)
+                _pause(0.05)
+        finally:
+            _unpin()
+
+    def _glide(self, control, steps=12):
+        """Move the pointer onto `control`'s middle in small steps (the button stays as it is);
+        True once the game's own pointer position is inside it (_pointer_on)."""
+        (x, y, w, h), _ = self._gui.geometry(control)
+        # (from the game's places, scaled to the screen (_to_screen); not from the game's pointer
+        # position, which can lag behind after a move)
+        target = self._to_screen(x + w / 2, y + h / 2)
+        if target is None:
+            return False
+        self._move_to(*target, steps)
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end:
+            if self._pointer_on(control):
+                return True
+            time.sleep(0.02)
+        return False
+
+    # ------------------------------------------------------------ windows that cover each other
+
+    def _client(self):
+        """(screen x, screen y, width, height) of the game window's client area, or None."""
+        from .winutil import client_origin_and_size, game_window
+        pid = getattr(self._g.m, "pid", None)
+        if pid is None:
+            return None
+        if self._hwnd is None:
+            self._hwnd = game_window(pid)
+        if not self._hwnd:
+            return None
+        return client_origin_and_size(self._hwnd)
+
+    def _game_size(self):
+        """The size the game draws at (its own pixels, which every place it reports is in). Not
+        always the window's: a window sized otherwise shows the game stretched to fit."""
+        try:
+            gw, gh = self._gui.size()
+            if gw > 0 and gh > 0:
+                return gw, gh
+        except Exception:
+            pass
+        return None
+
+    def _client_size(self):
+        """(screen x, screen y, width, height): the client area's place on the screen, and the
+        game's own size (for placing windows), or None."""
+        client = self._client()
+        if client is None:
+            return None
+        ox, oy, cw, ch = client
+        gw, gh = self._game_size() or (cw, ch)
+        return ox, oy, gw, gh
+
+    def _to_screen(self, px, py):
+        """Game point (px, py) as a screen point: the game is drawn stretched over the client
+        area when the window isn't the game's own size (a 1280x960 game in a 1270x883 window:
+        game y = window y x 1.087)."""
+        client = self._client()
+        if client is None:
+            return None
+        ox, oy, cw, ch = client
+        gw, gh = self._game_size() or (cw, ch)
+        return ox + px * cw / gw, oy + py * ch / gh
+
+    def _glide_point(self, px, py, steps=12):
+        """Move the pointer to game point (px, py) in small steps (the button stays as it is);
+        True once the game's own pointer position is there (within 2 pixels)."""
+        target = self._to_screen(px, py)
+        if target is None:
+            return False
+        self._move_to(*target, steps)
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end:
+            cx, cy = self._gui.cursor()
+            if abs(cx - px) <= 2 and abs(cy - py) <= 2:
+                return True
+            time.sleep(0.02)
+        return False
+
+    def _title_spots(self, window):
+        """Points on `window`'s title bar to take it by: its middle part, clear of the icon on
+        its left (a control of the item cells' class) and the small buttons on its right."""
+        (x, y, w, h), _ = self._gui.geometry(window)
+        small = [self._gui.geometry(k)[0] for k in self._g.reads.children(window) or ()]
+        small = [g for g in small if 0 < g[2] == g[3] < 30 and g[1] - y < 10 and g[0] - x > w / 2]
+        scale = min(g[2] for g in small) / SMALL_BUTTON_AT_100 if small else 1.0
+        left, right = x + TITLE_CLEAR_LEFT * scale, (min(g[0] for g in small) if small else x + w - 40 * scale) - 6
+        py = y + TITLE_BAR_AT_100 * scale / 2
+        return [(left + (right - left) * f, py) for f in (0.5, 0.3, 0.7, 0.15, 0.85)]
+
+    def _on_title(self, window):
+        """Whether the game reports the pointer on `window`'s title bar: the window under it is
+        `window`, what's under it is the window or a part of its title (never a cell or button),
+        and it is in no inventory window."""
+        if self._in_inventory():
+            return False
+        if self._gui.window_at_cursor() != window:
+            return False
+        hovered = self._gui.hovered()
+        if not hovered or not (hovered == window or _within(self._g, window, hovered)):
+            return False
+        text = str(describe(self._gui, hovered))
+        return hovered == window or any(f"class {cls:#x})" in text for cls in TITLE_PARTS)
+
+    def _drag_window(self, window, dx, dy):
+        """Move `window` (a depository window: never an inventory) by (dx, dy): pressed on its
+        title bar, by the game's own account (_on_title), moved, let go."""
+        if window in self._inventories():
+            raise Forbidden("that is an inventory window: not taking it by its title bar")
+        (x0, y0, _, _), _ = self._gui.geometry(window)
+        for px, py in self._title_spots(window):
+            if any(self._g.reads.shown(inv) is True and _inside_rect(self._gui.geometry(inv)[0], px, py)
+                   for inv in self._inventories()):
+                continue                       # (never a press over an inventory window)
+            if self._glide_point(px, py) and self._on_title(window):
+                break
+        else:
+            raise Stop("a window's title bar is covered: move the depository's windows apart, and equip again")
+        if user_active():
+            raise UserMoved("you moved the mouse: the window wasn't moved")
+        _pin(*_cursor())                         # (the press where it was checked)
+        try:
+            _left_button(True)
+            _pause(BUTTON_GAP)
+        finally:
+            _unpin()
+        moved = False
+        try:
+            self._glide_point(px + dx, py + dy)
+            end = time.monotonic() + HOVER_WAIT
+            while time.monotonic() < end and not moved:
+                (x, y, _, _), _ = self._gui.geometry(window)
+                moved = abs(x - (x0 + dx)) <= 4 and abs(y - (y0 + dy)) <= 4
+                time.sleep(0.02)
+        finally:
+            _left_button(False)
+        if not moved:
+            raise Stop("a window didn't move: move the depository's windows apart, and equip again")
+
+    def arrange(self, window, also=()):
+        """Make sure nothing covers `window` (a box's window, or the Item Depository List) nor the
+        windows the swap needs (the inventory; the list, unless list_needed is off; `also`, other
+        boxes): if it overlaps one, it is moved, by its title bar, to the nearest place clear of
+        them (clear of the other boxes too, if there's room). The inventory is never moved.
+        NoRoom if there's no such place."""
+        size = self._client_size()
+        if size is None:
+            return
+        _, _, cw, ch = size
+        geometry = lambda w: self._gui.geometry(w)[0]
+        needed = [w for w in self._inventories() if self._g.reads.shown(w) is True]
+        if self.list_needed:
+            needed += [w for w in self._shown_windows(BOX_LIST_CLASS) if w != window]
+        needed += [w for w in also if w != window]
+        others = [w for w in self._shown_windows(BOX_WINDOW_CLASS) if w != window and w not in needed]
+        x, y, w, h = geometry(window)
+        blocks = [geometry(n) for n in needed]
+        if not any(_overlap((x, y, w, h), b) for b in blocks):
+            return
+        spot = _free_spot((x, y, w, h), blocks + [geometry(o) for o in others], cw, ch) or \
+            _free_spot((x, y, w, h), blocks, cw, ch)
+        if spot is None:
+            raise NoRoom("the depository's windows can't all fit side by side in the game window")
+        logging.getLogger("equip").info("quick equip: a window moved %s, %s so nothing covers it",
+                                        spot[0] - x, spot[1] - y)
+        self._drag_window(window, spot[0] - x, spot[1] - y)
+
+    def prepare(self, names):
+        """Before any swap: every box in `names` opened (a click on its row, then Open), then the
+        list and the boxes placed so that none covers the inventory, the list or another of them.
+        True if they all fit; False if they don't (then: one box at a time, focus_box)."""
+        windows = []
+        for name in names:
+            windows.append(self.box_window(name) or self.open_box(name))
+        self.list_needed = True
+        try:
+            for lst in self._shown_windows(BOX_LIST_CLASS)[:1]:
+                self.arrange(lst)
+            for i, window in enumerate(windows):
+                self.arrange(window, also=windows[:i])
+            return True
+        except NoRoom:
+            logging.getLogger("equip").info("quick equip: the boxes don't all fit: one at a time")
+            return False
+
+    def focus_box(self, name):
+        """One box at a time (the windows don't all fit): the other boxes' windows closed (by their
+        own ×), this one opened, and placed clear of the inventory (the list isn't needed meanwhile)."""
+        self.list_needed = False
+        for w in self._shown_windows(BOX_WINDOW_CLASS):
+            if w not in self._inventories() and name not in self._titles(w):
+                self._close_window(w)
+        window = self.box_window(name) or self.open_box(name)
+        self.arrange(window)
+        return window
+
+    def close_box(self, name):
+        window = self.box_window(name)
+        if window is not None:
+            self._close_window(window)
+
+    def _close_window(self, window):
+        """One click on a box window's × (its title bar's rightmost small button): never an
+        inventory's."""
+        if window in self._inventories() or "Inventory" in self._titles(window):
+            raise Forbidden("that is an inventory window: not closing it")
+        (x, y, w, h), _ = self._gui.geometry(window)
+        small = [(self._gui.geometry(k)[0][0], k) for k in self._g.reads.children(window) or ()
+                 if self._gui.geometry(k)[0][2] == self._gui.geometry(k)[0][3] < 30
+                 and self._gui.geometry(k)[0][1] - y < 10 and self._gui.geometry(k)[0][0] - x > w / 2]
+        if not small:
+            raise Stop("a box's window has no × to close it with")
+        self._click(max(small)[1])
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end and self._g.reads.shown(window) is True:
+            time.sleep(0.05)
+
+    def swap_in(self, box, name, box_slot, bag_slot, item):
+        """Bring box `box` (named `name`)'s piece in `box_slot` (which must hold `item`, a piece of
+        the set) onto bag slot `bag_slot`: pressed on its box cell, let go on the bag cell."""
+        if item not in self._allowed:
+            raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
+        if self._box_item(box, box_slot) != item:
+            raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
+        window = self.box_window(name) or self.open_box(name)
+        self.arrange(window)
+        source = self._box_cell(window, name, box_slot)
+        inventory, targets = self._bag()
+        target = targets.get(bag_slot)
+        if not (target and inventory):
+            raise Stop("open the inventory: the piece goes onto one of its slots")
+        if not _within(self._g, inventory, target) or self._in_any_inventory(source):
+            raise Forbidden("the box cell is inside an inventory window: not pressing there")
+        # the press: only over that box cell, by the game's own account, and outside the inventory
+        for _ in range(3):
+            if not self._onto(source):
+                raise Stop("the pointer didn't get onto the box's slot: nothing taken out")
+            if not self.hands_off():             # (moved meanwhile: onto it again)
+                break
+        if self._in_inventory() or not _within(self._g, window, self._gui.window_at_cursor() or window):
+            raise Forbidden("the pointer is over the inventory window, not the box: not pressing")
+        # where the box cell is on the screen, known before the press: if anything goes wrong
+        # during the drag (a read of the game failing, the player moving the mouse), the pointer
+        # goes straight back there, without reading the game, and lets go on the box, pinned
+        # there, never somewhere on the way
+        home = W.POINT(*_cursor())
+        _pin(home.x, home.y)                     # (the press itself where it was checked)
+        try:
+            _left_button(True)
+            _pause(BUTTON_GAP)
+        finally:
+            _unpin()
+        landed = False
+        try:
+            try:
+                # (moved here, not with the game input's own hover: that one waits while a button
+                # is held, as for a player's own drag)
+                landed = self._glide(target)
+                if landed:
+                    # the let-go: pinned on the bag cell, and checked there once more
+                    _pin(*_cursor())
+                    _pause(BUTTON_GAP)
+                    landed = self._pointer_on(target) and not user_active()
+                    if not landed:
+                        _unpin()
+            except BaseException:
+                landed = False
+                _unpin()
+                _back_to(home)
+                raise
+            if not landed:
+                try:
+                    if not self._glide(source):        # let go where it was
+                        _back_to(home)
+                    else:
+                        _pin(*_cursor())
+                except BaseException:
+                    _unpin()
+                    _back_to(home)
+                    raise
+            _pause(BUTTON_GAP)
+        finally:
+            _left_button(False)
+            _pause(0.05)
+            _unpin()
+        if not landed:
+            raise Stop("the pointer didn't get onto the bag slot: the piece stays in the box")
+
+    def take_out(self, box, name, box_slot, item):
+        """Double-click box `box` (named `name`)'s piece in `box_slot` (which must hold `item`, a
+        piece of the set): the game moves it into a free bag slot. Only on that box cell, by the
+        game's own account, and never with the pointer inside the inventory window."""
+        if item not in self._allowed:
+            raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
+        if self._box_item(box, box_slot) != item:
+            raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
+        window = self.box_window(name) or self.open_box(name)
+        self.arrange(window)
+        source = self._box_cell(window, name, box_slot)
+        if self._in_any_inventory(source):
+            raise Forbidden("the box cell is inside an inventory window: not clicking there")
+        for _ in range(3):
+            if not self._onto(source):
+                raise Stop("the pointer didn't get onto the box's slot: nothing taken out")
+            if not self.hands_off():             # (moved meanwhile: onto it again)
+                break
+        if self._in_inventory() or not _within(self._g, window, self._gui.window_at_cursor() or window):
+            raise Forbidden("the pointer is over the inventory window, not the box: not clicking")
+        self._pinned_click(2)              # a double click, where the pointer is (the box cell)
+
+    def _close_button(self):
+        """The Item Depository List's close button (its title bar's rightmost small button)."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            return None
+        window = lists[0]
+        (x, y, w, h), _ = self._gui.geometry(window)
+        small = []
+        for k in self._g.reads.children(window) or ():
+            (kx, ky, kw, kh), _ = self._gui.geometry(k)
+            if kw == kh and 8 <= kw <= 20 and ky - y <= 8 and x + w - (kx + kw) <= 8 and                     self._g.reads.shown(k) is True:
+                small.append((kx, k))
+        return max(small)[1] if small else None
+
+    def close_depository(self):
+        """One click on the Item Depository List's ×; True once it (and the boxes) are gone."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if lists:
+            try:
+                self.arrange(lists[0])           # (nothing over its ×)
+            except NoRoom:
+                pass
+        button = self._close_button()
+        if button is None:
+            return False
+        if self._in_any_inventory(button):
+            raise Forbidden("that button is in an inventory window: not clicking it")
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            if not self.depository_open():
+                return True
+            time.sleep(0.1)
+        return False

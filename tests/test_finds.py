@@ -59,7 +59,8 @@ class Lists(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.opened = []
-        panel = types.SimpleNamespace(icon=lambda item, size=20: None, icon_ready=lambda item: True, _open=lambda i, n: self.opened.append(i))
+        panel = types.SimpleNamespace(icon=lambda item, size=20: None, icon_ready=lambda item: True, _open=lambda i, n: self.opened.append(i),
+                                      price_text=lambda item: ("≈ 3M", "#9b9bab"))
         self.list = BZ.ItemList(panel, self.root)
         self.list.pack()
 

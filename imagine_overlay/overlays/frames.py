@@ -133,6 +133,8 @@ class TargetFrame(Floating):
             if not on and shows_off(s, "target", sid):
                 effects.append((sid, None, True, False))
                 members.setdefault(sid, len(members))
+        if not s.get("target_debuffs", True):           # (Show debuffs off: none at all, watched or not)
+            effects = [e for e in effects if not self.app.is_debuff(e[0])]
         far = float("inf")
         effects.sort(key=lambda e: (not e[2], members.get(e[0], 0), e[1] if e[1] is not None else far))
         return effects
@@ -310,12 +312,12 @@ class TargetFrame(Floating):
             return
         y += 4
         icon = self._effect_icon(icon)
-        critical, warn = self.limits()
         if self.settings().get("target_names"):
             for sid, left, mine, on in effects:
                 if mine and on:
                     c.create_rectangle(x0 - 3, y - 2, w - PAD + 2, y + icon + 1, outline=COLORS["mine"], width=1)
-                self.name_row(c, sid, x0, y, w - x0 - PAD, icon, left, on, normal, critical, warn)
+                critical, warn, short = self.limits(sid)
+                self.name_row(c, sid, x0, y, w - x0 - PAD, icon, left, on, normal, critical, warn, short)
                 stacks = (u.effects or {}).get(sid, 1) if on else 1
                 if stacks > 1:
                     self.text(c, x0 + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
@@ -327,7 +329,8 @@ class TargetFrame(Floating):
                 x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
             if mine and on:
                 c.create_rectangle(x - 3, y - 3, x + icon + 2, y + icon + 2, outline=COLORS["mine"], width=2)
-            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn)
+            critical, warn, short = self.limits(sid)
+            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn, short=short)
             stacks = (u.effects or {}).get(sid, 1) if on else 1
             if stacks > 1:           # the stack count, small, on the icon's lower right corner
                 self.text(c, x + icon - 1, y + icon, str(stacks), COLORS["text"], small, anchor="se")
@@ -458,12 +461,12 @@ class PartyFrames(Floating):
     def _grid(self, c, items, x0, y, w):
         """Draw `items` [(sid, left, on)] as icons in lines from (x0, y); the y under them."""
         _, icon, _, small = self._dims()
-        critical, warn = self.limits()
         x, y = x0, y + 2
         for sid, left, on in items:
             if x + icon > w - PAD:
                 x, y = x0, y + icon + 6 + small.metrics("linespace") + 2
-            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn)
+            critical, warn, short = self.limits(sid)
+            self.icon(c, sid, x, y, icon, left, on, small, glow_below=critical, warn_at=warn, short=short)
             x += icon + 6
         return y + icon + 6 + small.metrics("linespace") + 2
 
@@ -526,9 +529,9 @@ class PartyFrames(Floating):
         return max(0, len(items) * (icon + 6) - 6)
 
     def _strip_items(self, c, items, x, y0, icon, small):
-        critical, warn = self.limits()
         for sid, left, on in items:
-            self.icon(c, sid, x, y0 + 3, icon, left, on, small, glow_below=critical, warn_at=warn)
+            critical, warn, short = self.limits(sid)
+            self.icon(c, sid, x, y0 + 3, icon, left, on, small, glow_below=critical, warn_at=warn, short=short)
             x += icon + 6
 
     def _strip(self, c, member, h, x0=0, y0=0, extra=0, least=0):

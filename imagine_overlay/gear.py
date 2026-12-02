@@ -33,7 +33,33 @@ log = logging.getLogger("gear")
 NAMES_PATH = os.path.join(DATA_DIR, "gear_names.json")
 OLD_NAMES_PATH = os.path.join(DATA_DIR, "item_names.json")   # before 1.6.2: could hold a skill's name
 CUR_AT, MAX_AT = 30, 32            # in an item record
+EXPIRES_AT = 52                    # in an item record: when it expires (Unix time, u32; 0: never)
 MOST_MAX = 200                     # a maximum durability above this isn't one
+AMMO_ITEMS = range(2700, 2800)     # what goes in the Ammo slot (bullets, shells, attack books,
+                                   # grimoires): not gear, its "durability" isn't one
+
+
+def is_ammo(item):
+    return item in AMMO_ITEMS
+
+
+@dataclass
+class Ammo:
+    """Something for the Ammo slot that expires (a cursed bullet, say)."""
+    slot: int
+    item: int
+    name: str
+    expires: int        # Unix time
+
+    def left_text(self, now=None):
+        left = self.expires - (time.time() if now is None else now)
+        if left <= 0:
+            return "expired"
+        days = int(left // 86400)
+        if days >= 1:
+            return f"{days} day{'s' if days != 1 else ''} left"
+        hours = int(left // 3600)
+        return f"{hours} h left" if hours >= 1 else f"{max(1, int(left // 60))} min left"
 ICON_NAME = re.compile(rb"[A-Z]\d\d_\d{4}[a-z]\Z")     # the item's icon file, not its name
 
 
@@ -101,9 +127,13 @@ OVERLAP = 128                # pieces overlap, so nothing is missed at their sea
 SCAN_LOCK = threading.Lock()   # one search at a time, however many clients
 
 
-def _regions(pid, most_size=256 * 2 ** 20):
+ANY_SIZE = 1 << 32             # most_size for searches that stop at what they look for: every region
+
+
+def _regions(pid, most_size=256 * 2 ** 20, skipped=None):
     """(region base, region size, piece base, piece bytes) of the client's readable memory, in
-    pieces of CHUNK bytes. Pauses between pieces: the search runs beside the app's window."""
+    pieces of CHUNK bytes. Pauses between pieces: the search runs beside the app's window.
+    Regions over `most_size` bytes are left out (their sizes go in the list `skipped`)."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = ctypes.c_void_p
     k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
@@ -122,7 +152,10 @@ def _regions(pid, most_size=256 * 2 ** 20):
             base, size = mbi.BaseAddress or 0, mbi.RegionSize
             if size == 0:
                 break
-            if mbi.State == 0x1000 and mbi.Protect & 0x66 and not mbi.Protect & 0x100 and size <= most_size:
+            readable = mbi.State == 0x1000 and mbi.Protect & 0x66 and not mbi.Protect & 0x100
+            if readable and size > most_size and skipped is not None:
+                skipped.append(size)
+            if readable and size <= most_size:
                 for off in range(0, size, CHUNK):
                     n = min(CHUNK + OVERLAP, size - off)
                     if k32.ReadProcessMemory(h, ctypes.c_void_p(base + off), buf, n, ctypes.byref(got)):
@@ -258,6 +291,7 @@ class Tracker:
         self.gave_up = set()        # names a search didn't find: not looked for again
         self.lock = threading.Lock()
         self.reads = None           # the bundle's reader, on its own Memory that notes record reads
+        self.ammo = []              # the Ammo slot's things in the bag that expire (Ammo)
 
     def _scan(self, pid, items):
         """Look through the client's memory, in one pass, for the names of `items`."""
@@ -293,7 +327,7 @@ class Tracker:
             inventory = self.reads.inventory() or {}
         except Exception:
             return []
-        gear = []
+        gear, ammo = [], []
         for address in list(self.noted):
             try:
                 raw = client.mem.read(address, MAX_AT + 4)
@@ -302,10 +336,19 @@ class Tracker:
             slot, _, again, item = struct.unpack_from("<IIII", raw)     # (the 2nd is not always 0)
             if slot != again or inventory.get(slot, (None,))[0] != item:
                 continue                                  # not an item record
+            if is_ammo(item):                             # no durability; listed if it expires
+                try:
+                    expires = struct.unpack("<I", client.mem.read(address + EXPIRES_AT, 4))[0]
+                except Exception:
+                    continue
+                if expires:
+                    ammo.append(Ammo(slot, item, self.names.get(item) or f"Item {item}", expires))
+                continue
             dur = parse(raw)
             if dur is not None:
                 gear.append(Gear(slot, item, self.names.get(item) or f"Item {item}", dur[0], dur[1]))
-        unnamed = sorted({g.item for g in gear if self.names.get(g.item) is None and g.item not in self.gave_up})
+        self.ammo = sorted(ammo, key=lambda a: a.expires)
+        unnamed = sorted({g.item for g in gear + ammo if self.names.get(g.item) is None and g.item not in self.gave_up})
         if not unnamed:
             self.searched = True
         elif not self.scanning:
