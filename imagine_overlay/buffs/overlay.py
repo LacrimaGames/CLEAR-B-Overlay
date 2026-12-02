@@ -33,7 +33,7 @@ from ..teleport.hotbar import Hotbar
 from ..overlays.gear_sets import GearSetsBar
 from .. import ready as READY
 from .. import equip as E
-from ..overlays import splash as SPLASH
+from ..overlays import placing as PL, splash as SPLASH
 from ..overlays.splash import Splash
 from ..overlays.buttons import HasButtons, inside
 from .. import popups
@@ -160,6 +160,7 @@ class BuffOverlay(HasButtons):
         self.floating = ()
         self.extras = []            # panels on the game's windows (tank search, price check): .top, .visible
         self.unlocked = False       # dragging allowed, for this client's overlays only
+        self.game_size = None       # (width, height) of the game window's inside, last seen shown
         self.focused = None         # (window, hwnd) made the active window while the cursor is on it
         self.typing = None          # a panel whose search box was clicked: it keeps the keyboard, the
                                     # cursor on it or not, until a click elsewhere (or Escape)
@@ -457,14 +458,16 @@ class BuffOverlay(HasButtons):
 
     # ------------------------------------------------------------ placing
 
+    def default_offset(self):
+        return -self._dims()[0] - 16, DEFAULT_TOP
+
     def _offset(self):
-        position = self.settings()["buff_position"]
-        return tuple(position) if position else (-self._dims()[0] - 16, DEFAULT_TOP)
+        return PL.sane(self.settings()["buff_position"]) or self.default_offset()
 
     def _place(self):
         ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
-        dx, dy = self._offset()
-        x, y = ox + (cw + dx if dx < 0 else dx), oy + dy     # a negative x is from the right edge
+        dx, dy = PL.list_xy(self._offset(), cw)     # a negative x is from the right edge
+        x, y = ox + dx, oy + dy
         self.top.geometry(f"{self._dims()[0]}x{self._height()}+{x}+{y}")
         self._place_extras(x, y)
 
@@ -486,12 +489,13 @@ class BuffOverlay(HasButtons):
         if not self.drag:
             return
         self.drag = None
-        width = self._dims()[0]
-        ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
-        dx, dy = self.top.winfo_x() - ox, self.top.winfo_y() - oy
-        if dx + width / 2 > cw / 2:              # right half: keep it to the right edge
-            dx = dx - cw
-        self.settings()["buff_position"] = [dx, dy]
+        game = client_origin_and_size(self.client.hwnd)
+        if not PL.usable(game):          # (the game minimized meanwhile: where it is now means nothing)
+            log.info("%s: the game window is minimized: the buff list's new place isn't kept", self.client.label())
+            return
+        ox, oy, cw, ch = game
+        self.settings()["buff_position"] = PL.list_offset(self.top.winfo_x() - ox, self.top.winfo_y() - oy,
+                                                          self._dims()[0], cw)
         self.app.save_settings()
 
     # ------------------------------------------------------------ the quick panels
@@ -726,10 +730,18 @@ class BuffOverlay(HasButtons):
         self.focus_gone_elsewhere()      # (another program in front: not "focused" any more)
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
-        ours = wine_mode() and app_in_front()        # (Wine mode: one of our windows clicked active)
+        # (a minimized game window - a fullscreen game minimizes when the app's window is
+        # clicked, through Wine - has nothing to put overlays on: none show, even with the
+        # app in front, so its window gets clicks without overlays appearing meanwhile)
+        game_up = on_screen(client.hwnd)
+        if game_up:
+            game = client_origin_and_size(client.hwnd)
+            if PL.usable(game):
+                self.game_size = game[2:]        # (for Arrange overlays while it is minimized)
+        ours = wine_mode() and app_in_front() and game_up     # (Wine mode: one of our windows clicked active)
         # (unlocked: shown for dragging, but only with the game or one of ours in front, never
         # over a browser the player went on to)
-        unlocked_shown = unlocked and (self.game_shown() or app_in_front())
+        unlocked_shown = unlocked and (self.game_shown() or (app_in_front() and game_up))
         if not (self.game_shown() or unlocked_shown or self.focused or ours) or (self.talking and not unlocked):
             self._hide()
             return

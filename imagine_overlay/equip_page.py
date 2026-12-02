@@ -35,7 +35,10 @@ def summary(report):
     failed = [(p, why) for p, why in report if why]
     first = (f"Equipped {len(done)}" if done else "Nothing equipped" if failed else "Nothing needed equipping") + \
         (f" · {len(on)} {'was' if len(on) == 1 else 'were'} on already" if on else "") + "."
-    return [first] + [f"✗ {item_name(p.item)}: {why}" for p, why in failed], failed
+    by_why = {}                              # (pieces with the same reason: one line, the reason once)
+    for p, why in failed:
+        by_why.setdefault(why, []).append(item_name(p.item))
+    return [first] + [f"✗ {', '.join(names)}: {why}" for why, names in by_why.items()], failed
 
 
 class GearPage:

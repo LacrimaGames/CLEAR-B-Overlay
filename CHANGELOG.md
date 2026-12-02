@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.14.2
+
+- **Arrange overlays…** (Overlays, General, Mouse): move a character's overlays in a window of
+  the app's own, each drawn as it looks, on a stand-in for the game window (on Windows, a picture
+  of it). Nothing is clicked over the game: for Linux, where a fullscreen game minimizes as soon
+  as an overlay is clicked to drag it.
+- Overlays dragged while the game window was minimized (reported through Wine) were saved 32000
+  pixels off and never showed again. Such a place isn't saved any more, and one saved before goes
+  back to the overlay's usual place.
+- While the game window is minimized, no overlay shows, even with the app's window in front (in
+  Wine mode they did, and appeared while the app's window was being clicked).
+- A greyed-out button is left alone while its reason stays the same (it was set again every half
+  second).
+- **The pointer held by another program** (reported: the Gear Swapper only said *Taking out …*
+  and Repair All stopped, every move of the pointer landing back where the player's hand was):
+  Repair All, the repair kits and the Gear Swapper now stop at once and say why (a drawing
+  tablet, a controller-to-mouse program, remote play, a cursor locker), naming such programs
+  that are running. The Gear Swapper no longer goes on piece by piece after that, and pieces
+  that failed for the same reason share one line. The debug report has a *Mouse* section.
+
 ## 1.14.1
 
 - **Greyed out until ready**: what can't be used yet is greyed out (dimmed on the overlays), and

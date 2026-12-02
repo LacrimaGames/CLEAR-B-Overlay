@@ -282,6 +282,8 @@ def report_text(app=None, error=None, character=None, people=None):
     if error:
         _section(lines, "The error", lambda: error.splitlines())
     _section(lines, "About", _about)
+    from . import pointer
+    _section(lines, "Mouse", pointer.report_lines)
     if app is not None:
         _section(lines, "Settings for every character", lambda: [
             f"  {name}: classes {s.get('classes')} (demon {s.get('classes_demon')})"

@@ -305,6 +305,9 @@ def _apply_guard(widget, why):
         reason = why()
     except Exception:
         reason = None
+    unchanged = hasattr(widget, "guarded") and widget.guarded == reason
+    if unchanged and (reason is None) != widget.instate(["disabled"]):
+        return                     # (the widget is left alone, so a click on it isn't disturbed)
     widget.state(["disabled"] if reason else ["!disabled"])
     widget.guarded = reason
 

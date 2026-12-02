@@ -30,7 +30,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import finds
+from . import finds, pointer as P
 from .gear import SCAN_LOCK, _known_names, _regions
 
 log = logging.getLogger("equip")
@@ -395,8 +395,13 @@ class Cancelled(Exception):
     """The player cancelled the run (run's `stop`)."""
 
 
+class PointerStuck(Stop):
+    """Something keeps the pointer where it is (pointer.py): the pieces left aren't tried."""
+
+
 def _forbidden(e):
-    return type(e).__name__ == "Forbidden"
+    """A refusal, or the pointer held by something else (PointerHeld): no more box steps."""
+    return type(e).__name__ in ("Forbidden", "PointerHeld")
 
 
 def _user_moved(e):
@@ -503,6 +508,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             # 2. the boxes opened, then placed apart; one at a time if they don't all fit
             groups = list(dict.fromkeys(p.box for p in in_boxes))
             together = False
+            halted = None                      # a refusal (Forbidden, PointerHeld): no more box steps
             if in_boxes:
                 progress("Opening the boxes…")
                 for _ in range(MOVED_TRIES):
@@ -511,12 +517,13 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                         break
                     except Stop as e:
                         log.warning("quick equip: the boxes can't be opened together: %s", e)
+                        if _forbidden(e):
+                            halted = f"not taken out: {e}"
                         if not _user_moved(e):
                             break
                     step()
             # 3. each piece out of its box
             order = [p for b in groups for p in in_boxes if p.box == b]
-            halted = None                      # a refusal (Forbidden): no more box steps
             for k, p in enumerate(order):
                 step()
                 if halted:
@@ -527,6 +534,10 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                         inp.focus_box(box_names[p.box])
                     except Stop as e:
                         log.warning("quick equip: box %s: %s", p.box, e)
+                        if _forbidden(e):
+                            halted = f"not taken out: {e}"
+                            done[id(p)] = halted
+                            continue
                 name = _known_names().get(str(p.item), f"item {p.item}")
                 progress(f"Taking out {name}…")
                 for attempt in range(MOVED_TRIES):
@@ -614,6 +625,9 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                 except (Stop, Cancelled):
                     raise
                 except Exception as e:
+                    if P.held(e):           # (something keeps the pointer: no point in more tries)
+                        log.warning("quick equip: %s: the pointer is held: %s", name, e)
+                        raise PointerStuck(P.held_text())
                     # (a read inside the double click met the game mid-change: once more, unless
                     # the first one went through after all; a second one would take it off)
                     log.info("quick equip: %s: the double click failed (%s): once more", name, e)
@@ -622,6 +636,11 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                 if not wait(on):
                     raise Stop("the game didn't put it on")
                 done[id(p)] = None
+            except PointerStuck as e:   # (the rest can't be clicked either)
+                for q, _ in ready:
+                    if done.get(id(q), False) is False:
+                        done[id(q)] = f"not equipped: {e}"
+                break
             except Stop as e:
                 done[id(p)] = str(e)
                 log.warning("quick equip: %s: %s", name, e)

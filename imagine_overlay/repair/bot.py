@@ -17,6 +17,7 @@ import re
 import time
 from decimal import Decimal, ROUND_HALF_UP
 
+from .. import pointer as P
 from ..bundle import routines, input_ as I
 
 REPAIR_WINDOW = 56            # GUI control of the repair window (item grid + Repair/Close)
@@ -57,6 +58,8 @@ def why_stopped(error):
         return ("Stopped: the mouse moved", "the mouse moved, or another window covered the button, "
                 "while it was clicking. Nothing was clicked by mistake; keep the mouse still and start "
                 "it again")
+    if isinstance(error, I.CantClick) and P.held(error):
+        return "Stopped: the pointer is held", P.held_text()
     if isinstance(error, (I.CantClick, I.NotClickable)):
         return ("Stopped: click not taken", "the game didn't take a click. Nothing was clicked by "
                 "mistake; start it again")

@@ -779,6 +779,14 @@ class UserMoved(Stop):
     """The player moved the mouse (during a drag: the piece went back to its box)."""
 
 
+class PointerHeld(Stop):
+    """Something on the PC keeps setting the pointer (pointer.py): nothing can be clicked, so
+    the whole run stops (not just the piece)."""
+
+
+FOLLOW_SLACK = 8                      # game pixels the game's pointer may be off from where it was put
+
+
 def _cursor():
     point = W.POINT()
     ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
@@ -1262,7 +1270,34 @@ class EquipInput:
             if self._pointer_on(control):
                 return True
             time.sleep(0.02)
+        self._check_pointer(target, (x + w / 2, y + h / 2))
         return False
+
+    def _check_pointer(self, target, game_point):
+        """The game didn't see the pointer arrive at screen point `target` (game point
+        `game_point`): PointerHeld if something keeps moving it back (it doesn't stay there when
+        put there again) or the game's own pointer doesn't follow it; else nothing (a slow game,
+        the player's hand: the step fails as usual)."""
+        if _PUT["held"]:
+            return                               # (mid-drag: no extra moves; the drag goes back as before)
+        from . import pointer as P
+        self.hands_off()                         # (the player's own moving isn't that)
+        tx, ty = target
+        if not P.stays(tx, ty):
+            log = logging.getLogger("equip")
+            log.warning("quick equip: the pointer put at %s went back to %s", (int(tx), int(ty)), _cursor())
+            raise PointerHeld(P.held_text())
+        _resync()
+        end = time.monotonic() + HOVER_WAIT
+        while time.monotonic() < end:
+            cx, cy = self._gui.cursor()
+            if abs(cx - game_point[0]) <= FOLLOW_SLACK and abs(cy - game_point[1]) <= FOLLOW_SLACK:
+                return
+            time.sleep(0.05)
+        logging.getLogger("equip").warning(
+            "quick equip: the pointer is at %s, but the game's pointer stays at %s (game point %s wanted)",
+            _cursor(), self._gui.cursor(), tuple(int(v) for v in game_point))
+        raise PointerHeld(P.held_text())
 
     # ------------------------------------------------------------ windows that cover each other
 
@@ -1323,6 +1358,7 @@ class EquipInput:
             if abs(cx - px) <= 2 and abs(cy - py) <= 2:
                 return True
             time.sleep(0.02)
+        self._check_pointer(target, (px, py))
         return False
 
     def _title_spots(self, window):

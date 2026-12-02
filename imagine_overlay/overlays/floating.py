@@ -10,13 +10,17 @@ Like the list, they let the mouse through to the game while locked, and take cli
 dragging) while unlocked. The gear is drawn in the window itself: the window takes clicks, and
 the focus, while the cursor is on it (buttons.py).
 """
+import logging
 import time
 import tkinter as tk
 
 from .. import theme as T
 from ..winutil import client_origin_and_size, move_window, overlay_style
 from ..buffs.presets import BUNDLES, pick
+from . import placing as PL
 from .buttons import HasButtons
+
+log = logging.getLogger(__name__)
 
 KEY = "#010203"           # the colour Windows makes see-through
 GEAR = 18
@@ -288,13 +292,12 @@ class Floating(HasButtons):
     # ------------------------------------------------------------ placing
 
     def _offset(self):
-        position = self.settings()[self.position_key]
-        return tuple(position) if position else self.default
+        return PL.sane(self.settings()[self.position_key]) or self.default
 
     def _xy(self, w, h):
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        (ax, ay), (dx, dy) = self.anchor, self._offset()
-        return int(ox + ax * cw + dx - ax * w), int(oy + ay * ch + dy - ay * h)
+        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h, cw, ch)
+        return ox + x, oy + y
 
     @staticmethod
     def put(window, x, y, w=None, h=None, on_top=True):
@@ -321,13 +324,14 @@ class Floating(HasButtons):
         if not self.drag:
             return
         self.drag = None
-        ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        w, h = self.top.winfo_width(), self.top.winfo_height()
-        (ax, ay) = self.anchor
+        game = client_origin_and_size(self.overlay.client.hwnd)
+        if not PL.usable(game):          # (the game minimized meanwhile: where it is now means nothing)
+            log.info("%s: the game window is minimized: the new place isn't kept", self.title)
+            return
+        ox, oy, cw, ch = game
         x, y = self.dragged_to
-        dx = round(x + ax * w - (ox + ax * cw))
-        dy = round(y + ay * h - (oy + ay * ch))
-        self.settings()[self.position_key] = [dx, dy]
+        self.settings()[self.position_key] = PL.anchored_offset(
+            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height(), cw, ch)
         self.app.save_settings()
 
     # ------------------------------------------------------------ its buttons (buttons.py)

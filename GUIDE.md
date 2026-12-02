@@ -42,7 +42,9 @@ and their ⚙ take clicks while they're unlocked (the General tab, or the unlock
 never moves the focus between the game and its own windows, so click a panel to type in it and
 click the game to go back. System sounds aren't there (the app's chimes play). The debug report
 says which Wine runs it, and whether Wine mode is on. In Wine mode the overlays are put back on
-top of the game every second (a window manager can drop a dragged one behind it). On
+top of the game every second (a window manager can drop a dragged one behind it). If the game
+minimizes when you drag an overlay (a fullscreen game does on some desktops, GNOME for one), use
+**Arrange overlays…** (Overlays, General, Mouse) instead: nothing is clicked over the game. On
 **Hyprland**, if they still fall behind the game, window rules may help (not tested yet; check the
 titles with `hyprctl clients`, they start with *CLEAR-B Overlay*):
 `windowrulev2 = float, title:^(CLEAR-B Overlay.*)$`, `windowrulev2 = pin, title:^(CLEAR-B Overlay.*)$`
@@ -247,7 +249,12 @@ run, and pointing at an icon shows its tooltip.
   background (a minute at most) and kept, so a new item shows as *Item 12345* until then.
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
-  move them; a click into the game locks them again.
+  move them; a click into the game locks them again. **Arrange overlays…** moves them in a window
+  of the app's own instead: each overlay as it looks unlocked, at its size and place, on a
+  stand-in for the game window (on Windows, a picture of it). Drag them, then **Save** (**Usual
+  places** puts them back where they start). Nothing is clicked over the game, so a fullscreen
+  game that minimizes when something else is clicked (on Linux) stays as it is. Overlays tied to
+  the game's own windows (the party beside the game's party list) aren't in it.
 - **All overlays** (for all characters): **Show the overlays** (on) turns every overlay over the
   game on or off at once; the app's icon in the notification area has the same switch (right-click
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
@@ -369,6 +376,14 @@ under the pointer, so if you move the mouse, nothing is clicked by mistake: it p
 pointer back a couple of times, and if it still can't, it stops (*Stopped: the mouse moved*).
 Just start it again; items already repaired stay repaired, and a confirm popup it left open
 you can answer yourself. The same goes for repair kits.
+
+**Stopped: the pointer is held**: the pointer doesn't stay where the app puts it, because something
+on the PC keeps moving it back: a drawing tablet or pen, a controller-to-mouse program
+(DS4Windows, reWASD, Steam Input), remote play (Parsec, Moonlight, Steam Remote Play), mouse
+sharing between PCs, or a program that locks the cursor. Then Repair All, the repair kits and
+the Gear Swapper can't click anything, and stop at once saying so (with such programs that are
+running). Close it, or switch a tablet to mouse mode, and start again. The debug report's
+*Mouse* section lists them too.
 
 **Never dropped, never sold.** CLEAR-B Overlay never drags an item out of your inventory (that
 drops it) and never sells anything. This is built in, not a setting: it can only click inside

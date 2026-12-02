@@ -40,7 +40,7 @@ from .dashboard import Dashboard
 from .debug_wizard import DebugWizard
 from .feedback import FeedbackWindow, open_link, problem_url
 from . import github_mark
-from .overlays import look as LOOK
+from .overlays import look as LOOK, placing as PL
 from . import switches as SW
 from . import easter_egg as EE
 from . import portrait as PT
@@ -234,8 +234,9 @@ def _clean(key, value):
     if key == "gear_sets":
         from .equip import clean_sets
         return clean_sets(value)
-    if key == "gear_sets_position":
-        return [int(v) for v in value] if len(value) == 2 and all(type(v) is int for v in value) else []
+    if key.endswith("_position"):      # (a place worked out against a minimized game window: dropped)
+        place = PL.sane(value) if all(type(v) is int for v in value) else None
+        return list(place) if place else []
     if key == "active_characters":
         return list(dict.fromkeys(str(v) for v in value if isinstance(v, str)))[:SL.SLOTS]
     if key == "depository_boxes":
@@ -526,6 +527,7 @@ class App:
         self.slots_asked = set()             # characters told this run that they have no slot
         self.mouse_down = False      # a mouse button was down at the last look
         self.picker = None           # the open buff picker, if any
+        self.arranger = None         # the open Arrange overlays window, if any (arrange.py)
         self.closing = False         # set by quit(): the update loops stop rescheduling
         self.current = None          # the character whose settings the window shows
         self.tab = "home"
@@ -1350,6 +1352,24 @@ class App:
         else:
             self.v_unlocked.set(False)
 
+    def _why_not_arrange(self):
+        client = self._client_of(self.current) if self.current else None
+        if client is None or client.buffs is None:
+            return "Log in with this character first: its overlays are arranged on its game window"
+        return None
+
+    def open_arranger(self):
+        """Arrange overlays (arrange.py) for the shown character: one such window at a time."""
+        if self._why_not_arrange():
+            return
+        from . import arrange as AR
+        client = self._client_of(self.current)
+        if self.arranger is not None:
+            self.arranger.close()
+        if client.buffs.unlocked:
+            client.buffs.set_unlocked(False)   # (not dragged over the game meanwhile)
+        self.arranger = AR.Arranger(self, client.buffs)
+
     def unlock_changed(self, overlay):
         if overlay.client.name == self.current:
             self.v_unlocked.set(overlay.unlocked)
@@ -1563,6 +1583,13 @@ class App:
                           "locks them again. The ⚙ next to each overlay has the same switches, and its "
                           "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
+        arrange = ttk.Button(body, text="Arrange overlays…", style="Small.TButton", command=self.open_arranger)
+        arrange.grid(row=5, column=0, sticky="w", pady=(8, 0))
+        T.guard(arrange, self._why_not_arrange)
+        T.paragraph(body, "Or move them here, in a window of the app's own, on a stand-in for the game "
+                          "window: nothing is clicked over the game. For Linux, where a fullscreen game "
+                          "minimizes when an overlay is clicked.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=6, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(mouse, "Colour-blind mode", None)
         self.v_colorblind = tk.BooleanVar(value=self.settings["colorblind"])
@@ -2271,7 +2298,9 @@ class App:
         T.paragraph(body, "The overlays always let your clicks through to the game; their ⚙ take clicks "
                           "while they're unlocked (the Mouse card, or the unlock hotkey). The app never "
                           "moves the focus between the game and its windows: click a panel to type in "
-                          "it, and the game to go back. Turn it off if the overlays work for you as "
+                          "it, and the game to go back. If the game minimizes when you drag an overlay "
+                          "(a fullscreen game does on some desktops), move them with Arrange overlays "
+                          "(the Mouse card) instead. Turn Wine mode off if the overlays work for you as "
                           "they do on Windows.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
