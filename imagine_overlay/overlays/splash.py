@@ -10,12 +10,21 @@ from ..winutil import client_origin_and_size, move_window, overlay_style
 from .floating import COLORS, KEY
 
 TEXT = "Booting CLEAR-B and loading overlays"
+SUB = "The overlays show once they're ready"
 DOTS_EVERY = 0.4            # seconds per dot of the "..." that keeps counting
+# while a character's overlays are unlocked (Unlock to drag): at the top of its game window
+UNLOCKED_TEXT = "Preview active. Move overlays to your desired position"
+UNLOCKED_SUB = "Click into the game to lock them again"
+TOP_GAP = 60                # the unlocked banner's distance from the game window's top
 
 
 class Splash:
-    def __init__(self, app, client):
+    """A message over the game, click-through: the loading one (`dots`: "..." counting) in the
+    middle, or another (`at_top`: near the top, as the unlocked banner)."""
+
+    def __init__(self, app, client, text=TEXT, sub=SUB, dots=True, at_top=False):
         self.app, self.client = app, client
+        self.text, self.sub, self.dots, self.at_top = text, sub, dots, at_top
         self.top = None
         self.visible = False
 
@@ -38,9 +47,9 @@ class Splash:
     def show(self):
         if self.top is None:
             self._build()
-        dots = "." * (1 + int(time.monotonic() / DOTS_EVERY) % 3)
-        line = TEXT + dots
-        w = self.font.measure(TEXT + "...") + 48
+        dots = "." * (1 + int(time.monotonic() / DOTS_EVERY) % 3) if self.dots else ""
+        line = self.text + dots
+        w = self.font.measure(self.text + ("..." if self.dots else "")) + 48
         h = self.font.metrics("linespace") + self.small.metrics("linespace") + 30
         c = self.canvas
         c.delete("all")
@@ -48,13 +57,13 @@ class Splash:
         c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
         top_y = 12 + self.font.metrics("linespace") / 2
         c.create_text(24, top_y, text=line, anchor="w", fill=COLORS["text"], font=self.font)
-        c.create_text(w / 2, h - 10 - self.small.metrics("linespace") / 2, text="The overlays show once they're ready",
+        c.create_text(w / 2, h - 10 - self.small.metrics("linespace") / 2, text=self.sub,
                       fill=COLORS["faint"], font=self.small)
         try:
             ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
         except Exception:
             return
-        x, y = int(ox + (cw - w) / 2), int(oy + (ch - h) / 2)
+        x, y = int(ox + (cw - w) / 2), int(oy + (TOP_GAP if self.at_top else (ch - h) / 2))
         self.top.geometry(f"{w}x{h}+{x}+{y}")
         move_window(self.top, x, y)
         if not self.visible:

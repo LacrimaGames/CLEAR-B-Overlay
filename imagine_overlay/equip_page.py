@@ -12,12 +12,14 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from . import ready as R
 from . import enchants, equip as E, safety as S, theme as T
 from .gear import _known_names
 
 log = logging.getLogger("equip")
 POLL_MS = 150
 READ_EVERY = 2.0
+READY_EVERY = 2.0                   # seconds a read for the greyed-out buttons is kept
 STATUS = {E.WORN: ("worn", T.GREEN), E.BAG: ("in your bag", T.MUTED), E.BOX: ("box: {box}", T.ACCENT_HI),
           E.POSTED: ("in your bazaar", T.PINK), E.MISSING: ("not found", T.RED)}
 
@@ -69,8 +71,9 @@ class GearPage:
         names.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 4))
         self.v_name = tk.StringVar()
         ttk.Entry(names, textvariable=self.v_name, width=18).pack(side="left", fill="x", expand=True)
-        ttk.Button(names, text="Save current gear", style="Accent.TButton", command=self.save_current).pack(
-            side="left", padx=(6, 0))
+        save = ttk.Button(names, text="Save current gear", style="Accent.TButton", command=self.save_current)
+        save.pack(side="left", padx=(6, 0))
+        T.guard(save, lambda: self.why_not_save(self.client()))
         self.sets_box = tk.Frame(body, bg=T.CARD)
         self.sets_box.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(4, 0))
         self.note = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
@@ -95,6 +98,7 @@ class GearPage:
         buttons.grid(row=4, column=0, columnspan=4, sticky="e", pady=(8, 0))
         self.equip_button = ttk.Button(buttons, text="Equip set", style="Accent.TButton", command=self.equip)
         self.equip_button.pack(side="right")
+        T.guard(self.equip_button, lambda: self.why_not_equip(self.client(), self.current_set()))
         self.result = T.paragraph(self.detail, "", font=T.FONT_SMALL)
         self.result.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 0))
         self.detail.columnconfigure(0, weight=1)
@@ -129,13 +133,18 @@ class GearPage:
             worn, bag, _, _ = self._read(client)
         except Exception as e:
             return f"Can't read your gear: {e}"
+        reader = self.worn.get(getattr(client, "pid", None))
+        if worn is None and reader is not None and reader.none_found():
+            worn = {}                     # (nothing worn to find the worn gear by)
         if worn is None:
             return "Finding your worn gear in the game (the first time takes a moment): try again in a few seconds."
+        if not worn:
+            return "You aren't wearing any gear to save: put the set on in the game first."
         sets = self.sets_of(client.name)
         if index is None:
             if len(sets) >= E.MOST_SETS:
                 return f"At most {E.MOST_SETS} sets: delete one first."
-            name = name or f"Set {len(sets) + 1}"
+            name = E.unique_name(name, sets) if name else E.next_set_name(sets)
             sets.append(E.set_from_worn(name, worn, bag, icon))
             said = f"Saved {name}: {len(sets[-1]['pieces'])} pieces."
         else:
@@ -150,6 +159,80 @@ class GearPage:
             self.show_sets()
             self.show_set()
         return said
+
+    # ------------------------------------------------------------ ready or not (greyed out)
+
+    def state_of(self, client):
+        """(worn, bag, boxes, posted) of `client`, read at most every READY_EVERY seconds (for
+        the greyed-out buttons), or None if it can't be read."""
+        cache = self.__dict__.setdefault("ready_cache", {})
+        pid = getattr(client, "pid", None)
+        got = cache.get(pid)
+        if got is not None and time.monotonic() - got[0] < READY_EVERY:
+            return got[1]
+        try:
+            data = self._read(client)
+        except Exception as e:
+            log.debug("gear sets: can't read for the buttons: %s", e)
+            data = None
+        cache[pid] = (time.monotonic(), data)
+        return data
+
+    def _worn_now(self, client, data):
+        """What's worn ({} if nothing), or a reason it isn't known yet."""
+        worn = data[0]
+        if worn is None:
+            reader = self.worn.get(getattr(client, "pid", None))
+            if reader is not None and reader.none_found():
+                return {}
+            return "Finding your gear in the game: a moment"
+        return worn
+
+    def why_not_equip(self, client, s, bar=False):
+        """Why set `s` can't be put on for `client` now (greyed out), or None. `bar`: for the gear
+        sets bar, where the set being put on stays clickable (to cancel it)."""
+        why = R.logged_in(client)
+        if why:
+            return why
+        if s is None:
+            return "Pick a set first"
+        if self.running is not None and not bar:
+            return "A set is being put on: wait for it (or click it on the bar again to cancel)"
+        why = R.busy(self.app, "gear")
+        if why:
+            return why
+        data = self.state_of(client)
+        if data is None:
+            return "Can't read your gear right now"
+        worn = self._worn_now(client, data)
+        if isinstance(worn, str):
+            return worn
+        _, bag, boxes, posted = data
+        planned = E.plan(s["pieces"], worn, bag, boxes, posted)
+        if planned and all(p.status == E.WORN for p in planned):
+            return "Already on"
+        boxes_known = bool(boxes) and any(boxes)
+        if not boxes_known and any(p.status == E.MISSING for p in planned):
+            return ("Open the Item Depository once (talk to its NPC), so the app can find the pieces in your "
+                    "boxes")
+        if not any(p.status in (E.BAG, E.BOX) for p in planned):
+            return "None of its pieces can be had: they're posted in your bazaar or not found"
+        return None
+
+    def why_not_save(self, client):
+        """Why what `client` wears can't be saved as a set now (Save, Create quick set, Overwrite)."""
+        why = R.logged_in(client) or R.busy(self.app)
+        if why:
+            return why
+        data = self.state_of(client)
+        if data is None:
+            return "Can't read your gear right now"
+        worn = self._worn_now(client, data)
+        if isinstance(worn, str):
+            return worn
+        if not worn:
+            return "You aren't wearing any gear to save: put the set on in the game first"
+        return None
 
     def delete_set(self, name, index):
         sets = self.sets_of(name)

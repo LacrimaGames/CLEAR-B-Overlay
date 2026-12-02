@@ -508,8 +508,8 @@ class GamePanel:
         """Whether the active window is ours: this panel, or another of the overlay's windows
         that has the focus while the cursor is on it (a panel's button, say)."""
         overlay = getattr(self.client, "buffs", None)
-        if overlay is not None and getattr(overlay, "focused", None):
-            return True
+        if overlay is not None and getattr(overlay, "focused", None) and app_in_front():
+            return True                  # (only while one of ours really is the active window)
         if wine_mode():                  # (Wine mode: a click made one of ours active, the button say)
             return app_in_front()
         return self.top is not None and user32.GetForegroundWindow() == toplevel_hwnd(self.top)

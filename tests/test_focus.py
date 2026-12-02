@@ -36,5 +36,45 @@ class Typing(unittest.TestCase):
         self.assertEqual(released, [1])
 
 
+class AnotherProgram(unittest.TestCase):
+    """Reported: the overlays stayed over Microsoft Edge (opened by Open on website, or switched
+    to while typing in a search box): "focused" was never let go of."""
+
+    def setUp(self):
+        self.front = {"ours": False, "game": False}
+        for name, f in (("app_in_front", lambda: self.front["ours"]),
+                        ("in_front", lambda hwnd: self.front["game"]),
+                        ("set_activatable", lambda w, on: None)):
+            self.addCleanup(setattr, OV, name, getattr(OV, name))
+            setattr(OV, name, f)
+
+    def test_a_browser_in_front_lets_go_of_the_keyboard(self):
+        o, released = overlay()
+        o.client.label = lambda: "Hero"
+        self.assertTrue(OV.BuffOverlay.focus_gone_elsewhere(o))
+        self.assertIsNone(o.focused)
+        self.assertIsNone(o.typing)
+        self.assertEqual(released, [])                     # (the focus isn't taken back)
+
+    def test_not_while_ours_or_the_game_is_in_front(self):
+        for where in ("ours", "game"):
+            o, _ = overlay()
+            self.front.update(ours=where == "ours", game=where == "game")
+            self.assertFalse(OV.BuffOverlay.focus_gone_elsewhere(o))
+            self.assertIsNotNone(o.focused)
+
+    def test_the_panels_dont_count_a_stale_focus(self):
+        from imagine_overlay import tank as TK
+        self.addCleanup(setattr, TK, "app_in_front", TK.app_in_front)
+        self.addCleanup(setattr, TK, "wine_mode", TK.wine_mode)
+        TK.wine_mode = lambda: False
+        TK.app_in_front = lambda: False
+        panel = types.SimpleNamespace(client=types.SimpleNamespace(buffs=types.SimpleNamespace(focused=("w", 1))),
+                                      top=None)
+        self.assertFalse(TK.GamePanel._ours_in_front(panel))
+        TK.app_in_front = lambda: True
+        self.assertTrue(TK.GamePanel._ours_in_front(panel))
+
+
 if __name__ == "__main__":
     unittest.main()

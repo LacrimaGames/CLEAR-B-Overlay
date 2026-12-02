@@ -224,6 +224,9 @@ class Focus(unittest.TestCase):
     def test_the_button_having_the_focus_keeps_the_panel(self):
         """The cursor on the panel's button makes the button's window active: the panel must not
         take that for "the game isn't in front" and hide (it flickered)."""
+        from imagine_overlay import tank as TK
+        self.addCleanup(setattr, TK, "app_in_front", TK.app_in_front)
+        TK.app_in_front = lambda: True                # (the button's window: ours, and active)
         d = BZ.GamePanel(types.SimpleNamespace(), types.SimpleNamespace(buffs=types.SimpleNamespace(focused=None)))
         self.assertFalse(d._ours_in_front())
         d.client.buffs.focused = ("button window", 1234)

@@ -12,6 +12,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from .. import ready as R
 from .. import safety as S
 from .. import theme as T
 from ..buffs import sounds
@@ -452,19 +453,28 @@ class TeleportPage:
             except Exception:
                 pass
 
+    def why_not(self, client):
+        """Why `client` can't warp now (the hotbar greyed out), or None."""
+        why = R.logged_in(client)
+        if why:
+            return why
+        if self.busy():
+            return "Wait for the warp under way to finish"
+        why = R.busy(self.app, "teleport")
+        if why:
+            return why
+        s = self.app.char_settings(client.name)
+        if s["teleport_skill"] and not s["teleport_key"]:
+            return "Set the key your Ariadne skill is on: Tools, Teleporter"
+        return None
+
     def go(self, client, place):
         """Warp `client`'s character to `place`, in the background."""
-        if self.busy():
-            return self.fail(client, "another warp is under way")
-        if getattr(self.app, "busy", None) is not None:
-            return self.fail(client, "Repair All is running")
-        mixer = getattr(self.app, "mixer", None)
-        if mixer is not None and mixer.busy():
-            return self.fail(client, "Auto mixing is running")
+        why = self.why_not(client)
+        if why:
+            return self.fail(client, why[0].lower() + why[1:])
         s = self.app.char_settings(client.name)
         key = s["teleport_key"] if s["teleport_skill"] else ""
-        if s["teleport_skill"] and not key:
-            return self.fail(client, "set the key your Ariadne skill is on (Tools, Teleporter)")
         self.running = (client, place)
         log.info("%s: warping to %s", client.label(), P.label(place))
         q, pid = self.q, client.pid

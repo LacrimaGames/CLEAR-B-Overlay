@@ -805,12 +805,24 @@ class MixingTab(unittest.TestCase):
         self.root.destroy()
 
     def test_it_shows_what_the_inventory_allows(self):
+        from imagine_overlay import theme as T
         self.tab.show_needed()
+        T.update_guards()                                    # (the app does this twice a second)
         self.assertEqual(self.tab.need.cget("text"), "Enough for 10 mixes.")
-        self.assertEqual(str(self.tab.start_button.cget("state")), "normal")
+        self.assertFalse(self.tab.start_button.instate(["disabled"]))
         self.app.current = "Someone else"                   # not logged in
         self.tab.show_needed()
-        self.assertEqual(str(self.tab.start_button.cget("state")), "disabled")
+        T.update_guards()
+        self.assertTrue(self.tab.start_button.instate(["disabled"]))
+        self.assertEqual(self.tab.why_not_start(), "Log in with this character first")
+
+    def test_not_enough_for_one_mix_greys_start_out(self):
+        self.tab.can = 0
+        self.tab.v_recipe.set("Orb of Swiftness")
+        self.assertIn("Not enough", self.tab.why_not_start())
+        self.tab.v_recipe.set("Hustle Drink")                # (it buys what's missing)
+        self.tab.v_buy.set(True)
+        self.assertIsNone(self.tab.why_not_start())
 
     def test_the_buy_box_only_for_hustle_drink(self):
         self.tab.v_recipe.set("Hustle Drink")

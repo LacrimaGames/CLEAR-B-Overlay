@@ -29,6 +29,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
+from . import ready as READY
 from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, world
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
@@ -195,6 +196,7 @@ def small_warn_from_share(share):
 CHOICES = {"target_style": {"slim": "Slim bar", "cast": "Cast on top", "minimal": "Minimal"}}
 OFF_MODES = {"all": "Greyed out", "none": "Hide", "chosen": "Reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
+GUARDS_EVERY = 0.5                  # seconds between updates of the greyed-out buttons
 POLL_MS = 100            # how often the overlays follow the game
 KITS_NOTE_SECONDS = 10   # how long the durability line shows how a kits run started there ended
 TABLE_RETRY = 30         # seconds between tries to read a client's status table that failed
@@ -1397,6 +1399,25 @@ class App:
           ("", "header", INACTIVE),
           ("off_party", "mode", "Party buffs that are inactive")]),
     ]
+    def _why_not_add_skills(self):
+        if not self.current:
+            return "Pick a character first"
+        if self.is_locked(self.current):
+            return None
+        if not self.char_settings(self.current).get("cooldown_enabled", True):
+            return "Turn on Enable skill cooldowns on the rotation bar first"
+        return READY.logged_in(self._client_of(self.current))
+
+    def _why_not_hp_focus(self):
+        if not self.current or self.is_locked(self.current):
+            return None
+        s = self.char_settings(self.current)
+        if not s.get("party_enabled"):
+            return "Turn on Enable party overlay first"
+        if not s.get("party_beside"):
+            return "HP Focus works on the game's party list: turn on Merge SMT party window with the overlay"
+        return None
+
     def _option_card(self, parent, title, text, options):
         """A card of settings: ticks, "what to do with buffs that are off", numbers, headings, and
         a limit with its colour (a swatch that opens a colour picker)."""
@@ -1404,9 +1425,10 @@ class App:
         for row, (key, kind, label) in enumerate(options, start=2):
             if kind == "check":
                 var = tk.BooleanVar()
-                ttk.Checkbutton(body, text=label, style="Card.TCheckbutton", variable=var,
-                                command=lambda k=key: self._save_overlay(k)).grid(
-                    row=row, column=0, columnspan=2, sticky="w", pady=2)
+                tick = ttk.Checkbutton(body, text=label, style="Card.TCheckbutton", variable=var,
+                                       command=lambda k=key: self._save_overlay(k))
+                tick.grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
+                self.__dict__.setdefault("ov_ticks", {})[key] = tick
             elif kind == "header":
                 T.label(body, label, font=T.FONT_BOLD).grid(row=row, column=0, columnspan=2, sticky="w",
                                                             pady=(10, 2))
@@ -1490,6 +1512,8 @@ class App:
             left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
             right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
             self._option_card(left, title, text, options)
+            if key == "party":            # (HP Focus works on the merged party window only)
+                T.guard(self.ov_ticks["party_focus_hp"], self._why_not_hp_focus)
             if key == "bar":
                 self._build_cooldowns_card(left)
             body = self._section(right, "Preview", "How it looks in the game with these settings, with "
@@ -1662,7 +1686,10 @@ class App:
         for text, command in (("Add skills...", lambda: skill_picker.open_picker(self)),
                               ("Remove", self._remove_cooldown), ("Up", lambda: self._move_cooldown(-1)),
                               ("Down", lambda: self._move_cooldown(1))):
-            ttk.Button(side, text=text, style="Small.TButton", command=command, width=11).pack(pady=2)
+            b = ttk.Button(side, text=text, style="Small.TButton", command=command, width=11)
+            b.pack(pady=2)
+            if text == "Add skills...":   # (the skills are read from the logged-in character)
+                T.guard(b, self._why_not_add_skills)
         T.paragraph(body, "The full cooldown, for the sweep over the icon, is learned the first time a skill is "
                           "used while the app runs. Picking skills needs the character logged in.",
                     fg=T.FAINT, font=T.FONT_SMALL).grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 0))
@@ -2075,6 +2102,12 @@ class App:
     def poll(self):
         started = time.perf_counter()
         closing = self.closing
+        if time.monotonic() - getattr(self, "guards_at", 0.0) >= GUARDS_EVERY:
+            self.guards_at = time.monotonic()
+            try:
+                T.update_guards()          # (greyed-out buttons: ready.py's reasons, now)
+            except Exception:
+                log.debug("guards failed", exc_info=True)
         try:
             while not self.update_events.empty():
                 self._update_event(*self.update_events.get())
@@ -2551,12 +2584,11 @@ class App:
         if not self.allowed(client.name):
             return
         client.kits_from_list = from_list
-        for busy, why in ((self.busy is not None, lambda: f"Busy: repairing on {self.busy.label()}"),
-                          (self.mixer.busy(), lambda: f"Busy: mixing on {self.mixer.running.label()}"),
-                          (self.teleports.busy(), lambda: "Busy: warping")):
-            if busy:
-                self._kits_said(client, why(), result=True)
-                return
+        why = READY.kits(self, client, self.char_settings(client.name),
+                      getattr(getattr(getattr(client, "buffs", None), "durability", None), "items", None))
+        if why:                           # (Ctrl+K too: what the greyed-out button would say)
+            self._kits_said(client, why, result=True)
+            return
         settings = settings or dict(self.char_settings(client.name))
         self.busy = client
         self._kits_said(client, "Using kits, hands off...")

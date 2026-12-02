@@ -410,10 +410,35 @@ class Floating(HasButtons):
     # Locked, the window lets the mouse through, so it never hears of the cursor: where the
     # cursor is gets looked up every tick instead.
 
+    def note(self):
+        """(title, text, small line) to show in full by the cursor, over the usual tooltips: a
+        message too long for the header, say. None: nothing."""
+        return None
+
+    def pointer_on_me(self):
+        try:
+            x, y = self.top.winfo_pointerxy()
+            return 0 <= x - self.top.winfo_rootx() < self.top.winfo_width() and                 0 <= y - self.top.winfo_rooty() < self.top.winfo_height()
+        except tk.TclError:
+            return False
+
+    def header_line(self, c, w, text, color):
+        """The header's text instead of its name, cut to fit; what was cut short is kept
+        (header_cut) for note() to show in full."""
+        room = w - GEAR - 14
+        self.header_cut = text if self.head_font().measure(text) > room else None
+        c.create_rectangle(1, 1, w - GEAR - 6, HEAD_H - 1, fill=COLORS["bg"], outline="")
+        c.create_text(6, HEAD_H // 2 + 1, text=self.fit(text, self.head_font(), room), anchor="w",
+                      fill=color, font=self.head_font())
+
     def _hover(self):
         if self.tooltip is None:
             from .tooltip import Tooltip
             self.tooltip = Tooltip(self.app, self.title)
+        note = self.note()
+        if note:
+            self.tooltip.show(note)
+            return
         self.tooltip.follow(self.top, self.hits)
 
     def _hide_tip(self):

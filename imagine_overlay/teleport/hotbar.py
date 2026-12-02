@@ -99,6 +99,7 @@ class Hotbar(Floating):
         icon, _ = self._grid()
         pictures = self.app.teleports.pictures
         font = self.font(max(8, icon // 4), True)
+        dim = self.why() is not None
         for i, place in enumerate(self.places()):
             x, y = self.spot_of(i)
             image = pictures.get(place, icon)
@@ -107,6 +108,8 @@ class Hotbar(Floating):
             else:
                 c.create_rectangle(x, y, x + icon, y + icon, fill=COLORS["bar_bg"], outline="")
                 self.text(c, x + icon / 2, y + icon / 2, tag_of(place[1]), COLORS["text"], font)
+            if dim:                              # (can't warp now: greyed out, the reason on hover)
+                c.create_rectangle(x, y, x + icon, y + icon, fill=COLORS["bg"], outline="", stipple="gray50")
 
     def paint_buttons(self, c, w):
         super().paint_buttons(c, w)              # the ⚙
@@ -121,10 +124,9 @@ class Hotbar(Floating):
             c.create_rectangle(x - 1, y - 1, x + icon, y + icon, width=2 if lit else 1,
                                outline=COLORS["ok"] if lit else COLORS["border"])
         text, color = self.header_text()
+        self.header_cut = None
         if text:
-            c.create_rectangle(1, 1, w - GEAR - 6, HEAD_H - 1, fill=COLORS["bg"], outline="")
-            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(text, self.head_font(), w - GEAR - 14), anchor="w",
-                          fill=color, font=self.head_font())
+            self.header_line(c, w, text, color)
 
     def header_text(self):
         """What the header says instead of its name: the warp under way, its result for a few
@@ -138,6 +140,9 @@ class Hotbar(Floating):
             places = self.places()
             i = int(self.hover.split(":")[1])
             if i < len(places):
+                why = self.why()
+                if why:
+                    return why, COLORS["faint"]
                 return P.label(places[i]), COLORS["text"]
         return "", None
 
@@ -145,10 +150,38 @@ class Hotbar(Floating):
         self.said = (text, time.monotonic() + SAY_FOR, failed)
         self.redraw()
 
+    def note(self):
+        """The full reason the places are dimmed, or a message too long for the header, while
+        the pointer is on the hotbar."""
+        if not self.pointer_on_me():
+            return None
+        if self.hover and self.hover.startswith("place:"):
+            why = self.why()
+            if why:
+                return "Teleport hotbar", why + ".", "Not ready yet"
+        cut = getattr(self, "header_cut", None)
+        if cut:
+            return "Teleport hotbar", cut, ""
+        return None
+
+    def why(self):
+        """Why no warp can start now (the places dimmed, the reason on hover), or None."""
+        teleports = getattr(self.app, "teleports", None)
+        if teleports is None or not hasattr(teleports, "why_not") or teleports.going(self.overlay.client):
+            return None
+        try:
+            return teleports.why_not(self.overlay.client)
+        except Exception:
+            return None
+
     def pressed(self, name):
         if name.startswith("place:"):
             places = self.places()
             i = int(name.split(":")[1])
+            why = self.why()
+            if why and i < len(places):
+                self.say(why, True)
+                return
             if i < len(places):
                 self.app.teleports.go(self.overlay.client, places[i])
             return

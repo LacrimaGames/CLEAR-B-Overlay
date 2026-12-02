@@ -229,7 +229,7 @@ class KitsFromTheDurabilityList(unittest.TestCase):
         app, client, started, said = self.app(busy=other)
         A.App.start_kits(app, client, from_list=True)
         self.assertEqual(started, [])
-        self.assertIn("Busy", client.kits_note[0])
+        self.assertIn("Wait for", client.kits_note[0])
         self.assertFalse(client.kits_from_list)
 
 

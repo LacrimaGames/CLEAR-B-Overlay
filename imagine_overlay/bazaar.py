@@ -526,6 +526,9 @@ class ItemList:
         check_w = self.font.measure("Check")
         price_w = self.small.measure("from 999.9M")
         text, faint, muted, link = (self._color(v) for v in (T.TEXT, T.FAINT, T.MUTED, T.ACCENT_HI))
+        market = getattr(self.panel, "market", None)
+        if market is not None and not market.ready():
+            link = faint                          # (no prices yet: Check greyed; the line below says why)
         y = 0
         for i, row in enumerate(rows):
             if row[0] != "item":

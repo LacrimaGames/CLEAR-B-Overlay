@@ -59,8 +59,11 @@ class GearSetsBar(Floating):
             c.create_rectangle(x, y, x + icon, y + icon, fill=COLORS["bar_bg"], outline="")
             symbol, family, _ = E.ICONS.get(s.get("icon"), E.ICONS[E.DEFAULT_ICON])
             size = max(8, int(icon * (0.32 if len(symbol) > 1 and symbol.isascii() else 0.5)))
-            # (while one is put on: it in blue, the others dimmed: they take no clicks until it's done)
+            # (while one is put on: it in blue, the others dimmed: they take no clicks until it's done;
+            # one that can't be put on now: dimmed, its reason on hover)
             color = COLORS["text"] if not running else COLORS["ok"] if running == s.get("name") else COLORS["off"]
+            if not running and self.why(s):
+                color = COLORS["off"]
             self.text(c, x + icon / 2, y + icon / 2, symbol, color, self.font(size, True, family))
             self.text(c, x + icon / 2, y + icon + 1 + small.metrics("linespace") / 2,
                       self.fit(s["name"], small, icon + GAP - 2), COLORS["head"], small)
@@ -78,10 +81,36 @@ class GearSetsBar(Floating):
             c.create_rectangle(x - 1, y - 1, x + icon, y + icon, width=2 if lit else 1,
                                outline=COLORS["ok"] if lit else COLORS["border"])
         text, color = self.header_text()
+        self.header_cut = None
         if text:
-            c.create_rectangle(1, 1, w - GEAR - 6, HEAD_H - 1, fill=COLORS["bg"], outline="")
-            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(text, self.head_font(), w - GEAR - 14), anchor="w",
-                          fill=color, font=self.head_font())
+            self.header_line(c, w, text, color)
+
+    def note(self):
+        """The full reason for a dimmed set under the pointer, or a message too long for the
+        header (Open the Item Depository once ...), while the pointer is on the bar."""
+        if not self.pointer_on_me():
+            return None
+        if self.hover and self.hover.startswith("set:") and not self.running_here():
+            sets = self.sets()
+            i = int(self.hover.split(":")[1])
+            if i < len(sets):
+                why = self.why(sets[i])
+                if why:
+                    return sets[i]["name"], why + ".", "Not ready yet"
+        cut = getattr(self, "header_cut", None)
+        if cut:
+            return "Gear sets", cut, ""
+        return None
+
+    def why(self, s):
+        """Why set `s` can't be put on now (dimmed, the reason on hover), or None."""
+        page = getattr(self.app, "gear", None)
+        if page is None or not hasattr(page, "why_not_equip"):
+            return None
+        try:
+            return page.why_not_equip(self.overlay.client, s, bar=True)
+        except Exception:
+            return None
 
     def running_here(self):
         """The name of the set being put on this client, or None."""
@@ -102,6 +131,9 @@ class GearSetsBar(Floating):
                 running = self.running_here()
                 if running == sets[i]["name"]:
                     return "Click again to cancel", COLORS["text"]
+                why = None if running else self.why(sets[i])
+                if why:
+                    return why, COLORS["faint"]
                 return f"{sets[i]['name']}  ·  {len(sets[i]['pieces'])} pieces", COLORS["text"]
         return "", None
 
@@ -122,6 +154,10 @@ class GearSetsBar(Floating):
                 page.cancel()
                 self.say(f"Cancelling {running}…")
             return
+        why = self.why(sets[i])
+        if why:                                  # (greyed out: what to do instead)
+            self.say(why, True)
+            return
         self.say(f"Equipping {sets[i]['name']}…")
         page.equip(self.overlay.client, sets[i], notify=self.say)
 
@@ -129,6 +165,8 @@ class GearSetsBar(Floating):
         if name.startswith("set:"):
             i = int(name.split(":")[1])
             if self.overlay.panel_is(self.kind):         # with its ⚙ open: picks the set to change
+                if i != self.picked:
+                    self.overlay.panel.said = None       # (the last result was about another set)
                 self.picked = i
                 self.overlay.panel.build()
                 self.redraw()

@@ -612,6 +612,22 @@ The app's own settings, the same for every character:
 
 ## In the game
 
+The overlays show while that character's game window is in front (and never over another
+program you go on to, a browser say, even while unlocked or while you were typing in one of
+their search boxes). While a character's overlays are unlocked, a banner at the top of its game
+window says **Preview active. Move overlays to your desired position**; a click into the game
+locks them again.
+
+**Greyed out**: an action that can't be used yet is greyed out (or dimmed, on the overlays), and
+pointing at it says what to do, rather than failing after the click. On the overlays the reason
+shows in the header, and a click shows it too. For example: a gear set whose pieces are in boxes
+the app hasn't seen yet (open the Item Depository once), a set that is on already, Create quick
+set while nothing is worn, the teleport hotbar without the Ariadne skill's key, Restore durability
+without repair kits or with nothing to repair, Auto Mixing's Start without enough for one mix,
+Add skills... while logged out, HP Focus without the merged party window, and every action while
+another one runs (Repair All or the kits, Auto Mixing, a warp, a gear swap: one at a time). The
+Bazaar Checker's Check links are greyed while there are no prices (the line at the bottom says why).
+
 - **Buff list** (by the right edge): watched buffs with time left and a bar that drains. Orange
   when low, red and blinking near the end, *missing* when off (as your settings say).
 - **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in

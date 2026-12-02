@@ -31,7 +31,9 @@ from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..overlays.gear_sets import GearSetsBar
+from .. import ready as READY
 from .. import equip as E
+from ..overlays import splash as SPLASH
 from ..overlays.splash import Splash
 from ..overlays.buttons import HasButtons, inside
 from .. import popups
@@ -135,6 +137,9 @@ class BuffOverlay(HasButtons):
         # At start the overlays wait (a loading message over the game instead) until their first
         # reads have worked, so they don't show half filled in (_boot_ready)
         self.splash = Splash(app, client)
+        # while unlocked: a banner at the top of the game window says so (and how to lock again)
+        self.unlocked_banner = Splash(app, client, text=SPLASH.UNLOCKED_TEXT, sub=SPLASH.UNLOCKED_SUB,
+                                      dots=False, at_top=True)
         self.booted = False
         self.boot_at = None                 # when the character was first known
         self.boot_reads = set()             # what has been read once: "buffs", "target", "party", "gear"
@@ -612,6 +617,22 @@ class BuffOverlay(HasButtons):
         if user32.GetForegroundWindow() in ours:
             force_foreground(self.client.hwnd)
 
+    def focus_gone_elsewhere(self):
+        """When the player went on to another program (a browser, Discord) while one of the
+        overlay's windows had the keyboard (a panel, a search box being typed in): that window
+        lets go of it, quietly (the focus isn't taken back), so the overlays hide as they do
+        whenever the game isn't in front. True if it did."""
+        if not self.focused or app_in_front() or in_front(self.client.hwnd):
+            return False
+        window, _ = self.focused
+        self.focused, self.typing = None, None
+        try:
+            set_activatable(window, False)
+        except tk.TclError:
+            pass
+        log.info("%s: another program is in front: the overlays let go of the keyboard", self.client.label())
+        return True
+
     def mixing(self):
         """Whether Auto mixing runs on this client: its overlays hide meanwhile (only the mixing's
         progress bar shows, and nothing covers what it clicks)."""
@@ -702,12 +723,20 @@ class BuffOverlay(HasButtons):
                 else:
                     self.splash.hide()
                 return
+        self.focus_gone_elsewhere()      # (another program in front: not "focused" any more)
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
         ours = wine_mode() and app_in_front()        # (Wine mode: one of our windows clicked active)
-        if not (self.game_shown() or unlocked or self.focused or ours) or (self.talking and not unlocked):
+        # (unlocked: shown for dragging, but only with the game or one of ours in front, never
+        # over a browser the player went on to)
+        unlocked_shown = unlocked and (self.game_shown() or app_in_front())
+        if not (self.game_shown() or unlocked_shown or self.focused or ours) or (self.talking and not unlocked):
             self._hide()
             return
+        if unlocked_shown:
+            self.unlocked_banner.show()          # "Preview active. Move overlays to ..."
+        else:
+            self.unlocked_banner.hide()
         if s["list_enabled"]:
             if not self.drag:
                 self._place()
@@ -796,6 +825,7 @@ class BuffOverlay(HasButtons):
         return not self._boot_missing()
 
     def _hide(self):
+        self.unlocked_banner.hide()
         for f in self.floating:
             f.hide()
         self._hide_list()
@@ -804,6 +834,7 @@ class BuffOverlay(HasButtons):
 
     def close(self):
         self.splash.close()
+        self.unlocked_banner.close()
         self.app.durations.flush(force=True)
         if self.panel:
             self.panel.close()
@@ -937,8 +968,10 @@ class QuickPanel:
         if page is None or not client.name:
             return
         sets = page.sets_of(client.name)
-        ttk.Button(self.body, text="Create quick set", style="Accent.TButton",
-                   command=self._create_set).pack(fill="x", pady=(10, 0))
+        create = ttk.Button(self.body, text="Create quick set", style="Accent.TButton", command=self._create_set)
+        create.pack(fill="x", pady=(10, 0))
+        why_not_save = lambda: page.why_not_save(client) if hasattr(page, "why_not_save") else None
+        T.guard(create, why_not_save)
         T.label(self.body, "Saves what you wear now as a new set.", fg=T.FAINT, font=T.FONT_SMALL).pack(
             anchor="w", pady=(2, 0))
         if not sets:
@@ -953,9 +986,14 @@ class QuickPanel:
         field.bind("<Button-1>", lambda e: setattr(self.overlay, "typing", self.top), add="+")
 
         def keep(_=None):
-            name = var.get().strip()[:40]
+            try:
+                name = var.get().strip()[:40]
+            except tk.TclError:              # (the panel is gone)
+                return
+            if chosen not in sets:           # (deleted meanwhile)
+                return
             if name and name != chosen["name"]:
-                chosen["name"] = name
+                chosen["name"] = E.unique_name(name, sets, skip=chosen)
                 self.app.save_settings()
                 page.show_sets()
                 bar.redraw()
@@ -974,8 +1012,10 @@ class QuickPanel:
             b.bind("<Button-1>", lambda e, k=key: self._set_icon(chosen, k))
         row = tk.Frame(self.body, bg=T.CARD)
         row.pack(fill="x", pady=(10, 0))
-        ttk.Button(row, text=f"Overwrite {chosen['name'][:16]}", style="Ghost.TButton",
-                   command=lambda: self._overwrite(bar.picked)).pack(side="left", fill="x", expand=True)
+        overwrite = ttk.Button(row, text=f"Overwrite {chosen['name'][:16]}", style="Ghost.TButton",
+                               command=lambda: self._overwrite(bar.picked))
+        overwrite.pack(side="left", fill="x", expand=True)
+        T.guard(overwrite, why_not_save)
         self.delete_button = ttk.Button(row, text="Delete set", style="Ghost.TButton",
                                         command=lambda: self._delete(bar.picked))
         self.delete_button.pack(side="left", padx=(6, 0))
@@ -1133,8 +1173,12 @@ class QuickPanel:
             for i, a in enumerate(ammo, row + 1):
                 T.label(grid, a.name, fg=T.TEXT).grid(row=i, column=0, sticky="w", pady=1)
                 T.label(grid, a.left_text(), fg=T.MUTED).grid(row=i, column=1, sticky="e", padx=(16, 0))
-        ttk.Button(self.body, text="Restore durability with Repair kits", style="Ghost.TButton",
-                   command=self._use_kits).pack(fill="x", pady=(10, 0))
+        kits = ttk.Button(self.body, text="Restore durability with Repair kits", style="Ghost.TButton",
+                          command=self._use_kits)
+        kits.pack(fill="x", pady=(10, 0))
+        overlay = self.overlay
+        T.guard(kits, lambda: READY.kits(self.app, overlay.client, overlay.settings(),
+                                         getattr(overlay.durability, "items", None)))
         T.label(self.body, "Opens the inventory and uses your kits on what lost durability (Tools, Repair: "
                            "which kits, and how many). Keep the mouse still. When a piece warns: Tools, "
                            "Repair.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
@@ -1227,5 +1271,6 @@ class QuickPanel:
         self.app.open_picker(self.overlay.client.name)
 
     def close(self):
+        self._keep_typed_name()                  # (a name being typed: saved, as Enter would)
         self.top.destroy()
         self.overlay.panel_closed()

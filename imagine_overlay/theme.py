@@ -238,6 +238,89 @@ def set_enabled(widgets, on):
             pass
 
 
+class Hint:
+    """A small note by the pointer while it rests on `widget` (greyed out or not): `text`, or
+    what text() gives (nothing: no note)."""
+
+    DELAY_MS = 350
+
+    def __init__(self, widget, text):
+        self.widget, self.text = widget, text
+        self.top, self.pending = None, None
+        widget.bind("<Enter>", self._enter, add="+")
+        widget.bind("<Leave>", self._leave, add="+")
+        widget.bind("<ButtonPress>", self._leave, add="+")
+
+    def _enter(self, _=None):
+        self._cancel()
+        self.pending = self.widget.after(self.DELAY_MS, self._show)
+
+    def _cancel(self):
+        if self.pending is not None:
+            try:
+                self.widget.after_cancel(self.pending)
+            except tk.TclError:
+                pass
+            self.pending = None
+
+    def _show(self):
+        self.pending = None
+        try:
+            text = self.text() if callable(self.text) else self.text
+        except Exception:
+            text = None
+        if not text:
+            return
+        top = self.top = tk.Toplevel(self.widget)
+        top.overrideredirect(True)
+        top.attributes("-topmost", True)
+        tk.Label(top, text=text, bg=CARD_HI, fg=TEXT, font=FONT_SMALL, wraplength=280, justify="left",
+                 padx=8, pady=5, bd=1, relief="solid").pack()
+        x, y = self.widget.winfo_pointerxy()
+        top.geometry(f"+{x + 14}+{y + 16}")
+
+    def _leave(self, _=None):
+        self._cancel()
+        if self.top is not None:
+            try:
+                self.top.destroy()
+            except tk.TclError:
+                pass
+            self.top = None
+
+
+_GUARDS = []        # [(widget, why)]: the buttons greyed out while why() gives a reason
+
+
+def guard(widget, why):
+    """Grey `widget` (a ttk button or tick) out while why() says why it can't be used yet, and
+    show that reason when the pointer rests on it (update_guards keeps it current)."""
+    Hint(widget, why)
+    _GUARDS.append((widget, why))
+    _apply_guard(widget, why)
+
+
+def _apply_guard(widget, why):
+    try:
+        reason = why()
+    except Exception:
+        reason = None
+    widget.state(["disabled"] if reason else ["!disabled"])
+    widget.guarded = reason
+
+
+def update_guards():
+    """Every guarded widget greyed out or not, as its reason says now; gone ones forgotten."""
+    for item in list(_GUARDS):
+        widget, why = item
+        try:
+            if not widget.winfo_exists():
+                raise tk.TclError
+            _apply_guard(widget, why)
+        except tk.TclError:
+            _GUARDS.remove(item)
+
+
 def label(parent, text="", bg=CARD, fg=TEXT, font=FONT, **kw):
     return tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, **kw)
 

@@ -12,7 +12,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-from .. import popups, theme as T
+from .. import popups, ready as R, theme as T
 from ..storage import DATA_DIR, atomic_write
 from ..winutil import client_origin_and_size, move_window, overlay_style
 from . import core
@@ -171,6 +171,8 @@ class MixerPage:
         row.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(10, 0))
         self.start_button = ttk.Button(row, text="Start", style="Accent.TButton", command=self.start)
         self.start_button.pack(side="left")
+        self.can = None                          # mixes the inventory allows (show_needed), None: unknown
+        T.guard(self.start_button, self.why_not_start)
         self.stop_button = ttk.Button(row, text="Stop", style="Ghost.TButton", command=self.request_stop,
                                       state="disabled")
         self.stop_button.pack(side="left", padx=6)
@@ -198,6 +200,20 @@ class MixerPage:
 
     def busy(self):
         return self.running is not None
+
+    def why_not_start(self):
+        """Why Start is greyed out now, or None."""
+        if self.busy():
+            return "Mixing is under way: Stop ends it"
+        why = R.logged_in(self.client()) or R.busy(self.app, "mixing")
+        if why:
+            return why
+        recipe = self.v_recipe.get()
+        if self.can == 0 and recipe in core.RECIPES:
+            buying = bool(self.v_buy.get()) and core.RECIPES[recipe] == core.BUILT_IN["Hustle Drink"]
+            if not buying:
+                return f"Not enough in your inventory for one {recipe} mix"
+        return None
 
     def write(self, text):
         self.log.configure(state="normal")
@@ -249,17 +265,15 @@ class MixerPage:
         client = self.client()
         if not client or not client.name:
             self.need.configure(text="Log in with this character to mix." if self.app.current else "")
-            self.start_button.configure(state="disabled")
+            self.can = None
             return
-        if not self.busy():
-            self.start_button.configure(state="normal")
         try:
             slots = self.inventory(client)
         except Exception as e:
             self.need.configure(text=f"Can't read the inventory: {e}")
             return
         name, mixes = self.v_recipe.get(), self.mixes()
-        can = core.possible(slots, name)
+        can = self.can = core.possible(slots, name)
         lines = [f"Enough for {can:,} mix{'es' if can != 1 else ''}." if can else "Not enough for one mix."]
         if core.RECIPES[name] == core.BUILT_IN["Hyper Gemstone"]:
             short = core.missing(slots, name, mixes)
@@ -331,12 +345,9 @@ class MixerPage:
         if not client or not client.name:
             self.write("Log in with this character first.")
             return
-        if self.app.busy is not None:
-            self.write(f"Wait for Repair All on {self.app.busy.label()} to finish first.")
-            return
-        teleports = getattr(self.app, "teleports", None)
-        if teleports is not None and teleports.busy():
-            self.write("Wait for the warp to finish first.")
+        why = R.busy(self.app, "mixing")
+        if why:
+            self.write(why + " first.")
             return
         self.save()
         recipe, mixes = self.v_recipe.get(), self.mixes()

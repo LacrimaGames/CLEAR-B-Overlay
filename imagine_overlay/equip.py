@@ -244,6 +244,27 @@ DEFAULT_ICON = "sword"
 MOST_ON_BAR = 8
 
 
+def unique_name(name, sets, skip=None):
+    """`name`, or with " (2)", " (3)"... if another set (not `skip`) has it already: a set is
+    told apart by its name while it's being put on (the bar's click-again-to-cancel)."""
+    taken = {s["name"] for s in sets if s is not skip}
+    if name not in taken:
+        return name
+    n = 2
+    while f"{name} ({n})" in taken:
+        n += 1
+    return f"{name} ({n})"
+
+
+def next_set_name(sets):
+    """The first "Set N" no set has: after a delete, not a name another set has already."""
+    taken = {s["name"] for s in sets}
+    n = len(sets) + 1
+    while f"Set {n}" in taken:
+        n += 1
+    return f"Set {n}"
+
+
 def set_from_worn(name, worn, bag, icon=DEFAULT_ICON):
     """A set of what's worn now: {"name", "icon", "pieces": [[gear slot, item, instance, tarot,
     soul stone], ...]}."""

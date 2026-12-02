@@ -3,6 +3,24 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.14.1
+
+- **Greyed out until ready**: what can't be used yet is greyed out (dimmed on the overlays), and
+  pointing at it says what to do, rather than failing after the click: a gear set whose pieces
+  are in boxes the app hasn't seen yet (open the Item Depository once), one that is on already,
+  saving gear while nothing is worn, the teleport hotbar without the Ariadne skill's key, the
+  repair kits without kits or with nothing to repair, Auto Mixing without enough for one mix, Add
+  skills while logged out, HP Focus without the merged party window, and anything while another
+  of the app's runs is going (now a gear swap too). A reason too long for a bar's header shows in
+  full by the cursor.
+- **Unlocked overlays**: a banner at the top of the game window says "Preview active. Move
+  overlays to your desired position"; they no longer stay over another program (a browser).
+- The overlays and the price and tank panels hide when you go on to another program while one
+  of their search boxes had the keyboard (Open on website, say).
+- **Gear sets quick settings**: a name being typed is kept when the panel closes; a new set
+  never gets a name another set has (after a delete), and renaming to one adds " (2)"; the last
+  result clears when another set is picked; saving with nothing worn says so.
+
 ## 1.14.0
 
 - **Tools tab**: the tabs along the top are now Dashboard, Overlays, **Tools**, Hotkeys and
