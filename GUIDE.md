@@ -524,6 +524,10 @@ Your gear, saved as sets per character, put on with one click.
   and says what to check (Windows' double-click speed, programs that work the mouse).
 - **Show the gear sets bar over the game** (on this tab, for the picked character): switches the
   bar on or off, as its own ⚙ does; once it's off, this is where it comes back.
+- **What you wear** is checked against the game's own mark on worn pieces (the **E** in your
+  inventory): a piece marked worn counts as worn and is never double-clicked (that would take it
+  off), and a worn-gear read that disagrees with the marks (an old one, from before you re-entered
+  the game) is looked for again.
 - **Safety**: it only ever double-clicks pieces of the set in your bag or in a box, clicks a box's
   row in the Item Depository List and the list's **Open**, **Close** and **Close All** (never
   **Rent**, **Extend** or **Search**; the list's × only if Close All left it open), and moves a

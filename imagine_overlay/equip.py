@@ -41,6 +41,11 @@ VALUE_TYPE = 0x158EE68          # the worn-gear list's values' type (the game's 
 KEY_AT, TYPE_AT, INSTANCE_AT = 0x10, 0x14, 0x18
 RECORD_ITEM, RECORD_INSTANCE, RECORD_COUNT = 12, 16, 24    # in a bag record
 TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u16; 0: none)
+# In an item record: 1 while the piece is worn (the game's E on it in the inventory), else 0 (seen
+# on two characters: set on exactly the pieces of their worn-gear lists). It tells an old worn-gear
+# list (left behind by re-entering the game: still readable, never updated) from the game's own.
+WORN_MARK_AT = 28
+MISMATCH_READS = 2              # reads in a row of a worn-gear list that disagrees with the marks: an old one
 BAG_SLOTS = 50
 MOST_SETS = 30
 SEARCH_AGAIN = 30.0
@@ -134,10 +139,16 @@ def climb_to_head(mem, node):
     return None
 
 
-def find_worn_head(pid, mem, instances, exclude=()):
+def find_worn_head(pid, mem, instances, exclude=(), marks=None):
     """Look through the client's memory for the worn-gear list, from a value of its type that
     holds one of `instances` (the bag's); its head, or None. Heads in `exclude` (lists left
-    behind by re-entering the game: still there, never updated again) aren't taken."""
+    behind by re-entering the game: still there, never updated again) aren't taken, nor a list
+    whose pieces aren't the ones the game marks worn (`marks`: marked())."""
+    def taken(head):
+        if head is None or head in exclude:
+            return False
+        got = walk_worn(mem, head)
+        return bool(got) and agrees(got, marks)
     mark = struct.pack("<I", VALUE_TYPE)
     with SCAN_LOCK:
         for region, size, base, data in _regions(pid):
@@ -147,7 +158,7 @@ def find_worn_head(pid, mem, instances, exclude=()):
                         struct.unpack_from("<I", data, i + 4)[0] in instances:
                     try:
                         head = climb_to_head(mem, base + i - TYPE_AT)
-                        if head is not None and head not in exclude and walk_worn(mem, head):
+                        if taken(head):
                             return head
                     except Exception:
                         pass
@@ -165,7 +176,7 @@ def find_worn_head(pid, mem, instances, exclude=()):
                             struct.unpack_from("<I", data, at + KEY_AT)[0] < len(GEAR_SLOTS):
                         try:
                             head = climb_to_head(mem, base + at)
-                            if head is not None and head not in exclude and walk_worn(mem, head):
+                            if taken(head):
                                 return head
                         except Exception:
                             pass
@@ -175,13 +186,29 @@ def find_worn_head(pid, mem, instances, exclude=()):
 
 @dataclass
 class Piece:
-    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone."""
+    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone, and
+    whether it is worn (the game's E on it: WORN_MARK_AT)."""
     slot: int
     item: int
     instance: int
     count: int = 1
     tarot: int = 0
     soul: int = 0
+    worn: bool = False
+
+
+def marked(bag):
+    """The instance numbers of the bag's pieces the game marks worn (its E), or None if that isn't
+    known for every piece (a record not read)."""
+    if any(not p.instance for p in bag.values()):
+        return None
+    return {p.instance for p in bag.values() if p.worn}
+
+
+def agrees(worn, marks):
+    """Whether a worn-gear list's pieces (`worn`: {gear slot: instance}) are the ones the game marks
+    worn (`marks`: marked(); None: can't tell, taken as agreeing)."""
+    return marks is None or set(worn.values()) == marks
 
 
 def read_bag(reads, mem):
@@ -209,7 +236,7 @@ def read_bag(reads, mem):
         if slot == again and slot in held and held[slot][0] == item:
             tarot, soul = struct.unpack_from("<2H", raw, TAROT_AT)
             out[slot] = Piece(slot, item, instance, struct.unpack_from("<H", raw, RECORD_COUNT)[0] or 1,
-                              tarot, soul)
+                              tarot, soul, raw[WORN_MARK_AT] == 1)
     for slot, value in held.items():         # (a record not seen: still taken, never "free")
         if slot not in out:
             out[slot] = Piece(slot, value[0], 0, value[1] if len(value) > 1 else 1)
@@ -231,6 +258,7 @@ class Worn:
         self.looked_at = 0.0
         self.me = None                   # the character's entity number the list was found under
         self.stale = set()               # lists left behind by re-entering the game
+        self.mismatch = 0                # reads in a row that disagreed with the game's worn marks
 
     def _me(self):
         try:
@@ -238,7 +266,7 @@ class Worn:
         except Exception:
             return None
 
-    def _look(self, instances, me):
+    def _look(self, instances, me, marks=None):
         from .bundle import memory as M
         found, pid, m = None, self.client.pid, None
         stale = set(self.stale)
@@ -246,13 +274,13 @@ class Worn:
             m = M.Memory(pid)
             kept = finds.get(pid, "worn")
             try:
-                if isinstance(kept, int) and kept not in stale and finds.get(pid, "worn_me") in (None, me) and \
-                        walk_worn(m, kept) is not None:
+                got = walk_worn(m, kept) if isinstance(kept, int) and kept not in stale else None
+                if got is not None and finds.get(pid, "worn_me") in (None, me) and agrees(got, marks):
                     found = kept             # (an empty list too: nothing worn just now)
             except Exception:
                 pass
             if found is None:
-                found = find_worn_head(pid, m, instances, stale)
+                found = find_worn_head(pid, m, instances, stale, marks)
                 if found is not None:
                     finds.put(pid, "worn", found)
                     finds.put(pid, "worn_me", me)
@@ -277,8 +305,12 @@ class Worn:
         search needs a worn piece), or it isn't there."""
         return self.head is None and not self.looking and self.looked_at > 0
 
-    def read(self, instances=()):
-        """{gear slot: instance}, or None while it isn't known (being looked for)."""
+    def read(self, instances=(), marks=None):
+        """{gear slot: instance}, or None while it isn't known (being looked for). `marks`: the
+        pieces the game marks worn (marked()): a list that keeps disagreeing with them is an old
+        one (re-entering the game without the entity number changing, or one kept from before the
+        app started): looked for again, without it (reported: nothing shown worn, Save greyed out,
+        and pieces worn taken for pieces in the bag)."""
         me = self._me()
         if self.head is not None and None not in (me, self.me) and me != self.me:
             log.info("%s: back in the game: worn gear looked for again", self.client.label())
@@ -291,12 +323,22 @@ class Worn:
                 got = walk_worn(self.client.mem, self.head)
             except Exception:
                 got = None
+            if got is not None and not agrees(got, marks):
+                self.mismatch = getattr(self, "mismatch", 0) + 1
+                if self.mismatch < MISMATCH_READS:
+                    return got               # (the game mid-change, maybe: once more first)
+                log.info("%s: the worn gear read isn't what the game marks worn: looked for again",
+                         self.client.label())
+                self.stale.add(self.head)
+                self.head, self.looked_at, got = None, 0.0, None
             if got is not None:
+                self.mismatch = 0
                 return got
             self.head = None
         if instances and not self.looking and time.monotonic() - self.looked_at >= SEARCH_AGAIN:
             self.looking = True
-            threading.Thread(target=self._look, args=(set(instances), me), daemon=True, name="worn gear").start()
+            threading.Thread(target=self._look, args=(set(instances), me, marks), daemon=True,
+                             name="worn gear").start()
         return None
 
 
@@ -378,21 +420,24 @@ def plan(pieces, worn, bag, boxes=None, posted=()):
     first; else the same item with the same tarot and soul stone; else the same item (said)."""
     by_instance = {p.instance: p for p in bag.values()}
     worn_pieces = {slot: by_instance[i] for slot, i in worn.items() if i in by_instance}
+    # (the game's own E: a piece marked worn is never planned to be double-clicked: that would
+    # take it off)
+    marked_on = {p.instance for p in bag.values() if p.worn and p.instance}
     used_bag, used_box = set(), set()
     free = [s for s in range(BAG_SLOTS) if s not in bag]
     out = []
     for gear_slot, item, instance, *variant in pieces:
         variant = tuple(variant) or (0, 0)
         on = worn_pieces.get(gear_slot)
-        if worn.get(gear_slot) == instance or (on is not None and on.item == item and
-                                               (instance == 0 or (on.tarot, on.soul) == variant)):
+        if worn.get(gear_slot) == instance or (instance and instance in marked_on) or \
+                (on is not None and on.item == item and (instance == 0 or (on.tarot, on.soul) == variant)):
             out.append(Planned(gear_slot, item, instance, WORN))
             continue
         other = ""
         piece = by_instance.get(instance)
         if piece is None or piece.slot in used_bag:
             spare = [p for p in bag.values() if p.item == item and p.slot not in used_bag
-                     and p.instance not in worn.values()]
+                     and p.instance not in worn.values() and not p.worn]
             piece = next((p for p in spare if (p.tarot, p.soul) == variant), None)
             in_box = _in_boxes(boxes, item, variant, used_box)
             if piece is None and in_box is None and spare:
@@ -649,7 +694,14 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         piece = _fresh(bag_read).get(slot)
         if piece is None or piece.item != p.item:
             raise Stop("it isn't in the bag slot it should be in")
-        on = lambda: worn_read().get(p.gear_slot) == piece.instance
+        if piece.worn:
+            return                   # (on already, by the game's E: a double click would take it off)
+
+        def on():
+            if worn_read().get(p.gear_slot) == piece.instance:
+                return True
+            return bool(piece.instance) and any(q.instance == piece.instance and q.worn
+                                                for q in bag_read().values())
         try:
             g._double_click_item(slot)
         except (Stop, Cancelled):

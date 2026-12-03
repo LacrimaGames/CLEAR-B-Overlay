@@ -83,7 +83,9 @@ GLOBAL_DEFAULTS = {
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
-    "gear_double_click_ok": "",        # the Gear Swapper's double clicks reach the game on this PC: "yes", "no", "" (not seen)
+    # the Gear Swapper's double clicks reach the game on this PC: "yes", "no", "" (not seen). (1.15.2
+    # kept it as "gear_double_click_ok", from a check that read an old worn-gear list: not taken)
+    "gear_double_clicks": "",
     "hotkeys_on": False,               # the app's own hotkeys (Hotkeys tab; hotkeys.py)
     "tank_search": True,                # a search box on the game's Material Tank (Tools, Material Tank Lookup; tank.py)
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)

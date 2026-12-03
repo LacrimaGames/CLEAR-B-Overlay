@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.15.3
+
+- **Gear Swapper: worn gear read right after re-entering the game** (reported: nothing showed as
+  worn, *Save current gear* stayed greyed out, and the swapper took worn pieces off). The game
+  makes a new worn-gear list when you enter the game and leaves the old one behind; the app
+  could go on reading the old one. Now it checks the list against the game's own mark on worn
+  pieces (the **E** in your inventory) and looks again when they disagree.
+- **A piece the game marks worn is never double-clicked** (that takes it off), and a piece
+  counts as put on once the game marks it worn.
+- 1.15.2's "your PC's double click isn't reaching the game" came from that old list, not from
+  the PC: what it remembered is dropped.
+
 ## 1.15.2
 
 - **Gear Swapper: no more empty slots when double clicks don't reach the game.** On some PCs,

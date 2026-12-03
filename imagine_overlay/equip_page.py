@@ -334,7 +334,7 @@ class GearPage:
         mem, reads = self.mems[client.pid]
         bag = E.read_bag(reads, mem)
         worn_reader = self.worn.setdefault(client.pid, E.Worn(client))
-        worn = worn_reader.read({p.instance for p in bag.values()})
+        worn = worn_reader.read({p.instance for p in bag.values()}, E.marked(bag))
         prices = getattr(client, "prices", None)
         post = getattr(prices, "post", None)
         live, loaded = post.boxes_state(full=True) if post else (None, None)   # (None until yours is found)
@@ -518,7 +518,7 @@ class GearPage:
         names = [self.box_name(b, client.name) for b in range(10)]
         q, pid, worn_reader = self.q, client.pid, self.worn[client.pid]
         # (the game took the Gear Swapper's double clicks the last time on this PC, or didn't: equip.run)
-        clicks_ok = {"yes": True, "no": False}.get(self.app.settings.get("gear_double_click_ok", ""))
+        clicks_ok = {"yes": True, "no": False}.get(self.app.settings.get("gear_double_clicks", ""))
         heads = {"head": worn_reader.head}
 
         def holders():
@@ -566,7 +566,7 @@ class GearPage:
                         if heads["head"] is None:
                             bag_now = E.read_bag(own_reads, own)
                             heads["head"] = E.find_worn_head(pid, own, {p.instance for p in bag_now.values()},
-                                                             set(worn_reader.stale))
+                                                             set(worn_reader.stale), E.marked(bag_now))
                             if heads["head"] is None:
                                 return {}
                             worn_reader.head = heads["head"]
@@ -700,8 +700,8 @@ class GearPage:
                     self._setup_done(*data)
                 elif kind == "clicks":               # (the game took the double clicks, or didn't)
                     seen = "yes" if data[0] else "no"
-                    if self.app.settings.get("gear_double_click_ok") != seen:
-                        self.app.settings["gear_double_click_ok"] = seen
+                    if self.app.settings.get("gear_double_clicks") != seen:
+                        self.app.settings["gear_double_clicks"] = seen
                         self.app.save_settings()
                 elif kind == "done":
                     client, name = self.running, self.running_set
