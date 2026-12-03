@@ -36,6 +36,7 @@ from .storage import DATA_DIR
 
 log = logging.getLogger("debug")
 LOG_NAMES = ("overlay.log", "overlay.log.1", "overlay.log.2")
+CRASH_NAMES = ("crash.log", "crash.log.1")      # (crashes.py: this run, the run before)
 USER_PATH = re.compile(r"(?i)([\\/](?:Users|Documents and Settings)[\\/]+)[^\\/\"'\s:*?<>|]+")
 
 
@@ -305,7 +306,7 @@ def make_report(app=None, error=None, folder=None, description=None, character=N
     if description is not None or character:
         files["problem.txt"] = scrub(f"Character: {character or '(not picked)'}\nVersion: {__version__}\n\n"
                                      f"{(description or '').strip()}\n")
-    for name in LOG_NAMES + ("settings.json",):
+    for name in LOG_NAMES + CRASH_NAMES + ("settings.json",):
         src = os.path.join(DATA_DIR, name)
         if os.path.isfile(src):
             with io.open(src, encoding="utf-8", errors="replace") as f:
