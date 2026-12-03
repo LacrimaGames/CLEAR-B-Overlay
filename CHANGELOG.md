@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.15.4
+
+- **Stack counts on the rotation bar and the buff list**: a buff with 2 or more stacks (Grit, the
+  Kajas...) shows how many as a small number on its icon's lower right corner, as on the party
+  frames. *Kajas (all 4)* shows the lowest count of the four; an *any version* buff (Momentum...)
+  the count of the version that is on.
+
 ## 1.15.3
 
 - **Gear Swapper: worn gear read right after re-entering the game** (reported: nothing showed as

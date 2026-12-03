@@ -399,6 +399,14 @@ class BuffOverlay(HasButtons):
     def _debuff_frame(c, x, mid, size):
         c.create_rectangle(x - 1, mid - size // 2 - 1, x + size, mid + size - size // 2, outline=DEBUFF, width=1)
 
+    def _stack_count(self, c, x, mid, size, stacks):
+        """A buff's stack count, small, on its icon's lower right corner (as on the party frames)."""
+        font = self.font(max(6, self.settings()["list_text"] - 2), True)
+        bx, by = x + size - 1, mid + size // 2
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
+            c.create_text(bx + dx, by + dy, text=str(stacks), fill="#000000", font=font, anchor="se")
+        c.create_text(bx, by, text=str(stacks), fill=COLORS["name"], font=font, anchor="se")
+
     def _draw_row(self, c, row, y, blink_off):
         width, icon_size, row_h, font, bold, time_w = self._dims()
         x0, x1 = PAD, width - PAD
@@ -429,6 +437,8 @@ class BuffOverlay(HasButtons):
         c.create_image(x0 + 3, mid, image=icon, anchor="w")
         if debuff:
             self._debuff_frame(c, x0 + 3, mid, icon_size)
+        if row.stacks > 1:
+            self._stack_count(c, x0 + 3, mid, icon_size, row.stacks)
         c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]

@@ -677,6 +677,8 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
   when low, red and blinking near the end, *missing* when off (as your settings say).
 - **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in
   the last 3 seconds; greyed while off.
+- On both, a small number on a buff's icon is its stacks (Grit, the Kajas...), from 2 up. *Kajas
+  (all 4)* shows the lowest of the four.
 - **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, what
   it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
