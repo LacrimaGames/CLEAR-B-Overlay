@@ -2939,6 +2939,19 @@ class App:
         self.root.destroy()
 
 
+def fill_notes(box, notes):
+    """Release notes into the Text `box`, formatted (updater.note_runs: bold, italic, code,
+    bullets, headings)."""
+    family, size = T.FONT
+    box.tag_configure("bold", font=T.FONT_BOLD)
+    box.tag_configure("italic", font=(family, size, "italic"))
+    box.tag_configure("code", font=("Consolas", size), foreground=T.MUTED)
+    box.tag_configure("heading", font=T.FONT_HEAD, spacing3=2)
+    box.tag_configure("bullet", lmargin1=2, lmargin2=16, spacing1=2)
+    for text, tags in updater.note_runs((notes or "")[:4000]) or [("No release notes.", ())]:
+        box.insert("end", text, tags)
+
+
 class UpdateDialog:
     """A newer release is out: what's new, and Update now / Later / Skip this version."""
 
@@ -2959,7 +2972,7 @@ class UpdateDialog:
                         highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
         bar = ttk.Scrollbar(box, orient="vertical", command=notes.yview)
         notes.configure(yscrollcommand=bar.set)
-        notes.insert("1.0", release.notes.strip()[:4000] or "No release notes.")
+        fill_notes(notes, release.notes)
         notes.configure(state="disabled")
         bar.pack(side="right", fill="y")
         notes.pack(side="left", fill="both", expand=True)
