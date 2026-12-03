@@ -62,6 +62,8 @@ class ChosenList(ttk.Treeview):
         super().selection_set(item)
         self.see(item)
 KEY_NAMES = {k: k.upper() for k in S.SKILL_KEYS}
+NO_PAGE = "Don't switch"
+PAGES = [NO_PAGE] + [str(n) for n in range(1, S.HOTBAR_PAGES + 1)]    # the hotbar page choices
 MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Win_L", "Win_R", "Caps_Lock"}
 
 
@@ -118,7 +120,8 @@ class TeleportPage:
         body = app._section(content, "Teleport hotbar",
                             "Buttons over the game for the places you warp to most. A click opens the Ariadne's "
                             "Thread's destination list, picks the place and presses Warp. It only clicks inside "
-                            "the Choose Destination window, the only item it ever uses is an Ariadne's Thread, "
+                            "the Choose Destination window (and the skill hotbar's ▲ ▼, if you name the page "
+                            "below), the only item it ever uses is an Ariadne's Thread, "
                             "and the only key it presses is the one you name below. Hands off for the second it "
                             "takes.")
         self.v_enabled = tk.BooleanVar()
@@ -137,6 +140,11 @@ class TeleportPage:
         self.key_label.pack(side="left", padx=(6, 0))
         self.key_button = ttk.Button(keys, text="Set key", style="Small.TButton", command=self.listen)
         self.key_button.pack(side="left", padx=(6, 0))
+        T.label(keys, "on hotbar page").pack(side="left", padx=(12, 0))
+        self.v_page = tk.StringVar(value=NO_PAGE)
+        self.page_box = ttk.Combobox(keys, textvariable=self.v_page, values=PAGES, state="readonly", width=11)
+        self.page_box.pack(side="left", padx=(6, 0))
+        self.page_box.bind("<<ComboboxSelected>>", lambda e: self.save())
         self.how = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
         self.how.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(4, 0))
         self.status = T.paragraph(body, "", fg=T.TEXT)
@@ -193,6 +201,7 @@ class TeleportPage:
         self.loading = True
         self.v_enabled.set(s["teleport_enabled"])
         self.v_skill.set(s["teleport_skill"])
+        self.v_page.set(str(s["teleport_page"]) if s["teleport_page"] else NO_PAGE)
         self.stop_listening()
         self.v_key.set(shown_key(s))
         self.key_label.configure(text=self.v_key.get() or "none")
@@ -207,6 +216,8 @@ class TeleportPage:
             return
         s["teleport_enabled"] = bool(self.v_enabled.get())
         s["teleport_skill"] = bool(self.v_skill.get())
+        page = self.v_page.get()
+        s["teleport_page"] = int(page) if page.isdigit() else 0
         self.app.save_settings()
         self.show_how(s)
 
@@ -265,11 +276,17 @@ class TeleportPage:
     def show_how(self, s):
         T.set_enabled(self.depends, s["teleport_enabled"])
         self.key_button.configure(state="normal" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
+        self.page_box.configure(state="readonly" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         if s["teleport_skill"] and not s["teleport_key"]:
             text = "Click Set key, then press the key your Ariadne skill is on."
         elif s["teleport_skill"]:
             text = (f"It presses {shown_key(s)} to open the destination list: keep the Ariadne skill "
                     "there.")
+            if s["teleport_page"]:
+                text += (f" First it turns the skill hotbar to page {s['teleport_page']} with its ▲ ▼ if "
+                         "it's on another, and back to that one after the warp.")
+            else:
+                text += " The hotbar page isn't switched: the skill must be on the page that is showing."
         else:
             text = ("It uses an Ariadne's Thread from your inventory. Without one, or if yours has expired, it "
                     "plays a failed sound and says so.")
@@ -475,6 +492,7 @@ class TeleportPage:
             return self.fail(client, why[0].lower() + why[1:])
         s = self.app.char_settings(client.name)
         key = s["teleport_key"] if s["teleport_skill"] else ""
+        page = s["teleport_page"] if key else 0
         self.running = (client, place)
         log.info("%s: warping to %s", client.label(), P.label(place))
         q, pid = self.q, client.pid
@@ -482,7 +500,8 @@ class TeleportPage:
         def work():
             try:
                 result = core.run(self.game(client), place, key, pid=pid,
-                                  double=self.app.settings.get("teleport_double_click", True))
+                                  double=self.app.settings.get("teleport_double_click", True),
+                                  page=page)
             except Exception as e:
                 log.exception("teleport crashed")
                 result = (False, f"{type(e).__name__}: {e}")

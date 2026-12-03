@@ -422,6 +422,49 @@ WARP_BUTTON_WIDTHS = (42, 28)
 WARP_CONFIRM_CLASS = 0x174AD1C
 CONFIRM_BUTTON_CLASS, CONFIRM_BUTTON_SIZE = 0x174FF9C, (124, 17)
 CONFIRM_TEXT = re.compile(r"You are warping to \[([^\]]+)\] ([^,\x00]+?), using")
+# The skill hotbar (two rows of 12 slots) has 10 pages, turned with its ▲ and ▼ (19x19, at its
+# right). The page shown is the number widget between them: "01".."10", UTF-16 at +0x164, its
+# length at +0x174. Teleporting may turn the page to the one the Ariadne skill is on, with only
+# those two buttons.
+HOTBAR_CLASS = 0x1712EC4
+HOTBAR_NUMBER_CLASS = 0x174DBA4
+HOTBAR_ARROW_CLASS, HOTBAR_ARROW_SIZE = 0x174F7AC, (19, 19)
+HOTBAR_TEXT_AT, HOTBAR_LENGTH_AT = 0x164, 0x174
+HOTBAR_PAGES = 10
+
+
+def _on_screen(g, gui, obj):
+    return bool(obj) and g.reads.shown(obj) is True and "(hidden)" not in describe(gui, obj)
+
+
+def hotbar_page(g, number):
+    """The page (1-10) the hotbar's number widget `number` shows, or None if it can't be read."""
+    try:
+        length = g.m.u32(number + HOTBAR_LENGTH_AT)
+        if not 0 < length <= 2:
+            return None
+        text = g.m.read(number + HOTBAR_TEXT_AT, 2 * length).decode("utf-16-le")
+    except Exception:
+        return None
+    return int(text) if text.isdigit() and 1 <= int(text) <= HOTBAR_PAGES else None
+
+
+def hotbar_parts(g, gui, bar):
+    """(page, ▲, ▼) of `bar` when it is the shown skill hotbar, with one readable page number and
+    its two arrows; else None."""
+    if not _is(gui, bar, HOTBAR_CLASS) or not _on_screen(g, gui, bar):
+        return None
+    kids = [k for k in g.reads.children(bar) or () if _on_screen(g, gui, k)]
+    numbers = [k for k in kids if _is(gui, k, HOTBAR_NUMBER_CLASS)]
+    arrows = [k for k in kids if _is(gui, k, HOTBAR_ARROW_CLASS)
+              and tuple(gui.geometry(k)[0][2:]) == HOTBAR_ARROW_SIZE]
+    if len(numbers) != 1 or len(arrows) != 2:
+        return None
+    page = hotbar_page(g, numbers[0])
+    if page is None:
+        return None
+    up, down = sorted(arrows, key=lambda a: gui.geometry(a)[0][1])
+    return page, up, down
 
 
 def _plain(text):
@@ -531,9 +574,9 @@ def teleport_input(g, notify=None):
 class TeleportInput:
     """The bundle's Input, for the teleport hotbar: single left clicks inside the shown Choose
     Destination window (a row, its scroll bar, its Warp button), Yes in the warp question when it
-    names the place picked, and pressing the one skill-bar
-    key the player said the Ariadne skill is on. No drags, no held buttons, nothing in the
-    inventory window."""
+    names the place picked, the skill hotbar's ▲ and ▼ (to its Ariadne page), and pressing the
+    one skill-bar key the player said the Ariadne skill is on. No drags, no held buttons, nothing
+    in the inventory window."""
 
     def __init__(self, g, inp, gui=None):
         self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
@@ -681,6 +724,18 @@ class TeleportInput:
                 raise Stop("the pointer isn't over the destination list: not scrolling")
             _wheel_turn(notches > 0)
             time.sleep(WHEEL_GAP)
+
+    def click_hotbar_arrow(self, arrow, bar, what):
+        """One click on the skill hotbar's ▲ or ▼ (`bar` the shown hotbar): turns its page."""
+        parts = hotbar_parts(self._g, self._gui, bar)
+        if parts is None:
+            raise Forbidden("that isn't the skill hotbar with its page number and two arrows: not clicking")
+        if arrow not in parts[1:]:
+            raise Forbidden("clicks on the skill hotbar are only allowed on its ▲ and ▼")
+        inventory = shown(self._g, INVENTORY_WINDOW)
+        if inventory and _overlap(self._gui.geometry(inventory)[0], self._gui.geometry(arrow)[0]):
+            raise Forbidden("the inventory window is over the hotbar's arrows: not clicking")
+        return self._inp.click_control(arrow, what=what)
 
     def press_skill(self, key):
         """Press `key` once: the skill-bar key the player put the Ariadne skill on."""

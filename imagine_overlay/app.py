@@ -165,6 +165,7 @@ CHARACTER_DEFAULTS = {
     # own destination list as last seen in the game ([[name, is a group heading], ...])
     "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
     "teleport_key_name": "",   # how its key is shown ("=", "Num 1"), for one pressed by its key code
+    "teleport_page": 0,        # the skill hotbar page (1-10) the Ariadne skill is on; 0: don't turn it
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "depository_boxes": [],    # the depository boxes' names, top to bottom (as last seen in the game)
@@ -255,6 +256,8 @@ def _clean(key, value):
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
         return value if S.skill_key_ok(value) else ""
+    if key == "teleport_page":
+        return value if value <= S.HOTBAR_PAGES else 0
     if key == "teleport_list":
         return [[str(v[0]), bool(v[1])] for v in value if isinstance(v, list) and len(v) == 2
                 and isinstance(v[0], str) and isinstance(v[1], bool)]

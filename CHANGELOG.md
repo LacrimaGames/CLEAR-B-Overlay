@@ -3,6 +3,22 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.15.0
+
+- **Teleport: the Ariadne skill's hotbar page** (Tools, Teleporter, *on hotbar page* beside the
+  key): the skill hotbar has 10 pages, and the key only works on the page the skill is on. Name
+  that page and the app turns the hotbar to it with its ▲ ▼ before pressing the key, then back
+  to the page you were on after the warp. It only ever clicks those two arrows, and stops before
+  pressing the key if it can't read the page. Off unless you pick a page.
+- **Faster teleports**: a warp went from 6 to 8 seconds to about 2. The app no longer searches
+  every window of the game to see whether the destination list or the warp question is open,
+  and no longer waits a fixed 2 seconds before turning the hotbar back.
+- **Crash recording**: `crash.log` in the app's data folder says what the app was doing if it
+  crashes or hangs for a minute. If the app didn't close normally, the next start offers to save
+  a debug report. A game client that crashes is noted in the log (its exit code), with a debug
+  report offered once. The debug report includes the crash logs, anonymized like the rest.
+  Nothing is sent.
+
 ## 1.14.2
 
 - **Arrange overlays…** (Overlays, General, Mouse): move a character's overlays in a window of

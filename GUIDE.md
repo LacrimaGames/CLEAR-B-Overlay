@@ -453,6 +453,11 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   mapped it in the game: any key (=, Num 1, F13...) but Enter, Tab, and Shift, Ctrl, Alt or the
   Windows key alone (Escape cancels). A key combination (Shift+4) can't be used: give the skill a
   key of its own. That key is the only one it ever presses.
+- **on hotbar page** (beside the key): the page of your skill hotbar (1 to 10, as shown between
+  its ▲ and ▼) the Ariadne skill is on. Before pressing the key, the app turns the hotbar to that
+  page with ▲ or ▼ if another one shows, and back to that one after the warp. Those two arrows
+  are all it clicks on the hotbar; if it can't read the page, it stops before pressing the key.
+  **Don't switch** (the default): the key is pressed on whatever page shows.
 - Without the skill it uses an **Ariadne's Thread from your inventory** (any version that opens
   the destination list). With none, or if it doesn't open the list (an expired one), it plays a
   low "failed" sound and says why in the hotbar's header and here. It never uses another item.
@@ -620,6 +625,11 @@ The app's own settings, the same for every character:
   too, and so does the app closing or stopping with an error (it offers to save a zip then). Left running, it stops by
   itself after 30 minutes and goes on to step 3. The log files never grow past about 6 MB in
   all: the oldest part is dropped.
+- **Crash recording** (always on): if the app crashes, or hangs for a minute, `crash.log` in
+  `%LOCALAPPDATA%\CLEAR-B Overlay` says what it was doing. If the app didn't close normally last
+  time, the next start offers to save a debug report. A game client that crashes is noted in the
+  log with its exit code, and a debug report is offered once. The debug report includes the
+  crash logs, with names taken out like the rest. Nothing is sent.
 - **Send suggestions or feedback**: a small window asks whether you have GitHub. **Report on
   GitHub** opens a new issue on the project's GitHub page with its layout filled in (public).
   **Contact Lacrima directly on Discord** opens Lacrima's profile in the Discord app (or on
