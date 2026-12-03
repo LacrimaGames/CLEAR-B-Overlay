@@ -6,11 +6,17 @@ import time
 import tkinter as tk
 
 from .. import theme as T
+from ..storage import asset
 from ..winutil import client_origin_and_size, move_window, overlay_style
 from .floating import COLORS, KEY
 
 TEXT = "Booting CLEAR-B and loading overlays"
 SUB = "The overlays show once they're ready"
+# after re-entering the game, while only your depository is waited for (the game's ITEM button's
+# picture at the left: opening the inventory speeds it up)
+DEPOSITORY_SUB = "Waiting for your depository: click ITEM in the game to speed it up"
+ITEM_PICTURE = "item-button.png"
+PICTURE_GAP = 12
 DOTS_EVERY = 0.4            # seconds per dot of the "..." that keeps counting
 # while a character's overlays are unlocked (Unlock to drag): at the top of its game window
 UNLOCKED_TEXT = "Preview active. Move overlays to your desired position"
@@ -25,8 +31,28 @@ class Splash:
     def __init__(self, app, client, text=TEXT, sub=SUB, dots=True, at_top=False):
         self.app, self.client = app, client
         self.text, self.sub, self.dots, self.at_top = text, sub, dots, at_top
+        self.usual_sub = sub
+        self.picture_name = None     # an asset shown at the left (ITEM_PICTURE), or None
+        self.pictures = {}
         self.top = None
         self.visible = False
+
+    def waiting_for_depository(self, waiting):
+        """The message for re-entering the game while only your depository is waited for (with the
+        ITEM button's picture), or the usual one."""
+        self.sub = DEPOSITORY_SUB if waiting else self.usual_sub
+        self.picture_name = ITEM_PICTURE if waiting else None
+
+    def _picture(self):
+        name = self.picture_name
+        if not name:
+            return None
+        if name not in self.pictures:
+            try:
+                self.pictures[name] = tk.PhotoImage(master=self.app.root, file=asset(name))
+            except Exception:
+                self.pictures[name] = None
+        return self.pictures[name]
 
     def _build(self):
         top = tk.Toplevel(self.app.root)
@@ -49,16 +75,25 @@ class Splash:
             self._build()
         dots = "." * (1 + int(time.monotonic() / DOTS_EVERY) % 3) if self.dots else ""
         line = self.text + dots
-        w = self.font.measure(self.text + ("..." if self.dots else "")) + 48
+        image = self._picture()
+        indent = image.width() + PICTURE_GAP if image is not None else 0
+        text_w = max(self.font.measure(self.text + ("..." if self.dots else "")),
+                     self.small.measure(self.sub) if image is not None else 0)
+        w = text_w + 48 + indent
         h = self.font.metrics("linespace") + self.small.metrics("linespace") + 30
+        if image is not None:
+            h = max(h, image.height() + 20)
         c = self.canvas
         c.delete("all")
         c.configure(width=w, height=h)
         c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
-        top_y = 12 + self.font.metrics("linespace") / 2
-        c.create_text(24, top_y, text=line, anchor="w", fill=COLORS["text"], font=self.font)
-        c.create_text(w / 2, h - 10 - self.small.metrics("linespace") / 2, text=self.sub,
-                      fill=COLORS["faint"], font=self.small)
+        if image is not None:
+            c.create_image(16, h / 2, image=image, anchor="w")
+        text_h = self.font.metrics("linespace") + self.small.metrics("linespace") + 10
+        top_y = (h - text_h) / 2 + self.font.metrics("linespace") / 2
+        c.create_text(24 + indent, top_y, text=line, anchor="w", fill=COLORS["text"], font=self.font)
+        c.create_text(24 + indent + (w - 48 - indent) / 2, (h + text_h) / 2 - self.small.metrics("linespace") / 2,
+                      text=self.sub, fill=COLORS["faint"], font=self.small)
         try:
             ox, oy, cw, ch = client_origin_and_size(self.client.hwnd)
         except Exception:

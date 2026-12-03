@@ -759,7 +759,11 @@ class TeleportInput:
 # right and top to bottom, are its slots.
 BOX_WINDOW_CLASS, BOX_LIST_CLASS, BOX_CELL_CLASS = 0x171A424, 0x173D34C, 0x174B1C4
 BOX_ROW_CLASS = 0x174F7AC           # a box's row in the Item Depository List
-BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open, Extend, Search, Close All
+DEPOSITORY_BOXES = 10               # its rows: the depository's boxes
+BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open (Close while the picked
+                                    # row's box is open), Rent (Extend: both cost), Search, Close All
+LIST_BUTTONS = ("Open", "Close", "Close All")   # the only ones ever clicked (by their exact caption)
+OPEN_WAIT = 1.0                     # seconds for the list's left button to say Open (not greyed out)
 BOX_CELLS, CELL_SIZE_AT_100 = 50, 37
 CELL_SLOT_AT = 0x150                 # a box cell's own slot number (u32)
 # A depository window's title bar (a box's, the list's: 39 high at 100 %, its icon on the left, a
@@ -973,8 +977,9 @@ class EquipInput:
     """Quick equip's mouse: one click on a box's row in the Item Depository List (to open the
     box); take_out: a double click on a box's cell holding a piece of the set (the game moves it
     into the bag); swap_in: pressed on a box's cell and let go on a bag cell, which brings the
-    box's piece into the bag (and what was on that bag slot into the box); and one click on the
-    Item Depository List's ×. Nothing else: no clicks in the inventory window, no keys, and never
+    box's piece into the bag (and what was on that bag slot into the box); one click on a box
+    window's × or the Item Depository List's ×; and for the setup (open_box_at), a box's row and
+    the list's Open button. Nothing else: no clicks in the inventory window, no keys, and never
     a press inside the inventory window - a drag out of the inventory is the game's drop."""
 
     def __init__(self, g, inp, box_item, gui=None):
@@ -1039,20 +1044,22 @@ class EquipInput:
 
     def list_names(self):
         """The boxes' names in the shown Item Depository List, top to bottom (the boxes' order),
-        or [] without it."""
+        or [] without it. One name per box row, the row's own name label: the list's other labels
+        (an "Unused" one, say) are no box's. [] unless all the boxes' rows show, each named."""
         lists = self._shown_windows(BOX_LIST_CLASS)
         if not lists:
             return []
-        labels, level = [], [lists[0]]
-        for _ in range(4):
-            level = [k for o in level for k in (self._g.reads.children(o) or ())]
-            for k in level:
-                for text in self._titles_of(k):
-                    if text and text != "Item Depository List" and not text.startswith("Expires") and \
-                            self._g.reads.shown(k) is True:
-                        (x, y, w, h), _ = self._gui.geometry(k)
-                        labels.append((y, text))
-        return [t for _, t in sorted(labels)]
+        rows = sorted((r for r in self._g.reads.children(lists[0]) or ()
+                       if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True),
+                      key=lambda r: self._gui.geometry(r)[0][1])
+        names = []
+        for r in rows:
+            labels = [(self._gui.geometry(k)[0][1], text) for k in self._g.reads.children(r) or ()
+                      for text in self._titles_of(k)
+                      if text and not text.startswith("Expires")]
+            if labels:
+                names.append(min(labels)[1])           # (the name above, the expiry below it)
+        return names if len(rows) == len(names) == DEPOSITORY_BOXES else []
 
     def _inventories(self):
         """Every inventory window there is: the usual one (the game's own reader), and the one the
@@ -1132,6 +1139,102 @@ class EquipInput:
             time.sleep(0.1)
         raise Stop(f"box {name} didn't open: open it yourself, and equip again")
 
+    def open_box_at(self, index):
+        """The Gear Swapper's setup: one click on the `index`-th box's row (from the top) in the
+        Item Depository List, then on its Open button, as open_box (never another of its buttons:
+        Extend costs). By position: boxes not renamed all have the same name."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            raise Stop("open the Item Depository List first")
+        rows = sorted((r for r in self._g.reads.children(lists[0]) or ()
+                       if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True),
+                      key=lambda r: self._gui.geometry(r)[0][1])
+        if len(rows) != DEPOSITORY_BOXES:
+            raise Stop(f"the Item Depository List shows {len(rows)} boxes, not {DEPOSITORY_BOXES}: not opening any")
+        if not 0 <= index < len(rows):
+            raise Forbidden(f"there is no box {index + 1}")
+        self._clear_list(lists[0])
+        for again in (False, True):
+            self._click(rows[index])
+            caption, button = self._left_button(lists[0])
+            if caption == "Open":
+                self._click(button)
+                return
+            if again:
+                break
+            # "Close": another box's row is still picked (its box open, and the click on this row
+            # didn't take): that box closed by it; still greyed out: the click didn't take either.
+            # This row clicked once more.
+            if caption == "Close" and not self.close_open_box():
+                break
+        raise Stop("the Item Depository List's Open button isn't there")
+
+    def _left_button(self, window, seconds=OPEN_WAIT):
+        """(caption, button) of the list's left button once it says Open (not greyed out: a row
+        is picked) or Close (the picked row's box is open), waiting up to `seconds`; (None, None)."""
+        end = time.monotonic() + seconds
+        while True:
+            for caption in ("Open", "Close"):
+                button = self._list_button(window, caption)
+                if button is not None and "(greyed out)" not in self._gui.describe(button):
+                    return caption, button
+            if time.monotonic() >= end:
+                return None, None
+            time.sleep(0.05)
+
+    def _open_boxes(self):
+        inventories = self._inventories()
+        return [w for w in self._shown_windows(BOX_WINDOW_CLASS, fresh=True) if w not in inventories]
+
+    def _clear_list(self, lst):
+        """Nothing over the Item Depository List's rows and buttons (a box's window can open over
+        them): the list placed clear of the inventory, then every open box's window moved off the
+        list by its title bar, as for a swap (arrange). Where there's no room, the clicks' own
+        checks say if what they click is covered."""
+        self.list_needed = True
+        for window in [lst] + self._open_boxes():
+            try:
+                self.arrange(window)
+            except NoRoom:
+                pass
+
+    def close_open_box(self):
+        """The open box (its row picked in the list) closed by the list's own Close button, not its
+        window's ×; True once no box window shows (also when none did)."""
+        if not self._open_boxes():
+            return True
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            raise Stop("the Item Depository List isn't open: a box can't be closed from it")
+        self._clear_list(lists[0])
+        button = self._list_button(lists[0], "Close")
+        if button is None:
+            raise Stop("the Item Depository List's Close button isn't there")
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            if not self._open_boxes():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def close_all(self):
+        """One click on the Item Depository List's Close All; True once no box window shows."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            return not self.depository_open()
+        self._clear_list(lists[0])
+        button = self._list_button(lists[0], "Close All")
+        if button is None:
+            return False
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            if not self._open_boxes():
+                return True
+            time.sleep(0.1)
+        return False
+
     def _caption(self, button):
         """A depository list button's caption ("Open", "Extend", ...), or ""."""
         try:
@@ -1145,12 +1248,19 @@ class EquipInput:
 
     def _open_button(self, window):
         """The Item Depository List's shown button captioned exactly "Open", or None."""
+        return self._list_button(window, "Open")
+
+    def _list_button(self, window, caption):
+        """The Item Depository List's shown button captioned exactly `caption` (one of LIST_BUTTONS:
+        never Rent, Extend or Search), or None."""
+        if caption not in LIST_BUTTONS:
+            raise Forbidden(f"the depository's {caption!r} button is never clicked")
         level = [window]
         for _ in range(2):
             level = [k for o in level for k in (self._g.reads.children(o) or ())]
             for k in level:
                 if _is(self._gui, k, BOX_BUTTON_CLASS) and self._g.reads.shown(k) is True and \
-                        self._caption(k) == "Open":
+                        self._caption(k) == caption:
                     return k
         return None
 
@@ -1662,7 +1772,13 @@ class EquipInput:
         return max(small)[1] if small else None
 
     def close_depository(self):
-        """One click on the Item Depository List's ×; True once it (and the boxes) are gone."""
+        """The Item Depository closed: its list's Close All first, then (if the list still shows)
+        one click on the list's ×; True once it (and the boxes) are gone."""
+        try:
+            if self.close_all() and not self.depository_open():
+                return True
+        except Stop as e:
+            logging.getLogger("equip").warning("the item depository's Close All: %s", e)
         lists = self._shown_windows(BOX_LIST_CLASS)
         if lists:
             try:

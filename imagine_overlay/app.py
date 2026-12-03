@@ -169,6 +169,7 @@ CHARACTER_DEFAULTS = {
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "depository_boxes": [],    # the depository boxes' names, top to bottom (as last seen in the game)
+    "depository_seen": [],     # what was last seen in each box (depot_memory; the Gear Swapper)
     "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
     "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
@@ -240,6 +241,9 @@ def _clean(key, value):
         return list(place) if place else []
     if key == "active_characters":
         return list(dict.fromkeys(str(v) for v in value if isinstance(v, str)))[:SL.SLOTS]
+    if key == "depository_seen":
+        from .depot_memory import clean as clean_seen
+        return clean_seen(value)
     if key == "depository_boxes":
         return [v[:40] for v in value if isinstance(v, str)][:10]
     if key == "buff_place":

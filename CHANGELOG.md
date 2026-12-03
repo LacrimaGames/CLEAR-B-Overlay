@@ -3,6 +3,37 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.15.1
+
+- **Gear Swapper: your boxes remembered.** The game only has a box's items once you've opened
+  that box since logging in. The app now keeps what it last saw in each box (per character), so a
+  set whose pieces are in boxes isn't greyed out after a restart, and says where they were last
+  seen. Taking a piece out still checks the box as the game shows it once it's open.
+- **Setup** (on the gear sets bar, until the boxes have been seen once): with the Item Depository
+  open, it opens each box once and closes it again with the list's own *Close* button, then
+  closes the depository with *Close All*. A box window that opens over the list is moved off it
+  first, and a click on a row that didn't take is tried once more (reported: the last box was
+  skipped). Hands off the mouse while it runs.
+- **Close All**: equipping now closes the Item Depository with its *Close All* button. The only
+  depository buttons the app ever clicks are *Open*, *Close* and *Close All*, never *Rent*,
+  *Extend* or *Search*.
+- **After a relog**: the loading message shows again until your overlays and your depository are
+  found again. Your worn gear and your depository are found anew (the game rebuilds them), and
+  never mixed up with the game's empty copy of the depository (reported: the swapper stopped
+  after opening a box, or boxes had to be opened by hand again).
+- **Box names** are read from each box's row (reported: "Unused" taken for a box's name).
+- **Status under the gear sets bar**: what a run or the setup is doing, step by step with a
+  progress bar, what it waits for, and how to cancel, wrapped and never cut short (reported: the
+  text was cut off). A failed run's reasons stay until you've pointed at the bar. The bar keeps
+  one width from the start.
+- **Finding your depository**: the status, the loading message and Setup show the game's ITEM
+  button: opening your inventory speeds up finding it.
+- The item depository can be opened with its NPC or the **Remote Item Depository** skill (the
+  app's messages said only its NPC).
+- The debug report leaves out what's in your boxes (only whether each was seen).
+- The update window shows a release's notes formatted (bold, lists, headings) instead of as raw
+  markdown.
+
 ## 1.15.0
 
 - **Teleport: the Ariadne skill's hotbar page** (Tools, Teleporter, *on hotbar page* beside the

@@ -294,9 +294,11 @@ class Floating(HasButtons):
     def _offset(self):
         return PL.sane(self.settings()[self.position_key]) or self.default
 
+    below = 0                  # pixels drawn below its usual size for now (it grows downward, keeping its place)
+
     def _xy(self, w, h):
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h, cw, ch)
+        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h - getattr(self, "below", 0), cw, ch)
         return ox + x, oy + y
 
     @staticmethod
@@ -331,7 +333,7 @@ class Floating(HasButtons):
         ox, oy, cw, ch = game
         x, y = self.dragged_to
         self.settings()[self.position_key] = PL.anchored_offset(
-            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height(), cw, ch)
+            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
         self.app.save_settings()
 
     # ------------------------------------------------------------ its buttons (buttons.py)

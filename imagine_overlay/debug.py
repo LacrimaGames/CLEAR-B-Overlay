@@ -296,6 +296,21 @@ def report_text(app=None, error=None, character=None, people=None):
     return scrub("\n".join(lines) + "\n")
 
 
+def without_box_contents(text):
+    """settings.json's text without what each character's depository boxes hold (depot_memory's
+    "depository_seen": only whether each box was seen is left). Unreadable: left as it is."""
+    import json
+    try:
+        data = json.loads(text)
+        for s in (data.get("characters") or {}).values():
+            if isinstance(s, dict) and isinstance(s.get("depository_seen"), list):
+                s["depository_seen"] = ["seen (left out)" if isinstance(b, dict) else None
+                                        for b in s["depository_seen"]]
+        return json.dumps(data, indent=1, ensure_ascii=False)
+    except Exception:
+        return text
+
+
 def make_report(app=None, error=None, folder=None, description=None, character=None):
     """Write the anonymized debug zip (to the Desktop unless `folder` is given). Returns
     (its path, {"character": the character's alias, "description": the description as in it}).
@@ -310,7 +325,8 @@ def make_report(app=None, error=None, folder=None, description=None, character=N
         src = os.path.join(DATA_DIR, name)
         if os.path.isfile(src):
             with io.open(src, encoding="utf-8", errors="replace") as f:
-                files[name] = scrub(f.read())
+                text = f.read()
+            files[name] = scrub(without_box_contents(text) if name == "settings.json" else text)
     own, _ = names_known(app, [t for n, t in files.items() if n.startswith("overlay.log")])
     if character and character not in own:
         own.insert(0, character)

@@ -498,20 +498,29 @@ Your gear, saved as sets per character, put on with one click.
   item will do. **Rename** (the set's name becomes a field: Enter keeps the new name, Escape the
   old one) and **Delete**.
 - A set shows where each piece is now: **worn**, **in your bag**, **box: ...** (a depository box),
-  **in your bazaar**, or **not found**. Boxes are known once you've opened them since the game
-  started.
+  **in your bazaar**, or **not found**. The game only has a box's items once you've opened that box
+  since logging in; the app remembers what it last saw in each box (per character), so after a
+  restart a set still knows where its pieces were last seen.
+- **Setup** (on the gear sets bar, until your boxes have been seen once): open the Item Depository
+  (its NPC or the Remote Item Depository skill), and it opens each box once and closes it again
+  with the list's **Close**, then closes the depository with **Close All**. A box window over the
+  list is moved off it first. Hands off the mouse while it runs. While the app is still finding
+  your depository in the game, opening your inventory (the game's **ITEM** button) speeds it up.
 - **Equip set**: what's worn stays; a piece in your bag is double-clicked (the game puts it on and
   takes off what was in that slot; both stay in your bag). With pieces in depository boxes, in
-  this order: it asks you to open the item depository (talk to its NPC) and waits for its list;
+  this order: it asks you to open the item depository (its NPC or the Remote Item Depository
+  skill) and waits for its list;
   opens each piece's box (a click on its row); drags the piece onto the bag slot of what you
   wear in that slot (the two swap places), or double-clicks it out if nothing is worn there;
-  closes the depository (its ×); once the conversation is over, opens the inventory; and puts
+  closes the depository (**Close All**); once the conversation is over, opens the inventory; and puts
   everything on. A piece in your bazaar or not found is skipped, and the rest is put on; at the
   end it says what was equipped and what wasn't, and why. Hands off while it runs. If a box's
   window or the Item Depository List overlaps the inventory (or the list), it is moved first, by
   its title bar, to the nearest free place; the inventory itself is never moved.
 - **Safety**: it only ever double-clicks pieces of the set in your bag or in a box, clicks a box's
-  row in the Item Depository List and the list's ×, and moves a piece from a box onto the bag. It never presses on the
+  row in the Item Depository List and the list's **Open**, **Close** and **Close All** (never
+  **Rent**, **Extend** or **Search**; the list's × only if Close All left it open), and moves a
+  piece from a box onto the bag. It never presses on the
   inventory window to move anything out of it (the game's drop), and never stores anything by
   dragging from the inventory (only a swap started on the box puts the worn piece there): the game must show the pointer over the box's slot before the button is pressed, and
   its pointer position inside the bag slot before it is let go (else it goes back to the box).
@@ -666,8 +675,9 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
 - **Teleport hotbar** (bottom middle, once it has places): see [Teleporter](#teleporter).
 - **Gear sets bar** (above the teleport hotbar, once you have a set): one icon per gear set, its
   name under it; click one to put that set on (as **Equip set** does, see
-  [Gear Swapper](#gear-swapper)). Its header names the set under the pointer, says how it goes,
-  and then what it did. Its **⚙**: **Create quick set** (what you wear now, as a new set), and
+  [Gear Swapper](#gear-swapper)). Its header names the set under the pointer; a strip under the
+  icons says how a run or the Setup goes (step by step, what it waits for, how to cancel) and
+  then what it did. Its **⚙**: **Create quick set** (what you wear now, as a new set), and
   for the picked set (with the ⚙ open, click a set on the bar to pick it) its name, its icon
   (sword, demon, XP, digitalize, defense, luck, healing, star), **Overwrite** (the set becomes
   what you wear now) and **Delete set** (click it twice). The bar shows your first 8 sets; the

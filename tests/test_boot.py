@@ -38,6 +38,51 @@ class Boot(unittest.TestCase):
         self.assertLessEqual(OV.BOOT_MOST, 60)
 
 
+class AfterReentering(unittest.TestCase):
+    """Re-entering the game (the entity number changes; a zone change keeps it): the loading
+    message again, as at start, until the reads work again and your depository is found again."""
+
+    def overlay(self, found_yours):
+        who = {"me": 8}
+        post = types.SimpleNamespace(check_reentry=lambda: None, look_again=lambda: None,
+                                     found_yours=lambda: found_yours["now"])
+        o = overlay(("buffs", "target", "party", "gear"))
+        o.client.reads = types.SimpleNamespace(me=lambda: who["me"])
+        o.client.prices = types.SimpleNamespace(post=post)
+        o.client.label = lambda: "Hero"
+        o.booted, o.boot_at, o.me, o.reentered = True, 5.0, None, False
+        OV.BuffOverlay.check_reentry(o)                       # (the entity number first read)
+        return o, who
+
+    def test_a_zone_change_doesnt(self):
+        o, who = self.overlay({"now": True})
+        OV.BuffOverlay.check_reentry(o)
+        who["me"] = None                                      # (a loading screen)
+        OV.BuffOverlay.check_reentry(o)
+        who["me"] = 8
+        OV.BuffOverlay.check_reentry(o)
+        self.assertTrue(o.booted)
+
+    def test_loading_again_until_your_depository_is_found(self):
+        found = {"now": False}
+        o, who = self.overlay(found)
+        who["me"] = None                                      # logged out ...
+        OV.BuffOverlay.check_reentry(o)
+        who["me"] = 10                                        # ... and back in
+        OV.BuffOverlay.check_reentry(o)
+        self.assertFalse(o.booted)
+        self.assertIsNone(o.boot_at)
+        self.assertEqual(o.boot_reads, set())                 # (read again first)
+        o.boot_reads = {"buffs", "target", "party", "gear"}
+        self.assertEqual(OV.BuffOverlay._boot_missing(o), "your depository")
+        found["now"] = True
+        self.assertEqual(OV.BuffOverlay._boot_missing(o), "")
+
+    def test_not_waited_for_at_start(self):
+        o, who = self.overlay({"now": False})
+        self.assertEqual(OV.BuffOverlay._boot_missing(o), "")
+
+
 class Message(unittest.TestCase):
     def test_the_loading_message_shows_and_hides(self):
         import tkinter as tk
@@ -57,6 +102,34 @@ class Message(unittest.TestCase):
         s.hide()
         self.assertFalse(s.visible)
         s.close()
+
+    def test_waiting_for_your_depository_shows_the_item_button(self):
+        # (asked: opening the inventory speeds up finding the depository: the game's ITEM button shown)
+        import tkinter as tk
+        from imagine_overlay.overlays import splash as SP
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        real = SP.client_origin_and_size
+        SP.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)     # off screen
+        self.addCleanup(setattr, SP, "client_origin_and_size", real)
+        s = SP.Splash(types.SimpleNamespace(root=root), types.SimpleNamespace(hwnd=0))
+        self.addCleanup(s.close)
+
+        def drawn():
+            s.show()
+            c = s.canvas
+            return ([c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text" and c.itemcget(i, "state") != "hidden"],
+                    [i for i in c.find_all() if c.type(i) == "image" and c.itemcget(i, "state") != "hidden"])
+        s.waiting_for_depository(True)
+        texts, images = drawn()
+        self.assertIn(SP.DEPOSITORY_SUB, texts)
+        self.assertEqual(len(images), 1)
+        self.assertGreaterEqual(int(s.canvas.cget("height")), 61)    # (the picture fits)
+        s.waiting_for_depository(False)
+        texts, images = drawn()
+        self.assertIn(SP.SUB, texts)
+        self.assertEqual(images, [])
 
 
 if __name__ == "__main__":

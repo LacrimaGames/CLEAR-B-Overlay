@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import ready as R
-from . import enchants, equip as E, safety as S, theme as T
+from . import depot_memory as DM, enchants, equip as E, safety as S, theme as T
 from .gear import _known_names
 
 log = logging.getLogger("equip")
@@ -24,8 +24,23 @@ STATUS = {E.WORN: ("worn", T.GREEN), E.BAG: ("in your bag", T.MUTED), E.BOX: ("b
           E.POSTED: ("in your bazaar", T.PINK), E.MISSING: ("not found", T.RED)}
 
 
+SETUP = E.SETUP                     # running_set while the depository setup runs
+FINDING_DEPOSITORY = "Finding your depository in the game"
+
+
 def item_name(item):
     return _known_names().get(str(item), f"Item {item}")
+
+
+def result(name, report):
+    """A run's result for the gear sets bar (equip.Status): DONE, or FAILED with each piece that
+    wasn't put on and why (a line per reason)."""
+    lines, failed = summary(report)
+    tried = [p for p, why in report if p.status != E.WORN]
+    if not failed:
+        return E.Status(E.DONE, f"{name} is on", lines[0], count=1, total=1)
+    return E.Status(E.FAILED, f"{name}: {len(failed)} of {len(tried) or len(failed)} pieces not put on",
+                    "\n".join(line.lstrip("✗ ") for line in lines[1:]))
 
 
 def summary(report):
@@ -216,11 +231,19 @@ class GearPage:
             return "Already on"
         boxes_known = bool(boxes) and any(boxes)
         if not boxes_known and any(p.status == E.MISSING for p in planned):
-            return ("Open the Item Depository once (talk to its NPC), so the app can find the pieces in your "
-                    "boxes")
+            return ("Open the Item Depository once (its NPC or the Remote Item Depository skill), so the app can "
+                    "find the pieces in your boxes")
         if not any(p.status in (E.BAG, E.BOX) for p in planned):
             return "None of its pieces can be had: they're posted in your bazaar or not found"
+        if any(p.status == E.BOX for p in planned) and self.finding_depository(client):
+            return FINDING_DEPOSITORY
         return None
+
+    def finding_depository(self, client):
+        """Whether `client`'s depository isn't found in the game's memory (yet, or again after
+        re-entering the game): only the game's empty look-alike, never yours, would be read."""
+        post = getattr(getattr(client, "prices", None), "post", None)
+        return post is not None and not post.found_yours()
 
     def why_not_save(self, client):
         """Why what `client` wears can't be saved as a set now (Save, Create quick set, Overwrite)."""
@@ -291,11 +314,26 @@ class GearPage:
         worn = worn_reader.read({p.instance for p in bag.values()})
         prices = getattr(client, "prices", None)
         post = getattr(prices, "post", None)
-        boxes = post.boxes(full=True) if post else None
-        if boxes is not None and not any(boxes) and self.app.tab == "gear":
-            post.look_again()        # (only the game's empty look-alike found so far: look for yours)
+        live, loaded = post.boxes_state(full=True) if post else (None, None)   # (None until yours is found)
+        boxes = self._remembered(client, live, loaded)
         posted = (post.items() or []) if post else []
         return worn, bag, boxes, posted
+
+    def _remembered(self, client, live, loaded):
+        """The boxes: as the game has them where it has them (opened since the game started),
+        else as they were last seen (depot_memory, kept per character); None if neither."""
+        s = self.app.char_settings(client.name) if client.name else None
+        boxes, seen, kept, changed = DM.merge(live, loaded, (s or {}).get("depository_seen") or [])
+        if changed and s is not None:
+            s["depository_seen"] = kept
+            self.app.save_settings()
+        self.__dict__.setdefault("box_seen", {})[client.pid] = seen
+        return boxes if live is not None or any(boxes) else None
+
+    def last_seen(self, client, box):
+        """When box `box` was last seen, for a box the game doesn't have yet (None: it has it)."""
+        seen = self.__dict__.get("box_seen", {}).get(getattr(client, "pid", None)) or ()
+        return seen[box] if box is not None and box < len(seen) else None
 
     def save_current(self):
         client = self.client()
@@ -344,7 +382,7 @@ class GearPage:
             self._say(said)
 
     def _say(self, text):
-        self.note.configure(text=text)
+        self.note.configure(text=str(text))
 
     # ------------------------------------------------------------ the picked set
 
@@ -372,6 +410,9 @@ class GearPage:
             else:
                 text, color = STATUS[p.status]
                 text = text.format(box=self.box_name(p.box) if p.box is not None else "")
+                at = self.last_seen(self.client(), p.box) if p.status == E.BOX else None
+                if at is not None:
+                    text += f" (last seen {DM.age(at)})"
                 if p.note and p.status in (E.BAG, E.BOX):
                     text, color = text + " (other tarot/soul stone)", T.PINK
             T.label(self.rows, text, fg=color).grid(row=r, column=2, sticky="ne", padx=(10, 0))
@@ -394,7 +435,12 @@ class GearPage:
             parts.append(f"{len(boxed)} from the depository: keep it open (and its Item Depository List).")
         if cant:
             parts.append(f"{len(cant)} can't be equipped: the rest will be.")
-        parts.append("The depository's boxes are known once you've opened them since the game started.")
+        if any(self.last_seen(self.client(), p.box) is not None for p in boxed):
+            parts.append("Boxes not opened since the game started show what was in them when you last opened "
+                         "them: what's there now is checked once they're open.")
+        else:
+            parts.append("The depository's boxes are known once you've opened them (once is enough: what's in "
+                         "them is remembered).")
         return " ".join(parts)
 
     def _show_report(self):
@@ -431,6 +477,9 @@ class GearPage:
             return say("Finding your worn gear in the game (the first time takes a moment): try again in a "
                        "few seconds.", True)
         planned = E.plan(s["pieces"], worn, bag, boxes, posted)
+        if self.finding_depository(client) and any(p.status == E.BOX for p in planned):
+            return say(FINDING_DEPOSITORY + ": try again in a few seconds.", True)
+        post = getattr(getattr(client, "prices", None), "post", None)
         if not any(p.status in (E.BAG, E.BOX) for p in planned):
             if client.name == self.app.current and s is self.current_set():
                 self.planned = planned
@@ -446,7 +495,11 @@ class GearPage:
         names = [self.box_name(b, client.name) for b in range(10)]
         q, pid, worn_reader = self.q, client.pid, self.worn[client.pid]
         heads = {"head": worn_reader.head}
-        holders = list(getattr(getattr(client, "prices", None), "post", None).holders or [])
+
+        def holders():
+            # (yours only, never the look-alike; read each time: a search that ends during the run
+            # counts at once)
+            return post.yours() if post is not None else []
 
         def work():
             from .bundle import game as G, memory as M, reads as RD
@@ -455,8 +508,21 @@ class GearPage:
             own = M.Memory(pid)
             own_reads = RD.Reads(own)
 
+            from .bazaar import loaded_boxes
+
+            def box_now(box):
+                """The box's items as the game has them now (None while it isn't loaded)."""
+                for h in holders():
+                    try:
+                        got, flags = read_boxes(own, h, full=True), loaded_boxes(own, h)
+                    except Exception:
+                        continue
+                    if got is not None and flags and flags[box]:
+                        return got[box]
+                return None
+
             def box_item(box, slot):
-                for h in holders:
+                for h in holders():
                     try:
                         got = read_boxes(own, h)
                     except Exception:
@@ -474,7 +540,8 @@ class GearPage:
                         # (nothing was worn: the list is found once the first piece is on)
                         if heads["head"] is None:
                             bag_now = E.read_bag(own_reads, own)
-                            heads["head"] = E.find_worn_head(pid, own, {p.instance for p in bag_now.values()})
+                            heads["head"] = E.find_worn_head(pid, own, {p.instance for p in bag_now.values()},
+                                                             set(worn_reader.stale))
                             if heads["head"] is None:
                                 return {}
                             worn_reader.head = heads["head"]
@@ -482,7 +549,8 @@ class GearPage:
                     report = E.run(g, inp, planned, worn_read,
                                    lambda: E.read_bag(own_reads, own), names,
                                    progress=lambda text: q.put(("say", text)),
-                                   open_inventory=lambda: KITS.open_inventory(g), stop=stop.is_set)
+                                   open_inventory=lambda: KITS.open_inventory(g), stop=stop.is_set,
+                                   box_now=box_now)
             except Exception as e:
                 log.exception("quick equip stopped")
                 report = [(p, f"stopped: {e}") for p in planned if p.status in (E.BAG, E.BOX)]
@@ -495,6 +563,98 @@ class GearPage:
 
         self._say("Equipping, hands off…")
         threading.Thread(target=work, name="quick equip", daemon=True).start()
+
+    # ------------------------------------------------------------ the depository setup
+
+    def needs_setup(self, client):
+        """Whether a depository box of `client`'s character has never been seen (nothing of it
+        remembered yet: the gear sets bar's Setup button, which opens every box once)."""
+        if client is None or not getattr(client, "name", None):
+            return False
+        kept = DM.clean(self.app.char_settings(client.name).get("depository_seen"))
+        return len(kept) < DM.BOXES or any(b is None for b in kept)
+
+    def setup_depository(self, client, notify):
+        """The gear sets bar's Setup: every box the game hasn't loaded opened once, in the
+        background (equip.setup), so what's in it is remembered. `notify(text, failed)`."""
+        for busy, why in ((self.running is not None, "Already equipping"),
+                          (getattr(self.app, "busy", None) is not None, "Repair All is running"),
+                          (self.app.mixer.busy(), "Auto mixing is running"),
+                          (self.app.teleports.busy(), "A warp is under way")):
+            if busy:
+                return notify(why, True)
+        post = getattr(getattr(client, "prices", None), "post", None)
+        if post is not None:
+            post.check_reentry()                 # (back in the game: not the old boxes)
+        holders = post.yours() if post is not None else []     # (never the look-alike)
+        if not holders:
+            if post is not None:
+                post.look_again()                # (starts the search)
+            return notify(E.Status(E.WAITING, "Still finding your depository",
+                                   E.ITEM_HINT + " Then click Setup again.", picture=E.ITEM_PICTURE))
+        self.running, self.running_set, self.notify = client, SETUP, notify
+        self.stopping = stop = threading.Event()
+        self.equip_button.state(["disabled"])
+        q, pid = self.q, client.pid
+
+        def work():
+            from .bundle import game as G, memory as M
+            from .bazaar import loaded_boxes
+            own = M.Memory(pid)
+
+            def loaded():
+                best = None
+                for h in holders:
+                    try:
+                        flags = loaded_boxes(own, h)
+                    except Exception:
+                        flags = None
+                    if flags is not None and (best is None or sum(flags) > sum(best)):
+                        best = flags
+                return best
+
+            def progress(text):
+                q.put(("say", text))
+            try:
+                with S.EquipGame(G.Game(pid)) as g:
+                    g.begin_command()
+                    inp = S.equip_input(g, lambda box, slot: None)
+                    inp.notify, inp.stop = progress, stop.is_set
+                    g.pause_with(progress, stop.is_set)
+                    result = E.setup(inp, loaded, progress, stop.is_set)
+            except Exception as e:
+                log.exception("depository setup stopped")
+                result = (0, [(None, f"stopped: {e}")])
+            finally:
+                try:
+                    own.close()
+                except Exception:
+                    pass
+            q.put(("setup_done", client, result))
+
+        log.info("%s: depository setup", client.label())
+        threading.Thread(target=work, name="depository setup", daemon=True).start()
+
+    def _setup_done(self, client, result):
+        self.running, self.running_set = None, None
+        self.equip_button.state(["!disabled"])
+        self.__dict__.get("ready_cache", {}).pop(getattr(client, "pid", None), None)
+        try:
+            self._read(client)                   # (what's in the boxes now: kept)
+        except Exception as e:
+            log.debug("depository setup: can't read the boxes: %s", e)
+        count, failed = result
+        if not failed:
+            status = E.Status(E.DONE, f"Snapshot done · {count} boxes", count=1, total=1)
+        elif failed[0][0] is None:
+            status = E.Status(E.FAILED, "Setup stopped", failed[0][1])
+        else:
+            status = E.Status(E.FAILED, f"Setup: {count} of 10 boxes",
+                              "\n".join(f"Box {box + 1}: {why}" for box, why in failed))
+        self._say(status)
+        if self.notify:
+            self.notify(status, bool(failed))
+            self.notify = None
 
     def cancel(self):
         """Cancel the run under way: it stops before its next step (a drag under way still lets go
@@ -510,16 +670,18 @@ class GearPage:
                     self._say(data[0])
                     if self.notify:
                         self.notify(data[0], False)
+                elif kind == "setup_done":
+                    self._setup_done(*data)
                 elif kind == "done":
-                    client = self.running
+                    client, name = self.running, self.running_set
                     self.running, self.running_set = None, None
                     self.equip_button.state(["!disabled"])
                     self.report = data[0] if client is not None and client.name == self.app.current else None
                     self._say("")
                     self.read_at = 0.0
                     if self.notify:
-                        lines, failed = summary(data[0])
-                        self.notify(lines[0] if not failed else lines[0] + " " + lines[1], bool(failed))
+                        status = result(name or "The set", data[0])
+                        self.notify(status, status.kind == E.FAILED)
                         self.notify = None
         except queue.Empty:
             pass

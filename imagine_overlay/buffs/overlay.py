@@ -143,6 +143,10 @@ class BuffOverlay(HasButtons):
         self.booted = False
         self.boot_at = None                 # when the character was first known
         self.boot_reads = set()             # what has been read once: "buffs", "target", "party", "gear"
+        # Re-entering the game (the character's entity number changes; a zone change keeps it):
+        # the loading message again, as at start, and the depository found again too
+        self.me = None                      # the character's entity number, last read
+        self.reentered = False              # loading again after re-entering the game
         self.fonts = {}
         self.fitted = {}                    # (name, width, font) -> the name, shortened to fit
         self.sections = []          # [(key, title, [Row])] from the last read
@@ -685,6 +689,7 @@ class BuffOverlay(HasButtons):
         s = self.settings()
         if time.monotonic() - self.read_at >= READ_EVERY:
             self.read_at = time.monotonic()
+            self.check_reentry()
             try:
                 self.read()
                 self.boot_reads.add("buffs")
@@ -714,13 +719,17 @@ class BuffOverlay(HasButtons):
             if self.boot_at is None:
                 self.boot_at = time.monotonic()
             waited = time.monotonic() - self.boot_at
-            if self._boot_ready() or waited >= BOOT_MOST:
-                self.booted = True
+            missing = self._boot_missing()
+            if not missing or waited >= BOOT_MOST:
+                self.booted, self.reentered = True, False
                 self.splash.hide()
+                self.splash.waiting_for_depository(False)
                 log.info("%s: overlays ready after %.1f s%s", client.label(), waited,
-                         "" if waited < BOOT_MOST else f" (still missing: {self._boot_missing()})")
+                         "" if waited < BOOT_MOST else f" (still missing: {missing})")
             else:
                 self._hide()
+                # (only your depository left: how to speed it up, the ITEM button's picture)
+                self.splash.waiting_for_depository(missing == "your depository")
                 # (right after CLEAR-B starts its own window is in front: the message shows then too)
                 if (self.game_shown() or (app_in_front() and on_screen(client.hwnd))) and not self.talking:
                     self.splash.show()
@@ -831,7 +840,31 @@ class BuffOverlay(HasButtons):
         d = self.durability
         if d.enabled() and d.waiting:
             missing.append("the gear's names")
+        # after re-entering the game: your depository found again (the Gear Swapper's boxes)
+        post = getattr(getattr(self.client, "prices", None), "post", None)
+        if getattr(self, "reentered", False) and post is not None:
+            try:
+                post.check_reentry()
+                post.look_again()             # (looks only while yours isn't found)
+                if not post.found_yours():
+                    missing.append("your depository")
+            except Exception as e:
+                log.debug("%s: depository check failed: %s", self.client.label(), e)
         return ", ".join(missing)
+
+    def check_reentry(self):
+        """Back in the game after re-entering it (the character's entity number changed): the
+        overlays load again behind the loading message, as at start."""
+        try:
+            me = self.client.reads.me()
+        except Exception:
+            me = None
+        if me is None:
+            return                            # (logged out, a loading screen: wait)
+        if self.me is not None and me != self.me:
+            log.info("%s: back in the game: loading the overlays again", self.client.label())
+            self.booted, self.boot_at, self.boot_reads, self.reentered = False, None, set(), True
+        self.me = me
 
     def _boot_ready(self):
         return not self._boot_missing()
