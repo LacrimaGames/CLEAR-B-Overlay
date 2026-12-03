@@ -160,7 +160,7 @@ class RunFromWhatWasSeen(unittest.TestCase):
             def take_out(self, box_, name, box_slot, item):
                 steps.append(("take", box_, box_slot))
                 bag_[0] = E.Piece(0, item, 1001)
-            def prepare(self, names): return True
+            def prepare(self, names, indices=None): return True
             def close_depository(self):
                 steps.append(("close",))
                 return True

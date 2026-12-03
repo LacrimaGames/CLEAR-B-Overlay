@@ -1046,20 +1046,30 @@ class EquipInput:
         """The boxes' names in the shown Item Depository List, top to bottom (the boxes' order),
         or [] without it. One name per box row, the row's own name label: the list's other labels
         (an "Unused" one, say) are no box's. [] unless all the boxes' rows show, each named."""
+        names = self.row_names()
+        return names if all(names) else []
+
+    def row_names(self):
+        """Each box row's name, top to bottom ("" for a row whose name can't be read); [] unless
+        the list shows with all the boxes' rows."""
         lists = self._shown_windows(BOX_LIST_CLASS)
         if not lists:
             return []
-        rows = sorted((r for r in self._g.reads.children(lists[0]) or ()
+        rows = self._box_rows(lists[0])
+        return [self._row_name(r) for r in rows] if len(rows) == DEPOSITORY_BOXES else []
+
+    def _box_rows(self, window):
+        """The list's shown box rows, top to bottom (the boxes' order)."""
+        return sorted((r for r in self._g.reads.children(window) or ()
                        if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True),
                       key=lambda r: self._gui.geometry(r)[0][1])
-        names = []
-        for r in rows:
-            labels = [(self._gui.geometry(k)[0][1], text) for k in self._g.reads.children(r) or ()
-                      for text in self._titles_of(k)
-                      if text and not text.startswith("Expires")]
-            if labels:
-                names.append(min(labels)[1])           # (the name above, the expiry below it)
-        return names if len(rows) == len(names) == DEPOSITORY_BOXES else []
+
+    def _row_name(self, row):
+        """A box row's name (its topmost label: the expiry is below it), or ""."""
+        labels = [(self._gui.geometry(k)[0][1], text) for k in self._g.reads.children(row) or ()
+                  for text in self._titles_of(k)
+                  if text and not text.startswith("Expires")]
+        return min(labels)[1] if labels else ""
 
     def _inventories(self):
         """Every inventory window there is: the usual one (the game's own reader), and the one the
@@ -1107,11 +1117,24 @@ class EquipInput:
                 return w
         return None
 
-    def open_box(self, name):
-        """One click on the box's row in the Item Depository List, and wait for its window."""
+    def open_box(self, name, index=None):
+        """One click on the box's row in the Item Depository List, and wait for its window. With
+        the box's number (`index`, from the top): its row by position, as the setup does
+        (open_box_at; boxes not renamed share a name, and a name not known is "Box n")."""
         lists = self._shown_windows(BOX_LIST_CLASS)
         if not lists:
             raise Stop(f"open the Item Depository List (box {name} isn't open)")
+        rows = self._box_rows(lists[0])
+        if index is not None and len(rows) == DEPOSITORY_BOXES and 0 <= index < len(rows):
+            name = self._row_name(rows[index]) or name
+            self.open_box_at(index)
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                w = self.box_window(name)
+                if w:
+                    return w
+                time.sleep(0.1)
+            raise Stop(f"box {name} didn't open: open it yourself, and equip again")
         # the row (its whole 312x36 strip) that holds the box's name: the name's label alone
         # isn't what the game reports the pointer over
         rows = [r for r in self._g.reads.children(lists[0]) or ()
@@ -1614,13 +1637,14 @@ class EquipInput:
                                         spot[0] - x, spot[1] - y)
         self._drag_window(window, spot[0] - x, spot[1] - y)
 
-    def prepare(self, names):
-        """Before any swap: every box in `names` opened (a click on its row, then Open), then the
-        list and the boxes placed so that none covers the inventory, the list or another of them.
-        True if they all fit; False if they don't (then: one box at a time, focus_box)."""
+    def prepare(self, names, indices=None):
+        """Before any swap: every box in `names` (numbered `indices`, from the top, if known)
+        opened (a click on its row, then Open), then the list and the boxes placed so that none
+        covers the inventory, the list or another of them. True if they all fit; False if they
+        don't (then: one box at a time, focus_box)."""
         windows = []
-        for name in names:
-            windows.append(self.box_window(name) or self.open_box(name))
+        for k, name in enumerate(names):
+            windows.append(self.box_window(name) or self.open_box(name, indices[k] if indices else None))
         self.list_needed = True
         try:
             for lst in self._shown_windows(BOX_LIST_CLASS)[:1]:
@@ -1632,14 +1656,14 @@ class EquipInput:
             logging.getLogger("equip").info("quick equip: the boxes don't all fit: one at a time")
             return False
 
-    def focus_box(self, name):
+    def focus_box(self, name, index=None):
         """One box at a time (the windows don't all fit): the other boxes' windows closed (by their
         own ×), this one opened, and placed clear of the inventory (the list isn't needed meanwhile)."""
         self.list_needed = False
         for w in self._shown_windows(BOX_WINDOW_CLASS):
             if w not in self._inventories() and name not in self._titles(w):
                 self._close_window(w)
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, index)
         self.arrange(window)
         return window
 
@@ -1671,7 +1695,7 @@ class EquipInput:
             raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
         if self._box_item(box, box_slot) != item:
             raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, box)
         self.arrange(window)
         source = self._box_cell(window, name, box_slot)
         inventory, targets = self._bag()
@@ -1743,7 +1767,7 @@ class EquipInput:
             raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
         if self._box_item(box, box_slot) != item:
             raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, box)
         self.arrange(window)
         source = self._box_cell(window, name, box_slot)
         if self._in_any_inventory(source):

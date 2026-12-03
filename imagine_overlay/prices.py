@@ -29,7 +29,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 
-from . import __version__
+from . import __version__, tls
 from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("prices")
@@ -50,7 +50,8 @@ def fetch(etag=None, timeout=15):
     if etag:
         headers["If-None-Match"] = etag
     try:
-        with urllib.request.urlopen(urllib.request.Request(API_URL, headers=headers), timeout=timeout) as answer:
+        with urllib.request.urlopen(urllib.request.Request(API_URL, headers=headers), timeout=timeout,
+                                    context=tls.context()) as answer:
             body = answer.read()
             if answer.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
@@ -290,7 +291,7 @@ class Market:
                     self._failed(f"the site answered {e.code}")
         except Exception as e:
             with self.lock:
-                self._failed(str(e))
+                self._failed(tls.explained(e))
         finally:
             self.checking = False
 

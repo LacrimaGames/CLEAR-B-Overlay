@@ -517,6 +517,13 @@ Your gear, saved as sets per character, put on with one click.
   end it says what was equipped and what wasn't, and why. Hands off while it runs. If a box's
   window or the Item Depository List overlaps the inventory (or the list), it is moved first, by
   its title bar, to the nearest free place; the inventory itself is never moved.
+- **Your PC's double clicks**: with pieces in boxes, a piece already in your bag is put on first,
+  while the depository is still closed. If the game doesn't take that double click (seen on some
+  PCs, where Windows' clicks don't reach it as a double click), nothing is taken out of a box: a
+  swap takes off what you wear in that slot, and it would be left empty. The app remembers it,
+  and says what to check (Windows' double-click speed, programs that work the mouse).
+- **Show the gear sets bar over the game** (on this tab, for the picked character): switches the
+  bar on or off, as its own ⚙ does; once it's off, this is where it comes back.
 - **Safety**: it only ever double-clicks pieces of the set in your bag or in a box, clicks a box's
   row in the Item Depository List and the list's **Open**, **Close** and **Close All** (never
   **Rent**, **Extend** or **Search**; the list's × only if Close All left it open), and moves a

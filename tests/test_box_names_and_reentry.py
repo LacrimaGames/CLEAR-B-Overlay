@@ -288,7 +288,7 @@ class BoxNotLoaded(unittest.TestCase):
                 steps.append(("swap", box_, box_slot))
                 bag_[bag_slot] = E.Piece(bag_slot, item, 1000)
             def take_out(self, *a): raise AssertionError
-            def prepare(self, names): return True
+            def prepare(self, names, indices=None): return True
             def close_depository(self):
                 steps.append(("close",))
                 return True

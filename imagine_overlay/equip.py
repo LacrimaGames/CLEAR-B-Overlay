@@ -47,6 +47,17 @@ SEARCH_AGAIN = 30.0
 STEP_WAIT = 4.0                 # seconds for the game to show a step done
 BOX_LOAD_WAIT = 1.0             # seconds for an open box's items to show as the game's (else: as last seen)
 CLOSE_WAIT = 90.0               # seconds for the user to close the item depository
+# The game ignoring the double clicks that put pieces on (reported: Windows' input doesn't reach it
+# as a double click on some PCs, as the teleporter's): a swap takes off what's worn in a slot, so
+# nothing is taken out of a box while that's so (nothing you wear goes into a box with nothing put
+# on instead).
+NOT_PUT_ON = "the game didn't put it on"
+IGNORED_AFTER = 2               # put-ons in a row the game didn't do: its double clicks don't reach it
+CLICKS_IGNORED = ("not taken out: your PC's double click isn't reaching the game, so nothing you wear was "
+                  "swapped out. Check Windows' double-click speed (Mouse settings) and programs that work "
+                  "the mouse (AnyDesk, a mouse tool), then Equip set again")
+STILL_IN_BAG = ("not put on: your PC's double click isn't reaching the game (it's in your bag: double-click "
+                "it yourself)")
 WORN, BAG, BOX, POSTED, MISSING = "worn", "bag", "box", "posted", "missing"
 OPEN_DEPOSITORY = "Open the Item Depository"
 OPEN_HOW = "Use its NPC or the Remote Item Depository skill."
@@ -581,7 +592,8 @@ def relocate(p, contents, taken):
 
 
 def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: None,
-        open_inventory=lambda: None, stop=lambda: False, box_now=None):
+        open_inventory=lambda: None, stop=lambda: False, box_now=None, clicks_ok=None,
+        clicks_seen=lambda ok: None):
     """Equip `planned` (plan()'s, BAG and BOX pieces) with the EquipGame `g` and EquipInput `inp`.
     `worn_read()` and `bag_read()` read the worn gear and the bag afresh; `box_names` are the
     boxes' names (for their windows); `open_inventory()` opens the inventory. In order:
@@ -596,6 +608,10 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
     `box_now(box)`: the box's items as the game has them now (None while it isn't loaded): once
     a box is open, each piece's slot in it is found again there (it may have been planned from
     what was last seen in the box: depot_memory), and a piece no longer in it is skipped.
+    The game's double clicks: with pieces in boxes and in the bag, while the depository is still
+    closed, a piece in the bag is put on first; if the game doesn't do it (`clicks_ok` False: it
+    didn't the last time, on this PC), nothing is taken out of a box (CLICKS_IGNORED).
+    `clicks_seen(ok)` is told what was seen (IGNORED_AFTER put-ons in a row not done: False).
     Returns [(Planned, None if done, else why not)]."""
 
     def wait(check, seconds=STEP_WAIT, every=0.05):
@@ -617,6 +633,38 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         g.pause_with(progress, stop)
     done, ready = {}, []                  # ready: (Planned, its bag slot once taken out)
     taken = set()                         # (box, slot) taken out by this run
+
+    def inventory_ready():
+        """The conversation over and the inventory open: None, or why not."""
+        if not wait(lambda: not g.in_conversation(), seconds=CLOSE_WAIT, every=0.25):
+            return "still talking to the NPC (it's in your bag: Equip set again)"
+        try:
+            open_inventory()
+        except Stop as e:
+            return str(e)
+        return None
+
+    def put_on(p, slot, name):
+        """Piece `p` in bag slot `slot` double-clicked on; Stop (NOT_PUT_ON: the game didn't)."""
+        piece = _fresh(bag_read).get(slot)
+        if piece is None or piece.item != p.item:
+            raise Stop("it isn't in the bag slot it should be in")
+        on = lambda: worn_read().get(p.gear_slot) == piece.instance
+        try:
+            g._double_click_item(slot)
+        except (Stop, Cancelled):
+            raise
+        except Exception as e:
+            if P.held(e):           # (something keeps the pointer: no point in more tries)
+                log.warning("quick equip: %s: the pointer is held: %s", name, e)
+                raise PointerStuck(P.held_text())
+            # (a read inside the double click met the game mid-change: once more, unless
+            # the first one went through after all; a second one would take it off)
+            log.info("quick equip: %s: the double click failed (%s): once more", name, e)
+            if not wait(on, seconds=1.0):
+                _fresh(lambda: g._double_click_item(slot))
+        if not wait(on):
+            raise Stop(NOT_PUT_ON)
     for p in planned:
         if p.status == WORN:
             done[id(p)] = None                # (on already: nothing to do)
@@ -627,6 +675,31 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
     try:
         in_boxes = [p for p in planned if p.status == BOX]
         steps = 3 if in_boxes else 1          # (opening the depository, taking out, putting on)
+        # 0. with pieces in boxes: a piece in the bag put on first, while the depository is still
+        #    closed (a double click while it's open would send it into a box), to see that the
+        #    game takes the double clicks: each swap takes off what's worn in its slot
+        if in_boxes and ready and not _depository_open(inp):
+            p, slot = ready.pop(0)
+            name = _known_names().get(str(p.item), f"item {p.item}")
+            progress(Status(RUNNING, "Putting on a piece first", name, 1, steps, 0, 0))
+            why = inventory_ready()
+            try:
+                if why:
+                    raise Stop(why)
+                put_on(p, slot, name)
+                done[id(p)], clicks_ok = None, True
+                clicks_seen(True)
+            except Stop as e:
+                done[id(p)] = str(e)
+                log.warning("quick equip: %s: %s", name, e)
+                if str(e) == NOT_PUT_ON:
+                    log.warning("quick equip: the game didn't take the double click: nothing taken out of a box")
+                    clicks_ok = False
+                    clicks_seen(False)
+        if in_boxes and clicks_ok is False:
+            for p in in_boxes:
+                done[id(p)] = CLICKS_IGNORED
+            in_boxes = []
         if in_boxes:
             # 1. the item depository open
             if not _depository_open(inp):
@@ -645,6 +718,19 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                     log.debug("quick equip: the depository list can't be read: %s", e)
                 if len(listed) >= len(box_names) or (listed and not box_names):
                     box_names = listed
+                # (a name not known is "Box n", which no row has: each box's name from its row, as
+                # far as it can be read; reported: "box Box 8 isn't in the Item Depository List")
+                try:
+                    rows = inp.row_names() if hasattr(inp, "row_names") else []
+                except Exception as e:
+                    rows = []
+                    log.debug("quick equip: the depository rows can't be read: %s", e)
+                box_names = list(box_names)
+                for b in {p.box for p in in_boxes}:
+                    if b < len(rows) and rows[b]:
+                        while len(box_names) <= b:
+                            box_names.append(f"Box {len(box_names) + 1}")
+                        box_names[b] = rows[b]
             # 2. the boxes opened, then placed apart; one at a time if they don't all fit
             groups = list(dict.fromkeys(p.box for p in in_boxes))
             together = False
@@ -652,9 +738,12 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             if in_boxes:
                 progress(Status(RUNNING, "Opening the depository", "Boxes: " + ", ".join(box_names[b] for b in groups),
                                 1, steps, 0, len(groups)))
-                for _ in range(MOVED_TRIES):
+                # (boxes with the same name can't be told apart by their windows' titles: one at a
+                # time then)
+                same_names = len({box_names[b] for b in groups}) < len(groups)
+                for _ in range(0 if same_names else MOVED_TRIES):
                     try:
-                        together = inp.prepare([box_names[b] for b in groups])
+                        together = inp.prepare([box_names[b] for b in groups], groups)
                         break
                     except Stop as e:
                         log.warning("quick equip: the boxes can't be opened together: %s", e)
@@ -672,7 +761,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                     continue
                 if not together and (k == 0 or order[k - 1].box != p.box):
                     try:
-                        inp.focus_box(box_names[p.box])
+                        inp.focus_box(box_names[p.box], p.box)
                     except Stop as e:
                         log.warning("quick equip: box %s: %s", p.box, e)
                         if _forbidden(e):
@@ -756,43 +845,35 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                 ready = []
         # 5. the conversation over, the inventory open
         if ready:
-            if not wait(lambda: not g.in_conversation(), seconds=CLOSE_WAIT, every=0.25):
+            why = inventory_ready()
+            if why:
                 for p, _ in ready:
-                    done[id(p)] = "still talking to the NPC (it's in your bag: Equip set again)"
+                    done[id(p)] = why
                 ready = []
-            else:
-                try:
-                    open_inventory()
-                except Stop as e:
-                    for p, _ in ready:
-                        done[id(p)] = str(e)
-                    ready = []
-        # 6. put them on
+        # 6. put them on (IGNORED_AFTER in a row not done: the game doesn't take the double clicks,
+        #    the rest are left in the bag)
+        missed = 0
         for n, (p, slot) in enumerate(ready):
             step()
             name = _known_names().get(str(p.item), f"item {p.item}")
+            if missed >= IGNORED_AFTER:
+                done[id(p)] = STILL_IN_BAG
+                continue
             progress(Status(RUNNING, f"Putting them on · {n + 1} of {len(ready)}", name, steps, steps, n + 1,
                             len(ready)))
             try:
-                piece = _fresh(bag_read).get(slot)
-                if piece is None or piece.item != p.item:
-                    raise Stop("it isn't in the bag slot it should be in")
-                on = lambda: worn_read().get(p.gear_slot) == piece.instance
                 try:
-                    g._double_click_item(slot)
-                except (Stop, Cancelled):
+                    put_on(p, slot, name)
+                except Stop as e:
+                    if str(e) == NOT_PUT_ON:
+                        missed += 1
+                        if missed == IGNORED_AFTER:
+                            log.warning("quick equip: %s put-ons in a row not done: the game doesn't take the "
+                                        "double clicks", missed)
+                            clicks_seen(False)
                     raise
-                except Exception as e:
-                    if P.held(e):           # (something keeps the pointer: no point in more tries)
-                        log.warning("quick equip: %s: the pointer is held: %s", name, e)
-                        raise PointerStuck(P.held_text())
-                    # (a read inside the double click met the game mid-change: once more, unless
-                    # the first one went through after all; a second one would take it off)
-                    log.info("quick equip: %s: the double click failed (%s): once more", name, e)
-                    if not wait(on, seconds=1.0):
-                        _fresh(lambda: g._double_click_item(slot))
-                if not wait(on):
-                    raise Stop("the game didn't put it on")
+                missed = 0
+                clicks_seen(True)
                 done[id(p)] = None
             except PointerStuck as e:   # (the rest can't be clicked either)
                 for q, _ in ready:

@@ -85,17 +85,23 @@ class GearPage:
                                               "out first while the depository is open (what they replace "
                                               "goes into the box). Missing pieces are skipped. Hands off "
                                               "for the few seconds it takes.")
+        # (the gear sets bar's own ⚙ switches it off, and then isn't there to switch it on again:
+        # reported. Here it can always be switched on, for the picked character)
+        self.v_bar = tk.BooleanVar(value=True)
+        ttk.Checkbutton(body, text="Show the gear sets bar over the game", style="Card.TCheckbutton",
+                        variable=self.v_bar, command=self.save_bar).grid(row=2, column=0, columnspan=4,
+                                                                          sticky="w", pady=3)
         names = tk.Frame(body, bg=T.CARD)
-        names.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 4))
+        names.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(6, 4))
         self.v_name = tk.StringVar()
         ttk.Entry(names, textvariable=self.v_name, width=18).pack(side="left", fill="x", expand=True)
         save = ttk.Button(names, text="Save current gear", style="Accent.TButton", command=self.save_current)
         save.pack(side="left", padx=(6, 0))
         T.guard(save, lambda: self.why_not_save(self.client()))
         self.sets_box = tk.Frame(body, bg=T.CARD)
-        self.sets_box.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        self.sets_box.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(4, 0))
         self.note = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
-        self.note.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        self.note.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(6, 0))
         body.columnconfigure(0, weight=1)
 
         self.detail = app._section(right, "Set", None)
@@ -277,8 +283,25 @@ class GearPage:
     def load(self):
         """Another character picked (or its settings loaded): show its sets."""
         self.picked, self.planned, self.report, self.read_at = 0, None, None, 0.0
+        self.sync_bar()
         self.show_sets()
         self.show_set()
+
+    def sync_bar(self):
+        """The "Show the gear sets bar" tick as the picked character has it (its ⚙ may have changed it)."""
+        s = self.settings()
+        on = bool(s.get("gear_sets_enabled", True)) if s else True
+        if self.v_bar.get() != on:
+            self.v_bar.set(on)
+
+    def save_bar(self):
+        """The tick: the picked character's gear sets bar shown over the game, or not."""
+        s = self.settings()
+        if not s:
+            return
+        s["gear_sets_enabled"] = bool(self.v_bar.get())
+        self.app.save_settings()
+        log.info("gear sets bar %s for the picked character", "shown" if s["gear_sets_enabled"] else "hidden")
 
     def show_sets(self):
         for w in self.sets_box.winfo_children():
@@ -494,6 +517,8 @@ class GearPage:
         self.equip_button.state(["disabled"])
         names = [self.box_name(b, client.name) for b in range(10)]
         q, pid, worn_reader = self.q, client.pid, self.worn[client.pid]
+        # (the game took the Gear Swapper's double clicks the last time on this PC, or didn't: equip.run)
+        clicks_ok = {"yes": True, "no": False}.get(self.app.settings.get("gear_double_click_ok", ""))
         heads = {"head": worn_reader.head}
 
         def holders():
@@ -550,7 +575,8 @@ class GearPage:
                                    lambda: E.read_bag(own_reads, own), names,
                                    progress=lambda text: q.put(("say", text)),
                                    open_inventory=lambda: KITS.open_inventory(g), stop=stop.is_set,
-                                   box_now=box_now)
+                                   box_now=box_now, clicks_ok=clicks_ok,
+                                   clicks_seen=lambda ok: q.put(("clicks", ok)))
             except Exception as e:
                 log.exception("quick equip stopped")
                 report = [(p, f"stopped: {e}") for p in planned if p.status in (E.BAG, E.BOX)]
@@ -672,6 +698,11 @@ class GearPage:
                         self.notify(data[0], False)
                 elif kind == "setup_done":
                     self._setup_done(*data)
+                elif kind == "clicks":               # (the game took the double clicks, or didn't)
+                    seen = "yes" if data[0] else "no"
+                    if self.app.settings.get("gear_double_click_ok") != seen:
+                        self.app.settings["gear_double_click_ok"] = seen
+                        self.app.save_settings()
                 elif kind == "done":
                     client, name = self.running, self.running_set
                     self.running, self.running_set = None, None
@@ -685,6 +716,8 @@ class GearPage:
                         self.notify = None
         except queue.Empty:
             pass
+        if self.app.tab == "gear":
+            self.sync_bar()
         if self.app.tab == "gear" and self.running is None and self.renaming is None and \
                 time.monotonic() - self.read_at >= READ_EVERY:
             self.read_at = time.monotonic()

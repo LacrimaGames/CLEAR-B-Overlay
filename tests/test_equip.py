@@ -151,7 +151,7 @@ class Run(unittest.TestCase):
             def take_out(self, box, name, box_slot, item):
                 steps.append(("take", box_slot))
                 bag_[0] = E.Piece(0, item, 1001)
-            def prepare(self, names):
+            def prepare(self, names, indices=None):
                 steps.append(("prepare", tuple(names)))
                 return True
             def close_depository(self):
@@ -266,7 +266,7 @@ class ReadsAndRefusals(unittest.TestCase):
             def allow_items(self, items): pass
             def list_names(self): return ["A", "B"]
             def depository_open(self): return bool(state.get("open", True))
-            def prepare(self, names): return True
+            def prepare(self, names, indices=None): return True
             def swap_in(self, box, name, box_slot, bag_slot, item):
                 state["swaps"].append(bag_slot)
                 error = swap_error() if callable(swap_error) else swap_error
@@ -816,8 +816,8 @@ class OneBoxAtATime(unittest.TestCase):
             def allow_items(self, items): pass
             def list_names(self): return ["A", "B"]
             def depository_open(self): return state["open"]
-            def prepare(self, names): steps.append(("prepare",)); return False     # no room
-            def focus_box(self, name): steps.append(("focus", name))
+            def prepare(self, names, indices=None): steps.append(("prepare",)); return False     # no room
+            def focus_box(self, name, index=None): steps.append(("focus", name))
             def close_box(self, name): steps.append(("close box", name))
             def close_depository(self):
                 state["open"] = False

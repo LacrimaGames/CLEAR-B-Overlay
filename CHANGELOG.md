@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.15.2
+
+- **Gear Swapper: no more empty slots when double clicks don't reach the game.** On some PCs,
+  Windows' clicks don't reach the game as a double click (the teleporter already falls back to
+  single clicks there). The swapper took pieces out of boxes, which takes off what you wear in
+  that slot, and then couldn't put them on (reported: "it unequipped my gear"). Now, with pieces
+  in boxes, a piece already in your bag is put on first, while the depository is still closed;
+  if the game ignores that double click, nothing is taken out of a box, and the app says what to
+  check (Windows' double-click speed, programs that work the mouse such as AnyDesk). It
+  remembers it on that PC until a piece goes on again. After two pieces in a row that don't go
+  on, the rest are left in the bag instead of being tried one by one.
+- **"certificate has expired"** (prices, tarot and soul stone names) on a PC whose Windows
+  certificate list is outdated: the app now ships its own up-to-date list too. If the check
+  still fails, the message says to check your PC's date and time.
+- **Show the gear sets bar over the game** on the Gear sets tab: the bar switched off from its
+  own ⚙ can be switched on again (it couldn't).
+- **Boxes whose names aren't known** (reported: "box Box 8 isn't in the Item Depository List"):
+  each box's name is read from its row, and a box is opened by its place in the list, as the
+  Setup does. Boxes with the same name are opened one at a time.
+
 ## 1.15.1
 
 - **Gear Swapper: your boxes remembered.** The game only has a box's items once you've opened
