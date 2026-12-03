@@ -44,7 +44,13 @@ click the game to go back. System sounds aren't there (the app's chimes play). T
 says which Wine runs it, and whether Wine mode is on. In Wine mode the overlays are put back on
 top of the game every second (a window manager can drop a dragged one behind it). If the game
 minimizes when you drag an overlay (a fullscreen game does on some desktops, GNOME for one), use
-**Arrange overlays…** (Overlays, General, Mouse) instead: nothing is clicked over the game. On
+**Arrange overlays…** (Overlays, General, Mouse) instead: nothing is clicked over the game. Its
+**Retake** steps aside for 5 seconds (click the game to the front meanwhile) and pictures the
+screen there; with **gamescope**, or a Wayland desktop that doesn't let other programs see the
+game, that picture comes out black: take a screenshot in the game (PNG) and pick it with **Use
+a screenshot…** (kept for next time). **Minimize this window when you click the game** (on by
+itself) minimizes the app's window as soon as another window comes to the front, so a click on
+the game can't give the app the focus. On
 **Hyprland**, if they still fall behind the game, window rules may help (not tested yet; check the
 titles with `hyprctl clients`, they start with *CLEAR-B Overlay*):
 `windowrulev2 = float, title:^(CLEAR-B Overlay.*)$`, `windowrulev2 = pin, title:^(CLEAR-B Overlay.*)$`
@@ -250,9 +256,11 @@ run, and pointing at an icon shows its tooltip.
 - **Mouse**: clicks go through the overlays to the game, so they never get in your way. Their
   ⚙ and quick settings take clicks. **Unlock this character's overlays to drag them** lets you
   move them; a click into the game locks them again. **Arrange overlays…** moves them in a window
-  of the app's own instead: each overlay as it looks unlocked, at its size and place, on a
-  stand-in for the game window (on Windows, a picture of it). Drag them, then **Save** (**Usual
-  places** puts them back where they start). Nothing is clicked over the game, so a fullscreen
+  of the app's own instead, lying exactly on the game window: each overlay as it looks unlocked,
+  at its size and place, over a picture of the game (on Windows taken by itself; **Retake** takes
+  a new one, **Use a screenshot…** uses a screenshot file of yours, stretched to the game
+  window's size). The real overlays hide meanwhile. Drag them, then **Save** (**Usual places**
+  puts them back where they start; the toolbar can be dragged aside too). Nothing is clicked over the game, so a fullscreen
   game that minimizes when something else is clicked (on Linux) stays as it is. Overlays tied to
   the game's own windows (the party beside the game's party list) aren't in it.
 - **All overlays** (for all characters): **Show the overlays** (on) turns every overlay over the

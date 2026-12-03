@@ -62,8 +62,8 @@ from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
 from .tray import Tray, show_running_copy
-from .winutil import (WINE, bring_to_front, game_window, in_front, process_path, single_instance,
-                      wine_version)
+from .winutil import (WINE, app_in_front, bring_to_front, game_window, in_front, process_path,
+                      single_instance, wine_version)
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
@@ -91,6 +91,7 @@ GLOBAL_DEFAULTS = {
     "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
     "muted": False,                    # all of the app's sounds off (Sounds; the mute hotkey)
     "wine_mode_off": False,            # Wine mode turned off (Overlays, General; only shown through Wine)
+    "wine_tuck": True,                 # Wine mode: the app's window minimizes when another window is clicked
     "windows_sounds": False,           # the system's own sounds instead of the app's chimes (Buffs tab, Sounds)
     "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
     "windows_sound_ended": "SystemExclamation", # ... and for one that has run out
@@ -171,6 +172,7 @@ CHARACTER_DEFAULTS = {
     "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
     "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
+    "arrange_picture": "",     # Arrange overlays: the screenshot of the game chosen (arrange.py)
 }
 
 # Overlay settings a new character always starts with as they are here (the "new_character"
@@ -557,8 +559,7 @@ class App:
             self.tray = Tray(APP_NAME)
             self.tray.overlays_on = bool(self.settings.get("overlays_on", True))
             # Minimizing sends the window to the tray (the icon there brings it back).
-            self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
-                           and self.root.after(0, self.root.withdraw))
+            self.root.bind("<Unmap>", self._minimized)
         except Exception:
             log.exception("no tray icon; minimizing goes to the taskbar")
         # pythonw has no console: errors in window callbacks go to the log, not nowhere
@@ -1358,6 +1359,27 @@ class App:
             return "Log in with this character first: its overlays are arranged on its game window"
         return None
 
+    def _minimized(self, e):
+        """Minimizing sends the window to the tray, unless the app minimized it (Wine: _tuck)."""
+        if e.widget is not self.root or self.root.state() != "iconic":
+            return
+        if getattr(self, "tucking", False):
+            self.tucking = False                 # (kept on the taskbar: a Linux desktop may have no tray)
+            return
+        self.root.after(0, self.root.withdraw)
+
+    def _tuck(self):
+        """Wine mode: once another window is clicked to the front (the game), the app's window
+        minimizes. Reported 2026-12-03: with the app's window under the game, a click on the
+        game gave the app the focus; not with the window minimized."""
+        ours = app_in_front()
+        was = getattr(self, "ours_in_front", ours)
+        self.ours_in_front = ours
+        if was and not ours and self.clients and self.arranger is None and self.root.state() == "normal":
+            log.info("Wine: another window in front; minimizing this one")
+            self.tucking = True
+            self.root.iconify()
+
     def open_arranger(self):
         """Arrange overlays (arrange.py) for the shown character: one such window at a time."""
         if self._why_not_arrange():
@@ -2154,6 +2176,8 @@ class App:
                     return
             while not self.events.empty():
                 self.handle(*self.events.get())
+            if WINE["mode"] and self.settings.get("wine_tuck", True):
+                self._tuck()
             for client in list(self.clients.values()):
                 if client.name and not self.allowed(client.name):
                     client.repair.hide()        # no character slot: no overlays (slots.py)
@@ -2303,7 +2327,18 @@ class App:
                           "(the Mouse card) instead. Turn Wine mode off if the overlays work for you as "
                           "they do on Windows.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
+        self.v_wine_tuck = tk.BooleanVar(value=self.settings.get("wine_tuck", True))
+        ttk.Checkbutton(body, text="Minimize this window when you click the game", style="Card.TCheckbutton",
+                        variable=self.v_wine_tuck, command=self._toggle_wine_tuck).grid(
+            row=4, column=0, sticky="w", pady=(8, 0))
+        T.paragraph(body, "With Wine mode on: as soon as another window comes to the front, this one "
+                          "minimizes, so clicks on the game can't give it the focus.",
+                    fg=T.FAINT, font=T.FONT_SMALL).grid(row=5, column=0, sticky="ew", pady=(2, 0))
         body.columnconfigure(0, weight=1)
+
+    def _toggle_wine_tuck(self):
+        self.settings["wine_tuck"] = bool(self.v_wine_tuck.get())
+        self.save_settings()
 
     def _toggle_wine_mode(self):
         self.settings["wine_mode_off"] = not self.v_wine_mode.get()

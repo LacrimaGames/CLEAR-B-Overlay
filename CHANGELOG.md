@@ -3,6 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## Unreleased (wine branch, for testing through Wine)
+
+- **Arrange overlays…** lies exactly on the game window, at its size (no scrollbars), with a
+  picture of the game behind the overlays, so they can be put next to its own windows. On
+  Windows the picture is taken by itself; **Retake** steps aside for 5 seconds and pictures the
+  screen (through Wine); **Use a screenshot…** takes a screenshot file (for gamescope and Wayland
+  desktops, where other programs can't see the game), kept for next time. Its buttons are in a
+  toolbar that can be dragged aside. The real overlays hide while it is open.
+- Wine: **Minimize this window when you click the game** (Overlays, General, Linux (Wine); on by
+  itself): a click on the game no longer gives the focus to the app's window underneath.
+
 ## 1.14.2
 
 - **Arrange overlays…** (Overlays, General, Mouse): move a character's overlays in a window of

@@ -160,7 +160,8 @@ class BuffOverlay(HasButtons):
         self.floating = ()
         self.extras = []            # panels on the game's windows (tank search, price check): .top, .visible
         self.unlocked = False       # dragging allowed, for this client's overlays only
-        self.game_size = None       # (width, height) of the game window's inside, last seen shown
+        self.game_rect = None       # (x, y, width, height) of the game window's inside, last seen shown
+        self.picture = None         # (game rect, PhotoImage): the last picture of the game (arrange.py)
         self.focused = None         # (window, hwnd) made the active window while the cursor is on it
         self.typing = None          # a panel whose search box was clicked: it keeps the keyboard, the
                                     # cursor on it or not, until a click elsewhere (or Escape)
@@ -706,6 +707,11 @@ class BuffOverlay(HasButtons):
             except Exception as e:
                 log.debug("%s: conversation read failed: %s", client.label(), e)
         self.count_down(s)
+        arranger = getattr(self.app, "arranger", None)
+        if arranger is not None and arranger.overlay is self:     # (being arranged: arrange.py draws them)
+            self._hide()
+            self.splash.hide()
+            return
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
             self._hide()
             self.splash.hide()
@@ -737,7 +743,7 @@ class BuffOverlay(HasButtons):
         if game_up:
             game = client_origin_and_size(client.hwnd)
             if PL.usable(game):
-                self.game_size = game[2:]        # (for Arrange overlays while it is minimized)
+                self.game_rect = game            # (for Arrange overlays while it is minimized)
         ours = wine_mode() and app_in_front() and game_up     # (Wine mode: one of our windows clicked active)
         # (unlocked: shown for dragging, but only with the game or one of ours in front, never
         # over a browser the player went on to)
