@@ -30,7 +30,7 @@ import traceback
 from tkinter import filedialog, messagebox, ttk
 
 from . import ready as READY
-from . import APP_NAME, REPO, __version__, affinities as AF, debug, safety as S, theme as T, updater, world
+from . import APP_NAME, REPO, __version__, affinities as AF, crashes as CR, debug, safety as S, theme as T, updater, world
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import in_list, on_bar
@@ -369,6 +369,7 @@ class Client:
     def __init__(self, app, pid):
         self.app, self.pid = app, pid
         self.mem = M.Memory(pid)              # read-only
+        self.process = CR.open_process(pid)   # (only to ask, once it ends, whether it crashed)
         self.game = self.repair = self.buffs = self.tank = self.prices = self.depot = None
         try:
             self.reads = RD.Reads(self.mem)
@@ -482,8 +483,9 @@ class Client:
             teleports.drop(self.pid)          # the hotbar's kept connection to this client
         game = self.game
         switches = getattr(self, "switches", None)
+        process, self.process = getattr(self, "process", None), None
         for close in ((lambda: game.__exit__(None, None, None)) if game else None, self.mem.close,
-                      switches.m.close if switches else None):
+                      switches.m.close if switches else None, lambda: CR.close_process(process)):
             try:
                 if close:
                     close()
@@ -496,6 +498,7 @@ class Client:
 class App:
     def __init__(self):
         setup_logging(False)                     # first, so settings warnings are logged
+        CR.start(DATA_DIR, wine_version())       # crash.log, and how the run before ended (crashes.py)
         self.settings = load_settings()
         self.wine = wine_version()                # (None on Windows; first: the window's cards ask)
         WINE["mode"] = bool(self.wine) and not self.settings.get("wine_mode_off", False)
@@ -2056,6 +2059,39 @@ class App:
         log.info("a new character logged in with all places taken")
         self.slots_window = SL.SlotsWindow(self, name)
 
+    def _ask_about_last_run(self):
+        """The run before didn't end normally (crashes.py): offer a debug report with its log."""
+        before = CR.previous()
+        if self.closing or not before:
+            return
+        CR.forget_previous()
+        text = (f"{APP_NAME} didn't close normally last time ({before['about'] or 'the run before'}): it "
+                "crashed, was ended while it hung, or the PC turned off.\n\nSave a debug report to your "
+                "Desktop, to send to the developer? It has the log of that run.")
+        error = f"The run before didn't end normally: {before['about']}\n\n{before['crash_log'].strip()}"
+        self._offer_crash_report(text, error)
+
+    def _game_crashed(self, label, how):
+        """A game client ended by a crash: said once a run, with a debug report offered."""
+        if self.closing or getattr(self, "game_crash_asked", False):
+            return
+        self.game_crash_asked = True
+        text = (f"The game client {label} {how}.\n\nThis was noted in the log. Save a debug report to your "
+                "Desktop, to send to the developer? It shows what the app was doing at the time.")
+        self._offer_crash_report(text, f"Game client {label} {how}")
+
+    def _offer_crash_report(self, text, error):
+        if not messagebox.askyesno(APP_NAME, text, icon="warning", parent=self.root):
+            return
+        try:
+            debug.show_in_folder(debug.save_report(self, error=error))
+        except debug.NameLeft:
+            messagebox.showerror(APP_NAME, "The report wasn't saved: a character name couldn't be taken out "
+                                           "of it. Use Create debug dump (Settings) instead.", parent=self.root)
+        except Exception as e:
+            log.exception("debug report failed")
+            messagebox.showerror(APP_NAME, f"The report couldn't be saved: {e}", parent=self.root)
+
     def _ask_slots_at_start(self):
         """Settings from before with more characters than places: ask to delete down to four."""
         if self.closing or self.slots_window is not None:
@@ -2138,9 +2174,16 @@ class App:
             if alive and self.busy is not client:
                 client.refresh()
             if not alive and self.busy is not client:   # a running repair ends with an error
+                crashed, how = CR.how_it_ended(CR.exit_code(getattr(client, "process", None)))
+                label = client.label()
                 client.close()
                 del self.clients[pid]
-                log.info("client pid %s closed", pid)
+                if crashed:
+                    log.warning("client pid %s (%s) %s", pid, label, how)
+                    CR.note(f"game client {label} {how}")
+                    self.root.after_idle(lambda: self._game_crashed(label, how))
+                else:
+                    log.info("client pid %s %s", pid, how)
         try:
             self._onboard()
         except Exception:
@@ -2150,6 +2193,7 @@ class App:
 
     def poll(self):
         started = time.perf_counter()
+        CR.still_alive()                   # (stuck for a minute: crash.log says where)
         closing = self.closing
         if time.monotonic() - getattr(self, "guards_at", 0.0) >= GUARDS_EVERY:
             self.guards_at = time.monotonic()
@@ -2782,6 +2826,7 @@ class App:
             self.root.withdraw()
         self.scan()
         self.root.after(1500, self._ask_slots_at_start)
+        self.root.after(2500, self._ask_about_last_run)
         self.root.after(POLL_MS, self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
@@ -3019,8 +3064,11 @@ def main():
         return 0
     try:
         App().run()
+        CR.finish()                      # (an update's restart ends here too)
     except Exception as e:
         log.exception("crashed")
+        CR.note(f"crashed: {type(e).__name__}: {e}\n{traceback.format_exc().rstrip()}")
+        CR.finish()                      # (the report is offered now: not again at the next start)
         text = f"{APP_NAME} stopped:\n\n{type(e).__name__}: {e}"
         # MB_YESNO | MB_ICONERROR; IDYES = 6
         if ctypes.windll.user32.MessageBoxW(None, text + "\n\nSave a debug report to your Desktop, to send "
