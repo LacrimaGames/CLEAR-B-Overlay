@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.16.0
+
+- **Store in Tank** (Tools, Material Tank Lookup, *Enable "Store all Tank" Button*; on at
+  first): a button under your open inventory, in the overlays' look (it follows the Dashboard
+  theme with the other overlays): *Store in Tank (5)*, the number being the stacks in your bag
+  the Material Tank takes. A click lists them, one line per item with how many (and in how
+  many stacks), to tick: **Select all**, **Deselect all**, **Cancel**, **Store**. Store
+  double-clicks each ticked stack, which stores the whole stack (the tank needn't be open), and
+  waits until it has left your bag before the next. The next stack goes as soon as the store
+  cast is over (about 0.75 s a stack); a double click the game didn't take is given once more,
+  and a stack still there after 5 seconds (a full tank, or the cast was interrupted) is skipped.
+  How it goes shows in a box beside the button that ends at the inventory's right edge. It moves
+  the mouse like Repair All: hands off while it works; Escape stops it. Bag only, and what you
+  untick stays unticked next time (per character).
+- **Only items the Material Tank takes** are ever double-clicked: the app knows all 306 kinds the
+  tank lists, and learns a new one when any character opens the tank. A healing item, a repair
+  kit or an Ariadne's Thread is never touched; the app checks the bag slot right before every
+  double click.
+- The Material Tank search's switch is now called *Enable Search Bar for Material Tank*.
+
 ## 1.15.4
 
 - **Stack counts on the rotation bar and the buff list**: a buff with 2 or more stacks (Grit, the

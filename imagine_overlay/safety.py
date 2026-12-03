@@ -44,6 +44,9 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 inventory window (the game must say the pointer is over the box's cell, and not
                 over the inventory, before it), and the button is let go over the bag cell, or
                 back over the box cell. No clicks in the inventory window, no keys.
+  TankGame      Store in tank's Game: reading, opening the inventory, and double-clicking (storing)
+                a bag slot, only one that holds an item the Material Tank takes (tank_items.py),
+                never a repair kit or an Ariadne's Thread. No Input: no other click, drag or key.
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
@@ -959,6 +962,44 @@ class EquipGame(ReadOnlyGame):
             return self._game._double_click_item(slot)
         finally:
             _resync()                    # (the game input moved it: where it is is quick equip's)
+
+
+# ---------------------------------------------------------------- Store in tank
+
+BAG_SLOTS = 50                         # the bag's slots (the inventory's other tabs are never used)
+
+
+class TankGame(ReadOnlyGame):
+    """Store in tank's Game: reading, opening the inventory, and double-clicking (storing) a bag
+    slot, only one that holds an item the Material Tank takes (allow_items: tank_items.storable),
+    and never a repair kit or an Ariadne's Thread, whatever that list says."""
+
+    def __getattr__(self, name):
+        _check_name(name, GAME_READS | GAME_ACTIONS, "Game (storing)")
+        return getattr(self._game, name)
+
+    def allow_items(self, items):
+        object.__setattr__(self, "_allowed", frozenset(items) - USABLE_ITEMS - THREAD_ITEMS)
+
+    def pause_with(self, notify, stop):
+        """The pause while the player uses the mouse (hands_off): its progress text, and the run's
+        cancel."""
+        object.__setattr__(self, "notify", notify)
+        object.__setattr__(self, "stop", stop)
+
+    def _double_click_item(self, slot):
+        """Store the stack in bag slot `slot`, which must hold an item the tank takes right now."""
+        if not isinstance(slot, int) or not 0 <= slot < BAG_SLOTS:
+            raise Forbidden(f"slot {slot} isn't a bag slot; not storing it")
+        held = self._game.reads.inventory().get(slot)
+        allowed = getattr(self, "_allowed", frozenset())
+        if not held or held[0] not in allowed or held[1] <= 0:
+            raise Forbidden(f"bag slot {slot} holds {held}, not an item the Material Tank takes; not using it")
+        hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        try:
+            return self._game._double_click_item(slot)
+        finally:
+            _resync()                    # (the game input moved it: the player's moves are told apart)
 
 
 def equip_input(g, box_item, notify=None):

@@ -587,13 +587,33 @@ Your gear, saved as sets per character, put on with one click.
 
 ### Material Tank Lookup
 
-**Show a search box on the Material Tank** (on; for all characters). While
+**Enable Search Bar for Material Tank** (on; for all characters). While
 the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
 of a name (several words: all of them must be in the name): it lists what matches, with the
 page it's on, how many you have and the most the tank holds; the page you're on is green. The
 top right says which page the tank shows. Escape clears it and gives the keyboard back to the
 game. The first time after a login, the app needs a few seconds to find the tank's contents in
 the game's memory. It only reads: it never clicks the tank or turns its pages.
+
+**Enable "Store all Tank" Button** (on; for all characters). While your inventory
+is open, a button sits under it, in the overlays' look: *Store in Tank (5)*, the number being
+the stacks in your bag the Material Tank takes. A click opens a list of them, one line per item
+with how many you hold (and in how many stacks). Tick what to store (**Select all**, **Deselect
+all**), then **Store**: it double-clicks each ticked stack, which stores the whole stack in the
+tank (the tank needn't be open), and waits until the stack has left your bag before the next one.
+The next stack goes as soon as the store cast is over (about 0.75 s a stack); a double click the
+game didn't take is given once more. A stack still there after 5 seconds (the tank holds the most
+of it, or the cast was interrupted)
+is skipped; how it went shows next to the button. What you untick stays unticked next time (per
+character).
+
+Hands off while it stores: it moves the mouse like Repair All, and Escape stops it after the
+stack under way. Only your bag is looked at, never the inventory's other tabs. It only ever
+double-clicks an item the Material Tank takes: the app knows the tank's whole list (it lists
+every kind it holds, also the ones you have none of) and learns a new kind when you open the
+tank. It checks the bag slot right before each double click, so a healing item, a repair kit or
+an Ariadne's Thread is never used. It never runs while Repair All, Auto Mixing, a warp or a gear
+swap runs. Automation may be against your server's rules, so check them first.
 
 ### Hotkeys tab
 
