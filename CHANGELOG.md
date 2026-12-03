@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
-## Unreleased (wine branch, for testing through Wine)
+## 1.14.3-wine.1 (pre-release, for testing through Wine)
 
 - **Arrange overlays…** lies exactly on the game window, at its size (no scrollbars), with a
   picture of the game behind the overlays, so they can be put next to its own windows. On
@@ -13,6 +13,10 @@ publicly released yet, and anything may still change.
   toolbar that can be dragged aside. The real overlays hide while it is open.
 - Wine: **Minimize this window when you click the game** (Overlays, General, Linux (Wine); on by
   itself): a click on the game no longer gives the focus to the app's window underneath.
+- **Crash recording**: crash.log (the app's data folder) says what the app was doing if it
+  crashes or hangs for a minute; the next start offers a debug report when the run before
+  didn't end normally. A game client that crashes is noted in the log (its exit code), with a
+  debug report offered once. The debug report takes the crash logs too. Nothing is sent.
 
 ## 1.14.2
 
