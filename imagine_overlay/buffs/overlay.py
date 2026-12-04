@@ -32,6 +32,7 @@ from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..overlays.gear_sets import GearSetsBar
 from .. import ready as READY
+from .. import refresh as REFRESH
 from .. import equip as E
 from ..overlays import placing as PL, splash as SPLASH
 from ..overlays.splash import Splash
@@ -44,7 +45,8 @@ from ..winutil import (client_origin_and_size, covered, force_foreground, in_fro
                        app_in_front, keep_on_top, wine_mode,
                        overlay_style, set_activatable, toplevel_hwnd, user32)
 
-READ_EVERY = 0.5         # seconds between reads of the game's effects
+READ_EVERY = 0.5         # seconds between reads of the game's effects (Normal; refresh.py sets it)
+SAME_POLL = 0.04         # seconds: two clients starting their reads closer than this read a poll apart
 BOOT_MOST = 45.0         # seconds the overlays wait at most for their first reads (then show anyway)
 ON_TOP_EVERY = 1.0       # Wine mode: seconds between putting the overlays back on top
 BLINK_EVERY = 0.5
@@ -152,7 +154,10 @@ class BuffOverlay(HasButtons):
         self.sections = []          # [(key, title, [Row])] from the last read
         self.rows = {}              # {"you" | "partner": [Row]} from the last read
         self.bar_rows = []          # [(who, [Row])] for the rotation bar
-        self.read_at = 0.0
+        self.read_at = 0.0              # when your buffs were last read (the countdown sounds count from it)
+        self.cycle_at = 0.0             # when the last round of reads began
+        self.to_read = []               # what's left of this round: one a poll ("buffs", then the frames)
+        self.talk_at = 0.0              # when the conversation check last looked
         self.switches = []          # [(skill number, name, description, icon number)] that are on
         self.hits = []              # [(x0, y0, x1, y1, what, seconds left)] for the tooltip
         self.tooltip = None         # overlays/tooltip.Tooltip, made when first needed
@@ -161,7 +166,7 @@ class BuffOverlay(HasButtons):
         self.talking = False           # talking to an NPC (dialogue, store) or trading: the overlays hide
         self.logged_decisions = None   # what Debug logging last said the overlay shows
         self.panel = None
-        self.floating = ()
+        self.fixed = ()             # its floating overlays (floating adds the teleport groups' bars)
         self.extras = []            # panels on the game's windows (tank search, price check): .top, .visible
         self.unlocked = False       # dragging allowed, for this client's overlays only
         self.game_size = None       # (width, height) of the game window's inside, last seen shown
@@ -190,7 +195,7 @@ class BuffOverlay(HasButtons):
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
         self.gear_sets = GearSetsBar(self)
-        self.floating = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets)
+        self.fixed = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -457,6 +462,17 @@ class BuffOverlay(HasButtons):
         if self.visible:
             self.draw()
 
+    @property
+    def floating(self):
+        """Its floating overlays, the teleport groups' bars too (as the groups come and go)."""
+        hotbar = getattr(self, "hotbar", None)
+        bars = tuple(hotbar.group_bars()) if hotbar is not None and hasattr(hotbar, "group_bars") else ()
+        return tuple(getattr(self, "fixed", ())) + bars
+
+    @floating.setter
+    def floating(self, parts):
+        self.fixed = tuple(parts)
+
     def pressed(self, name):
         if name == "gear":
             self.toggle_panel("list", self.spot("gear"))
@@ -697,29 +713,8 @@ class BuffOverlay(HasButtons):
             self._hide()
             return
         s = self.settings()
-        if time.monotonic() - self.read_at >= READ_EVERY:
-            self.read_at = time.monotonic()
-            self.check_reentry()
-            try:
-                self.read()
-                self.boot_reads.add("buffs")
-            except Exception as e:      # memory moving under us, a loading screen, ...
-                log.debug("%s: buff read failed: %s", client.label(), e)
-            try:
-                self.app.easter_egg(client)
-            except Exception as e:
-                log.debug("%s: easter egg failed: %s", client.label(), e)
-            for frame in (self.target, self.party, self.durability):
-                try:
-                    frame.read()
-                except Exception as e:
-                    log.debug("%s: %s read failed: %s", client.label(), frame.kind, e)
-                finally:              # (read once, with or without something to show: no party, say)
-                    self.boot_reads.add(frame.kind)
-            try:      # talking to an NPC (dialogue, store window) or trading: the game hides its HUD, and so do we
-                self.talking = bool(client.game.in_conversation()) or trading(client)
-            except Exception as e:
-                log.debug("%s: conversation read failed: %s", client.label(), e)
+        self.read_game()
+        self.look_for_talk()
         self.count_down(s)
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
             self._hide()
@@ -784,6 +779,8 @@ class BuffOverlay(HasButtons):
         self.party.show()
         self.durability.show()
         self.hotbar.show()
+        for bar in self.hotbar.group_bars():      # (teleport groups: a bar each)
+            bar.show()
         self.gear_sets.show()
         if self.panel:
             self.panel.refresh()
@@ -861,6 +858,57 @@ class BuffOverlay(HasButtons):
             except Exception as e:
                 log.debug("%s: depository check failed: %s", self.client.label(), e)
         return ", ".join(missing)
+
+    def look_for_talk(self):
+        """Every refresh.talk_every seconds, on its own (not with the round of reads): talking to
+        an NPC (dialogue, store window) or trading? The game hides its HUD then, and so do we."""
+        now = time.monotonic()
+        if now - self.talk_at < REFRESH.get("talk_every"):
+            return
+        self.talk_at = now
+        client = self.client
+        try:
+            self.talking = bool(client.game.in_conversation()) or trading(client)
+        except Exception as e:
+            log.debug("%s: conversation read failed: %s", client.label(), e)
+
+    def read_game(self):
+        """A round of reads every refresh.read_every seconds: your buffs, then the target, party and
+        durability frames, one a poll, so no single update holds up the others (the cast bar's
+        loop runs in between). Two clients don't begin their rounds in the same poll."""
+        client, now = self.client, time.monotonic()
+        if not self.to_read and now - self.cycle_at >= REFRESH.get("read_every"):
+            last = getattr(self.app, "reads_begun", None)
+            if last is not None and 0 <= now - last[1] < SAME_POLL and last[0] is not self:
+                return                            # (another client began this poll: next poll)
+            try:
+                self.app.reads_begun = (self, now)
+            except AttributeError:
+                pass
+            self.cycle_at = now
+            self.to_read = ["buffs", self.target, self.party, self.durability]
+        if not self.to_read:
+            return
+        part = self.to_read.pop(0)
+        if part == "buffs":
+            self.read_at = now
+            self.check_reentry()
+            try:
+                self.read()
+                self.boot_reads.add("buffs")
+            except Exception as e:      # memory moving under us, a loading screen, ...
+                log.debug("%s: buff read failed: %s", client.label(), e)
+            try:
+                self.app.easter_egg(client)
+            except Exception as e:
+                log.debug("%s: easter egg failed: %s", client.label(), e)
+            return
+        try:
+            part.read()
+        except Exception as e:
+            log.debug("%s: %s read failed: %s", client.label(), part.kind, e)
+        finally:              # (read once, with or without something to show: no party, say)
+            self.boot_reads.add(part.kind)
 
     def check_reentry(self):
         """Back in the game after re-entering it (the character's entity number changed): the

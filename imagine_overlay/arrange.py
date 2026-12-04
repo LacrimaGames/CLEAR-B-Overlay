@@ -249,7 +249,10 @@ class Arranger:
 
     def save(self):
         s = self.overlay.settings()
-        s.update(self.offsets())
+        for p in self.pieces:                    # (a teleport group keeps its place in its group)
+            if p.key != LIST and hasattr(p.part, "keep_position"):
+                p.part.keep_position(offset_of(p.key, p.part, p.x, p.y, p.w, p.h, self.size))
+        s.update({k: v for k, v in self.offsets().items() if k in s})
         self.app.save_settings()
         log.info("%s: overlays arranged (%s)", self.overlay.client.label(), ", ".join(p.name for p in self.pieces))
         self.close()

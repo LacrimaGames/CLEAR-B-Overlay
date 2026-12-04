@@ -30,6 +30,7 @@ import traceback
 from tkinter import filedialog, messagebox, ttk
 
 from . import ready as READY
+from . import refresh as REFRESH
 from . import APP_NAME, REPO, __version__, affinities as AF, crashes as CR, debug, safety as S, theme as T, updater, world
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
@@ -82,6 +83,7 @@ GLOBAL_DEFAULTS = {
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
+    "refresh_speed": "normal",         # how often the overlays follow the game: slow, normal, fast (refresh.py)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
     # the Gear Swapper's double clicks reach the game on this PC: "yes", "no", "" (not seen). (1.15.2
@@ -173,6 +175,8 @@ CHARACTER_DEFAULTS = {
     "teleport_key_name": "",   # how its key is shown ("=", "Num 1"), for one pressed by its key code
     "teleport_page": 0,        # the skill hotbar page (1-10) the Ariadne skill is on; 0: don't turn it
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
+    # teleport groups (teleport/groups.py): the switch, the groups, and which place is in which
+    "teleport_grouped": False, "teleport_groups": [], "teleport_group_of": {},
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "depository_boxes": [],    # the depository boxes' names, top to bottom (as last seen in the game)
     "depository_seen": [],     # what was last seen in each box (depot_memory; the Gear Swapper)
@@ -205,19 +209,20 @@ CHOICES = {"target_style": {"slim": "Slim bar", "cast": "Cast on top", "minimal"
 OFF_MODES = {"all": "Greyed out", "none": "Hide", "chosen": "Reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 GUARDS_EVERY = 0.5                  # seconds between updates of the greyed-out buttons
-POLL_MS = 100            # how often the overlays follow the game
+POLL_MS = 100            # how often the overlays follow the game (Normal; refresh.py: the Refresh speed's)
 KITS_NOTE_SECONDS = 10   # how long the durability line shows how a kits run started there ended
 TABLE_RETRY = 30         # seconds between tries to read a client's status table that failed
 POLL_MOST_MS = 500       # the slowest the overlays follow the game (on a slow PC, in a crowd)
 
 
 def next_poll(took):
-    """Milliseconds until the next update, given how long this one `took` (seconds): the usual
-    POLL_MS, but at least twice as long as an update takes, so a slow PC spends at most about a
-    third of a CPU core on the overlays; they just follow the game less often then."""
-    return min(POLL_MOST_MS, max(POLL_MS, int(took * 2000)))
+    """Milliseconds until the next update, given how long this one `took` (seconds): the Refresh
+    speed's (refresh.py; Normal: POLL_MS), but at least twice as long as an update takes, so a slow
+    PC spends at most about a third of a CPU core on the overlays; they just follow the game less
+    often then."""
+    return min(POLL_MOST_MS, max(REFRESH.get("poll_ms"), int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
-CAST_MS = 33             # how often the target's cast is looked at (one small read), and a new target
+CAST_MS = 33             # how often the target's cast is looked at (one small read; Normal: refresh.py)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
@@ -266,6 +271,12 @@ def _clean(key, value):
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
         return value if S.skill_key_ok(value) else ""
+    if key == "teleport_groups":
+        from .teleport.groups import clean_groups
+        return clean_groups(value)
+    if key == "teleport_group_of":
+        from .teleport.groups import clean_group_of
+        return clean_group_of(value)
     if key == "teleport_page":
         return value if value <= S.HOTBAR_PAGES else 0
     if key == "teleport_list":
@@ -520,6 +531,7 @@ class App:
         self.settings["verbose_log"] = False      # on only while a debug log is made (debug_wizard.py)
         apply_verbose(False)
         self.apply_overlay_look()                 # before any overlay is drawn
+        REFRESH.apply(self.settings.get("refresh_speed"))      # (Overlays, General: Refresh speed)
         I.dpi_aware()   # screen pixels, the same as the game's client coordinates
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
@@ -1640,6 +1652,7 @@ class App:
                         variable=self.v_hidden_sounds,
                         command=lambda: self._toggle_app_option("sounds_when_hidden", self.v_hidden_sounds)).grid(
             row=3, column=0, sticky="w", pady=(4, 0))
+        self._build_refresh_speed(body, row=4)
         body.columnconfigure(0, weight=1)
         self._build_hotkeys_card(columns["hotkeys"])
         if self.wine:
@@ -1669,6 +1682,39 @@ class App:
         self._show_colors()
         self.root.after(PV.EVERY_MS, self._preview_tick)
         return page
+
+    def _build_refresh_speed(self, body, row):
+        """Refresh speed: a slider with three stops (Slow / Stable, Normal, Fast; refresh.py)."""
+        box = tk.Frame(body, bg=T.CARD)
+        box.grid(row=row, column=0, sticky="ew", pady=(10, 0))
+        T.label(box, "Refresh speed", font=T.FONT_BOLD).grid(row=0, column=0, columnspan=3, sticky="w")
+        names = REFRESH.NAMES
+        now = REFRESH.apply(self.settings.get("refresh_speed"))
+        self.v_refresh = tk.DoubleVar(value=names.index(now))
+        scale = ttk.Scale(box, from_=0, to=len(names) - 1, orient="horizontal", variable=self.v_refresh,
+                          command=lambda _: self._set_refresh_speed(snap=False))
+        scale.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        scale.bind("<ButtonRelease-1>", lambda e: self._set_refresh_speed(snap=True))
+        for i, name in enumerate(names):
+            T.label(box, REFRESH.LABELS[name], fg=T.MUTED, font=T.FONT_SMALL).grid(
+                row=2, column=i, sticky=("w", "", "e")[i])
+            box.columnconfigure(i, weight=1)
+        self.refresh_note = T.label(box, REFRESH.NOTES[now], fg=T.FAINT, font=T.FONT_SMALL, wraplength=320,
+                                    justify="left")
+        self.refresh_note.grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 0))
+
+    def _set_refresh_speed(self, snap):
+        """The slider moved (snap: let go, so it sits on its stop): the speed from now on, kept."""
+        names = REFRESH.NAMES
+        name = names[max(0, min(len(names) - 1, round(self.v_refresh.get())))]
+        if snap:
+            self.v_refresh.set(names.index(name))
+        if name == self.settings.get("refresh_speed") and REFRESH.CURRENT["name"] == name:
+            return
+        self.settings["refresh_speed"] = REFRESH.apply(name)
+        self.save_settings()
+        self.refresh_note.configure(text=REFRESH.NOTES[name])
+        log.info("refresh speed: %s", name)
 
     def _show_colors(self):
         warn, blink = LOOK.default_colors(self.settings.get("colorblind", False))
@@ -1859,11 +1905,13 @@ class App:
     # ------------------------------------------------------------ clicks outside the overlays
 
     def _cast_tick(self):
-        """About 30 times a second, for each target frame that shows: its cast (one small read),
-        so a short cast shows from its start; and a new target at once, not at the next read
-        of the game (up to half a second later)."""
+        """About 30 times a second (the Refresh speed's: refresh.py), for each target frame that
+        shows: its cast (one small read), so a short cast shows from its start; and every second
+        time a new target (a read of its own), not at the next read of the game (up to half a
+        second later)."""
         if self.closing:
             return
+        self._target_turn = look_for_target = not getattr(self, "_target_turn", False)
         try:
             for client in list(self.clients.values()):
                 ov = client.buffs
@@ -1872,15 +1920,16 @@ class App:
                     continue
                 if not ov.game_shown() or ov.talking or ov.mixing() or self.overlays_hidden():
                     continue
-                try:
-                    eid = client.reads.target()
-                except Exception:
-                    eid = None
-                eid = eid if eid is not None and eid >= 0 else None
-                if eid != (frame.unit.eid if frame.unit else None):
-                    frame.read()                  # a new target (or none): at once
-                    frame.show()
-                    continue
+                if look_for_target:
+                    try:
+                        eid = client.reads.target()
+                    except Exception:
+                        eid = None
+                    eid = eid if eid is not None and eid >= 0 else None
+                    if eid != (frame.unit.eid if frame.unit else None):
+                        frame.read()                  # a new target (or none): at once
+                        frame.show()
+                        continue
                 if frame.unit is None:
                     continue
                 had = frame.cast is not None
@@ -1891,7 +1940,7 @@ class App:
             log.exception("watching the target's cast failed")
         finally:
             if not self.closing:
-                self.root.after(CAST_MS, self._cast_tick)
+                self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
 
     def watch_clicks(self):
         """A click anywhere outside an overlay's gear or quick settings closes the quick settings,
@@ -2820,10 +2869,10 @@ class App:
         self.scan()
         self.root.after(1500, self._ask_slots_at_start)
         self.root.after(2500, self._ask_about_last_run)
-        self.root.after(POLL_MS, self.poll)
+        self.root.after(REFRESH.get("poll_ms"), self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
-        self.root.after(CAST_MS, self._cast_tick)
+        self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
         self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.

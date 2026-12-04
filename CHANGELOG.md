@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.17.0
+
+- **Teleport groups** (Teleporter tab, *Group my places*; off at first, per character): sort your
+  places into groups, each a bar of its own over the game, with a name and/or an icon in its
+  header instead of TELEPORT (a castle, house, tree, skull, star or flag, or a picture of your
+  own: Add image or Screenshot), and its pictures in one row or one column. Places in no group
+  stay on the usual Teleport bar. Each bar is dragged on its own; they share the picture size.
+  Drag a place in the tab's list onto a group (or out of every group) to move it.
+- **Refresh speed** (Overlays, General, All overlays; Normal at first): a slider with three
+  stops, *Slow / Stable*, *Normal* and *Fast*, for how often the overlays follow the game, read
+  your buffs, target, party and durability, look at the target's cast (20, 30 or 60 times a
+  second) and check whether you talk to an NPC. A slow PC still slows them down by itself.
+- **The overlays hide sooner in a conversation**: the check whether you talk to an NPC or trade
+  runs on its own, about 3 times as often as before even on Normal, instead of with the reads
+  every half second.
+- **Smoother enemy cast bars**: your buffs, target, party and durability are read one at a time,
+  a moment apart, and two clients don't read in the same moment, so no long pause holds up the
+  cast bar; the cast loop looks for a new target every second time and reads the cast every
+  time.
+
 ## 1.16.0
 
 - **Store in Tank** (Tools, Material Tank Lookup, *Enable "Store all Tank" Button*; on at

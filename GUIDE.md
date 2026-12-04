@@ -258,7 +258,11 @@ run, and pointing at an icon shows its tooltip.
 - **All overlays** (for all characters): **Show the overlays** (on) turns every overlay over the
   game on or off at once; the app's icon in the notification area has the same switch (right-click
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
-  hidden** (on): untick it for silence too while they are off.
+  hidden** (on): untick it for silence too while they are off. **Refresh speed** (Normal): how
+  often the overlays follow the game, a slider with three stops. *Slow / Stable* is lightest on
+  the PC; *Fast* follows the game about twice as often as Normal (smoother cast bars, the
+  overlays hide quicker when you talk to an NPC) for about twice the CPU. Whatever the speed, a
+  slow PC still slows the overlays down by itself rather than stutter.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -471,6 +475,20 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   what you want, and that becomes the picture. Either way its middle square is used, made 96
   pixels, and kept in `%LOCALAPPDATA%\CLEAR-B Overlay\places` for all characters, over the
   app's own picture. **Default** goes back to the app's picture (or the initials).
+- **Teleport groups** (its own card, above *Places on the hotbar*): **Group my places** (off; per
+  character) sorts your places into groups, each a bar of its own over the game. The list on the
+  right then shows them under their groups, places in no group last (they stay on the usual
+  Teleport bar). **Drag a place** in that list onto a group's heading or onto a place in it to
+  move it there (onto *Teleport (no group)* to take it out), or pick it and choose its **Group**
+  under the list; with groups off, dragging just changes the order. **New group** makes one (the
+  place picked goes in) and opens **Edit group**: a **Name** (shown in the bar's
+  header instead of TELEPORT), an **Icon** (none, a castle, house, tree, skull, star or flag, or
+  **My own picture** by Add image or Screenshot, like a place's) or both, and the **Layout**:
+  horizontal (one row) or vertical (one column). **Delete group** puts its places back on the
+  Teleport bar. Up and Down move a place within its group. Each group's bar is dragged on its own
+  while the overlays are unlocked (or in Arrange overlays); the picture size (the ⚙) is the same
+  for all bars. Still at most 20 places in all, and Ctrl+F1 to F12 go through them in the list's
+  order.
 - **F10** works as the Ariadne skill's key too. It is Windows' menu key, which puts a window in
   "menu mode" that swallows the next click; the app ends that mode right after pressing it.
 - **Picking the place**: a double click on it, which picks it and asks in one go. On some PCs

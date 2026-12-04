@@ -4,13 +4,17 @@
 Like the other overlays it lets the mouse through to the game, except on its buttons (the
 places and the ⚙), and is dragged while the overlays are unlocked. The header names the place
 under the pointer, and what the last warp did.
+
+With "Group my places" on (groups.py), each group is a bar of its own (GroupBar): its name and/or
+icon in the header, its pictures in one row or one column, its own place; the places in no group
+stay on this bar. The picture size is the same for all (the ⚙).
 """
 import os
 import time
 import tkinter as tk
 
 from ..overlays.floating import COLORS, GEAR, HEAD_H, Floating, tag_of
-from . import places as P
+from . import groups as GR, places as P
 
 PAD, GAP = 5, 4
 SAY_FOR = 5.0             # seconds a warp's result stays in the header
@@ -72,8 +76,35 @@ class Hotbar(Floating):
         super().__init__(overlay)
         self.said = None         # (text, until, failed): the last warp's result, in the header
 
+    def keys(self):
+        """The place keys this bar shows: all of them, or with groups on, the ones in no group."""
+        s = self.settings()
+        if s.get("teleport_grouped"):
+            return GR.places_in(s, None)
+        return list(s["teleport_places"])
+
     def places(self):
-        return [p for p in (P.from_key(k) for k in self.settings()["teleport_places"]) if p]
+        return [p for p in (P.from_key(k) for k in self.keys()) if p]
+
+    # ------------------------------------------------------------ the groups' bars
+
+    def group_bars(self):
+        """The groups' bars (GroupBar), made and closed as the groups come and go."""
+        bars = self.__dict__.setdefault("bars", {})
+        s = self.settings()
+        wanted = [g["id"] for g in GR.groups(s)] if s.get("teleport_grouped") else []
+        for gid in [g for g in bars if g not in wanted]:
+            bars.pop(gid).close()
+        for i, gid in enumerate(wanted):
+            if gid not in bars:
+                bars[gid] = GroupBar(self.overlay, gid, i)
+        return [bars[g] for g in wanted]
+
+    def close(self):
+        for bar in self.__dict__.get("bars", {}).values():
+            bar.close()
+        self.__dict__["bars"] = {}
+        super().close()
 
     def enabled(self):
         return self.settings()["teleport_enabled"]
@@ -85,11 +116,15 @@ class Hotbar(Floating):
         s = self.settings()
         return s["teleport_icon"], max(1, s["teleport_per_row"])
 
+    def least_width(self):
+        return 150
+
     def size(self):
         icon, per = self._grid()
         n = max(len(self.places()), 1 if self.has_content() else 4)
-        cols, lines = min(n, per), (n + per - 1) // per
-        return max(cols * (icon + GAP) - GAP + 2 * PAD, 150), lines * (icon + GAP) - GAP + 2 * PAD
+        per = min(per, n)
+        cols, lines = per, (n + per - 1) // per
+        return max(cols * (icon + GAP) - GAP + 2 * PAD, self.least_width()), lines * (icon + GAP) - GAP + 2 * PAD
 
     def spot_of(self, i):
         icon, per = self._grid()
@@ -186,3 +221,83 @@ class Hotbar(Floating):
                 self.app.teleports.go(self.overlay.client, places[i])
             return
         super().pressed(name)
+
+
+class GroupBar(Hotbar):
+    """One teleport group's bar (groups.py): its places, its name and/or icon in the header, in one
+    row or one column, kept where it was dragged (in its group)."""
+
+    def __init__(self, overlay, gid, index=0):
+        self.gid = gid
+        self.default = (0, -360 - 80 * (index + 1))      # (above the usual bar, one above the other)
+        super().__init__(overlay)
+        self.head_pictures = Pictures(self.app.root)     # (its own: Pictures keeps one size at a time)
+
+    @property
+    def position_key(self):
+        return f"teleport_group:{self.gid}"              # (Arrange overlays tells the bars apart by it)
+
+    @property
+    def title(self):
+        g = self.group()
+        return "CLEAR-B Overlay: " + (GR.label(g) if g else "Teleport group")
+
+    def group(self):
+        return GR.find(self.settings(), self.gid)
+
+    def keys(self):
+        return GR.places_in(self.settings(), self.gid)
+
+    def enabled(self):
+        s = self.settings()
+        return bool(s["teleport_enabled"] and s.get("teleport_grouped") and self.group())
+
+    def group_bars(self):
+        return []
+
+    def _grid(self):
+        s, g = self.settings(), self.group()
+        n = max(1, len(self.keys()))
+        return s["teleport_icon"], (1 if g and g["layout"] == "vertical" else n)
+
+    def least_width(self):
+        """Room for the header: the icon, the name and the ⚙."""
+        g = self.group() or {}
+        name = (g.get("name") or "").upper()
+        icon = HEAD_H if (g.get("symbol") or g.get("picture")) else 0
+        text = self.head_font().measure(name) + 6 if name else 0
+        return max(GEAR + 16 + icon + text, 2 * PAD + 24)
+
+    def saved_position(self):
+        g = self.group()
+        return g["position"] if g else []
+
+    def keep_position(self, offset):
+        g = self.group()
+        if g is not None:
+            g["position"] = list(offset)
+
+    def head_name(self):
+        g = self.group()
+        return (g["name"] if g else "").upper()
+
+    def paint_head(self, c, w, unlocked, left=6):
+        g = self.group()
+        size = HEAD_H - 6
+        if g and g["picture"]:
+            image = self.head_pictures.get(GR.picture_place(self.gid), size)
+            if image is not None:
+                c.create_image(left, 3, image=image, anchor="nw")
+                left += size + 5
+        elif g and g["symbol"]:
+            GR.draw_symbol(c, g["symbol"], left, 3, size, COLORS["head"], hole=COLORS["bg"])
+            left += size + 5
+        if self.head_name() or unlocked:
+            super().paint_head(c, w, unlocked, left)
+
+    def note(self):
+        found = super().note()
+        if found and found[0] == "Teleport hotbar":
+            g = self.group()
+            return ((GR.label(g) if g else "Teleport group"),) + tuple(found[1:])
+        return found

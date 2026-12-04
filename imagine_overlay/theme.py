@@ -144,6 +144,12 @@ def setup(root):
         s.map(f"{name}.TCheckbutton", background=[("active", bg)], foreground=[("disabled", FAINT)],
               indicatorbackground=[("disabled", bg), ("selected", ACCENT), ("pressed", ACCENT_HI)],
               upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
+        s.configure(f"{name}.TRadiobutton", background=bg, foreground=TEXT, indicatorbackground=CARD_HI,
+                    indicatorforeground="#ffffff", indicatormargin=(0, 0, 6, 0),
+                    upperbordercolor=BORDER, lowerbordercolor=BORDER)
+        s.map(f"{name}.TRadiobutton", background=[("active", bg)], foreground=[("disabled", FAINT)],
+              indicatorbackground=[("disabled", bg), ("selected", ACCENT), ("pressed", ACCENT_HI)],
+              upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
     s.configure("TEntry", fieldbackground=CARD_HI, foreground=TEXT, insertcolor=TEXT,
                 bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER, padding=(6, 3))
     s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],

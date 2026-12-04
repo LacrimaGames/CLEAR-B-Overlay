@@ -291,8 +291,16 @@ class Floating(HasButtons):
 
     # ------------------------------------------------------------ placing
 
+    def saved_position(self):
+        """Its kept [dx, dy] (a teleport group's is in its group: hotbar.GroupBar)."""
+        return self.settings()[self.position_key]
+
+    def keep_position(self, offset):
+        self.settings()[self.position_key] = offset
+
     def _offset(self):
-        return PL.sane(self.settings()[self.position_key]) or self.default
+        saved = self.saved_position() if hasattr(self, "saved_position") else self.settings()[self.position_key]
+        return PL.sane(saved) or self.default
 
     below = 0                  # pixels drawn below its usual size for now (it grows downward, keeping its place)
 
@@ -332,8 +340,12 @@ class Floating(HasButtons):
             return
         ox, oy, cw, ch = game
         x, y = self.dragged_to
-        self.settings()[self.position_key] = PL.anchored_offset(
+        offset = PL.anchored_offset(
             self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
+        if hasattr(self, "keep_position"):
+            self.keep_position(offset)
+        else:
+            self.settings()[self.position_key] = offset
         self.app.save_settings()
 
     # ------------------------------------------------------------ its buttons (buttons.py)
@@ -403,13 +415,20 @@ class Floating(HasButtons):
             self.hits = [(x0, y0 + HEAD_H, x1, y1 + HEAD_H, *rest) for x0, y0, x1, y1, *rest in self.hits]
             c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
                                outline=COLORS["unlocked"] if unlocked else COLORS["border"])
-            name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
-            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), w - GEAR - 14), anchor="w",
-                          fill=COLORS["head"], font=self.head_font())
+            self.paint_head(c, w, unlocked)
         self.zones = {}
         self.paint_buttons(c, w)
         c.finish()
         return w, h
+
+    def head_name(self):
+        return self.title.split(": ")[-1].upper()
+
+    def paint_head(self, c, w, unlocked, left=6):
+        """The header's name (from `left`), cut to fit before the ⚙."""
+        name = self.head_name() + ("  ·  drag" if unlocked else "")
+        c.create_text(left, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), w - GEAR - 8 - left), anchor="w",
+                      fill=COLORS["head"], font=self.head_font())
 
     # ------------------------------------------------------------ tooltips
 
