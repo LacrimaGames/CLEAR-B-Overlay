@@ -620,9 +620,9 @@ with how many you hold (and in how many stacks). Tick what to store (**Select al
 all**), then **Store**: it double-clicks each ticked stack, which stores the whole stack in the
 tank (the tank needn't be open), and waits until the stack has left your bag before the next one.
 The next stack goes as soon as the store cast is over (about 0.75 s a stack); a double click the
-game didn't take is given once more. A stack still there after 5 seconds (the tank holds the most
-of it, or the cast was interrupted)
-is skipped; how it went shows next to the button. What you untick stays unticked next time (per
+game didn't take is given once more. A stack still there once its cast is over (the tank holds
+the most of it, or the cast was interrupted) is skipped at once, with the other stacks of that
+item; how it went shows next to the button. What you untick stays unticked next time (per
 character).
 
 Hands off while it stores: it moves the mouse like Repair All, and Escape stops it after the

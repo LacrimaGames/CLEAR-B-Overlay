@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.17.1
+
+- **Store in Tank skips a full item at once**: when the tank holds the most of an item, the
+  character still casts the storing and the stack stays; it's skipped right after that cast
+  (about 1 s) instead of after a 3 to 5 s wait. A double click that starts no cast at all is
+  still given once more, then skipped.
+
 ## 1.17.0
 
 - **Teleport groups** (Teleporter tab, *Group my places*; off at first, per character): sort your

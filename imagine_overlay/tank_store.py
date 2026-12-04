@@ -2,17 +2,23 @@
 
 A double click on a storable item in the bag stores the whole stack in the Material Tank (the
 tank window needn't be open): the character casts the storing, and the stack leaves the bag once
-it's done. When the tank holds the most of that item, the game says so in the chat and the stack
-stays. So, stack by stack: double-click it (safety.TankGame: only a bag slot holding an item of
-tank_items.storable), wait until it has left the bag, and go on; a stack still there after
-STORE_WAIT seconds is skipped (a full tank, or the cast was interrupted), with the other stacks
-of that item. Escape stops it after the stack under way.
+it's done. When the tank holds the most of that item, the character casts all the same, the game
+says so in the chat, and the stack stays. So, stack by stack: double-click it (safety.TankGame:
+only a bag slot holding an item of tank_items.storable), wait until it has left the bag, and go
+on; a stack still there once its cast is over (FULL_GRACE later) is skipped (a full tank, or the
+cast was interrupted), with the other stacks of that item. Escape stops it after the stack under
+way.
 
 Its pace (measured, 2026-12-03: about 0.45 s from the double click to the stack gone, the cast
 ending about 0.17 s later): the next stack is double-clicked as soon as your character's action
 (enemy_casts.read_action: its phase) is idle again, not after a fixed pause. A double click that
 starts no cast within CAST_START_WAIT is given once more (the game was still busy, say). Without
-a readable action, a fixed GAP between stacks instead.
+a readable action, a fixed GAP between stacks instead, and a stack still there after STORE_WAIT
+is skipped.
+
+Watched, 2026-12-04, a full item: the cast ran its whole way (phases 7, 1, 2, 5, then idle 0,
+0.63 s after the double click) and the stack stayed; the stored ones left the bag 0.04 to 0.15 s
+before their cast's end.
 
 The run has no window: store_button.py shows the button, the list to tick, and how it went.
 """
@@ -26,7 +32,8 @@ from .repair import kits as KITS
 
 log = logging.getLogger("tank_store")
 
-STORE_WAIT = 5.0             # seconds for a stack to leave the bag after its double click
+STORE_WAIT = 5.0             # seconds for a stack to leave the bag after its double click (the most)
+FULL_GRACE = 0.3             # seconds a stack may still leave the bag after its cast is over
 GAP = 0.3                    # seconds between one stack gone and the next, without a readable action
 CAST_START_WAIT = 1.0        # seconds for the store cast to start after a double click (else once more)
 IDLE_WAIT = 1.5              # seconds for the cast to end once the stack is gone (then on anyway)
@@ -97,7 +104,8 @@ def action_phase(g):
 
 
 def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None,
-          store_wait=STORE_WAIT, gap=GAP, phase=None, cast_start_wait=CAST_START_WAIT, idle_wait=IDLE_WAIT):
+          store_wait=STORE_WAIT, gap=GAP, phase=None, cast_start_wait=CAST_START_WAIT, idle_wait=IDLE_WAIT,
+          full_grace=FULL_GRACE):
     """Store every stack in the bag of the items `items` (in that order) with the TankGame `g`;
     return (stacks stored, [names of the items skipped]). `progress(done, total, name)` before
     each stack. Cancelled if `stop()`. `phase()`: your character's action phase (action_phase),
@@ -107,6 +115,24 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
 
     def idle():
         return phase() in (IDLE, None)
+
+    def over():
+        return phase() == IDLE
+
+    def stored(slot, item, name):
+        """After the double click on `slot`, paced by the cast: True once the stack has left the
+        bag, False once the cast is over with it still there (full_grace later), or when no cast
+        started even after a second double click."""
+        gone = lambda: (bag().get(slot) or (None,))[0] != item
+        if not wait(lambda: not idle() or gone(), cast_start_wait, stop):
+            if stop():
+                return wait(gone, store_wait)            # (Escape: the stack under way finishes)
+            log.info("%s: no store cast started in bag slot %s: double-clicked once more", name, slot + 1)
+            g._double_click_item(slot)
+            if not wait(lambda: not idle() or gone(), cast_start_wait, stop):
+                return gone() or (stop() and wait(gone, store_wait))
+        wait(lambda: gone() or over(), store_wait)
+        return gone() or wait(gone, full_grace)
 
     total = sum(1 for item, n in bag().values() if item in items and n > 0)
     done, skipped = 0, []
@@ -123,16 +149,16 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
                 break
             if progress:
                 progress(done, max(total, done + 1), name)
-            gone = lambda: (bag().get(slot) or (None,))[0] != item
             if phase is not None:
                 wait(idle, idle_wait, stop)              # (the last cast over; the first stack: whatever ran)
             g._double_click_item(slot)
-            if phase is not None and not wait(lambda: not idle() or gone(), cast_start_wait, stop)                     and not stop() and not gone():
-                log.info("%s: no store cast started in bag slot %s: double-clicked once more", name, slot + 1)
-                g._double_click_item(slot)
-            if not wait(gone, store_wait):
-                log.info("%s didn't leave bag slot %s within %.0fs: skipped (tank full, or the cast was "
-                         "interrupted)", name, slot + 1, store_wait)
+            if phase is None:
+                ok = wait(lambda: (bag().get(slot) or (None,))[0] != item, store_wait)
+            else:
+                ok = stored(slot, item, name)
+            if not ok:
+                log.info("%s stayed in bag slot %s: skipped (tank full, or the cast was interrupted)",
+                         name, slot + 1)
                 skipped.append(name)
                 break
             done += 1
