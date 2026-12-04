@@ -41,12 +41,59 @@ VALUE_TYPE = 0x158EE68          # the worn-gear list's values' type (the game's 
 KEY_AT, TYPE_AT, INSTANCE_AT = 0x10, 0x14, 0x18
 RECORD_ITEM, RECORD_INSTANCE, RECORD_COUNT = 12, 16, 24    # in a bag record
 TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u16; 0: none)
+# In an item record: 1 while the piece is worn (the game's E on it in the inventory), else 0 (seen
+# on two characters: set on exactly the pieces of their worn-gear lists). It tells an old worn-gear
+# list (left behind by re-entering the game: still readable, never updated) from the game's own.
+WORN_MARK_AT = 28
+MISMATCH_READS = 2              # reads in a row of a worn-gear list that disagrees with the marks: an old one
 BAG_SLOTS = 50
 MOST_SETS = 30
 SEARCH_AGAIN = 30.0
 STEP_WAIT = 4.0                 # seconds for the game to show a step done
+BOX_LOAD_WAIT = 1.0             # seconds for an open box's items to show as the game's (else: as last seen)
 CLOSE_WAIT = 90.0               # seconds for the user to close the item depository
+# The game ignoring the double clicks that put pieces on (reported: Windows' input doesn't reach it
+# as a double click on some PCs, as the teleporter's): a swap takes off what's worn in a slot, so
+# nothing is taken out of a box while that's so (nothing you wear goes into a box with nothing put
+# on instead).
+NOT_PUT_ON = "the game didn't put it on"
+IGNORED_AFTER = 2               # put-ons in a row the game didn't do: its double clicks don't reach it
+CLICKS_IGNORED = ("not taken out: your PC's double click isn't reaching the game, so nothing you wear was "
+                  "swapped out. Check Windows' double-click speed (Mouse settings) and programs that work "
+                  "the mouse (AnyDesk, a mouse tool), then Equip set again")
+STILL_IN_BAG = ("not put on: your PC's double click isn't reaching the game (it's in your bag: double-click "
+                "it yourself)")
 WORN, BAG, BOX, POSTED, MISSING = "worn", "bag", "box", "posted", "missing"
+OPEN_DEPOSITORY = "Open the Item Depository"
+OPEN_HOW = "Use its NPC or the Remote Item Depository skill."
+
+
+@dataclass(frozen=True)
+class Status:
+    """How a run or the setup goes, for the gear sets bar's status strip: `kind` (RUNNING, NEEDS:
+    waiting for the player, WAITING: not ready yet, DONE, FAILED), a short `title`, `detail`
+    (lines apart by "\n"), step `step` of `steps` (0: none) and `count` of `total` (the progress
+    bar; 0: none), `right`, a few words on the title's right, and `picture`, an asset shown at its
+    left (ITEM_PICTURE: the game's ITEM button)."""
+    kind: str
+    title: str
+    detail: str = ""
+    step: int = 0
+    steps: int = 0
+    count: int = 0
+    total: int = 0
+    right: str = ""
+    picture: str = ""
+
+    def __str__(self):
+        return self.title + (": " + self.detail.replace("\n", "; ") if self.detail else "")
+
+
+RUNNING, NEEDS, WAITING, DONE, FAILED = "running", "needs", "waiting", "done", "failed"
+# While your depository is being found in the game's memory: opening the inventory (the game's
+# ITEM button) speeds it up (seen by players)
+ITEM_PICTURE = "item-button.png"
+ITEM_HINT = "Click ITEM in the game (your inventory) to speed this up."
 
 
 # ---------------------------------------------------------------- reading
@@ -92,9 +139,16 @@ def climb_to_head(mem, node):
     return None
 
 
-def find_worn_head(pid, mem, instances):
+def find_worn_head(pid, mem, instances, exclude=(), marks=None):
     """Look through the client's memory for the worn-gear list, from a value of its type that
-    holds one of `instances` (the bag's); its head, or None."""
+    holds one of `instances` (the bag's); its head, or None. Heads in `exclude` (lists left
+    behind by re-entering the game: still there, never updated again) aren't taken, nor a list
+    whose pieces aren't the ones the game marks worn (`marks`: marked())."""
+    def taken(head):
+        if head is None or head in exclude:
+            return False
+        got = walk_worn(mem, head)
+        return bool(got) and agrees(got, marks)
     mark = struct.pack("<I", VALUE_TYPE)
     with SCAN_LOCK:
         for region, size, base, data in _regions(pid):
@@ -104,7 +158,7 @@ def find_worn_head(pid, mem, instances):
                         struct.unpack_from("<I", data, i + 4)[0] in instances:
                     try:
                         head = climb_to_head(mem, base + i - TYPE_AT)
-                        if head is not None and walk_worn(mem, head):
+                        if taken(head):
                             return head
                     except Exception:
                         pass
@@ -122,7 +176,7 @@ def find_worn_head(pid, mem, instances):
                             struct.unpack_from("<I", data, at + KEY_AT)[0] < len(GEAR_SLOTS):
                         try:
                             head = climb_to_head(mem, base + at)
-                            if head is not None and walk_worn(mem, head):
+                            if taken(head):
                                 return head
                         except Exception:
                             pass
@@ -132,13 +186,29 @@ def find_worn_head(pid, mem, instances):
 
 @dataclass
 class Piece:
-    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone."""
+    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone, and
+    whether it is worn (the game's E on it: WORN_MARK_AT)."""
     slot: int
     item: int
     instance: int
     count: int = 1
     tarot: int = 0
     soul: int = 0
+    worn: bool = False
+
+
+def marked(bag):
+    """The instance numbers of the bag's pieces the game marks worn (its E), or None if that isn't
+    known for every piece (a record not read)."""
+    if any(not p.instance for p in bag.values()):
+        return None
+    return {p.instance for p in bag.values() if p.worn}
+
+
+def agrees(worn, marks):
+    """Whether a worn-gear list's pieces (`worn`: {gear slot: instance}) are the ones the game marks
+    worn (`marks`: marked(); None: can't tell, taken as agreeing)."""
+    return marks is None or set(worn.values()) == marks
 
 
 def read_bag(reads, mem):
@@ -166,7 +236,7 @@ def read_bag(reads, mem):
         if slot == again and slot in held and held[slot][0] == item:
             tarot, soul = struct.unpack_from("<2H", raw, TAROT_AT)
             out[slot] = Piece(slot, item, instance, struct.unpack_from("<H", raw, RECORD_COUNT)[0] or 1,
-                              tarot, soul)
+                              tarot, soul, raw[WORN_MARK_AT] == 1)
     for slot, value in held.items():         # (a record not seen: still taken, never "free")
         if slot not in out:
             out[slot] = Piece(slot, value[0], 0, value[1] if len(value) > 1 else 1)
@@ -174,30 +244,46 @@ def read_bag(reads, mem):
 
 
 class Worn:
-    """One client's worn gear: the list's head, found once per game session (remembered in
-    finds.json), each read just walking it."""
+    """One client's worn gear: the list's head, found once per time in the game (remembered in
+    finds.json), each read just walking it.
+
+    Re-entering the game (the character's entity number changes; a zone change keeps it) makes
+    the game a new list and leaves the old one behind: still readable, never updated again. So
+    the list is looked for again then, and the old one isn't taken."""
 
     def __init__(self, client):
         self.client = client
         self.head = None
         self.looking = False
         self.looked_at = 0.0
+        self.me = None                   # the character's entity number the list was found under
+        self.stale = set()               # lists left behind by re-entering the game
+        self.mismatch = 0                # reads in a row that disagreed with the game's worn marks
 
-    def _look(self, instances):
+    def _me(self):
+        try:
+            return self.client.reads.me()
+        except Exception:
+            return None
+
+    def _look(self, instances, me, marks=None):
         from .bundle import memory as M
         found, pid, m = None, self.client.pid, None
+        stale = set(self.stale)
         try:
             m = M.Memory(pid)
             kept = finds.get(pid, "worn")
             try:
-                if isinstance(kept, int) and walk_worn(m, kept) is not None:
+                got = walk_worn(m, kept) if isinstance(kept, int) and kept not in stale else None
+                if got is not None and finds.get(pid, "worn_me") in (None, me) and agrees(got, marks):
                     found = kept             # (an empty list too: nothing worn just now)
             except Exception:
                 pass
             if found is None:
-                found = find_worn_head(pid, m, instances)
+                found = find_worn_head(pid, m, instances, stale, marks)
                 if found is not None:
                     finds.put(pid, "worn", found)
+                    finds.put(pid, "worn_me", me)
         except Exception as e:
             log.debug("%s: the worn-gear search failed: %s", self.client.label(), e)
         finally:
@@ -206,9 +292,12 @@ class Worn:
                     m.close()
                 except Exception:
                     pass
-        self.head, self.looking = found, False
+        self.head, self.me, self.looking = found, me, False
         if found is None:
             self.looked_at = time.monotonic()
+            # (the game may have made the new list where the old one was: the next look may
+            # take any)
+            self.stale.clear()
         log.info("%s: worn gear %s", self.client.label(), "found" if found else "not found")
 
     def none_found(self):
@@ -216,19 +305,40 @@ class Worn:
         search needs a worn piece), or it isn't there."""
         return self.head is None and not self.looking and self.looked_at > 0
 
-    def read(self, instances=()):
-        """{gear slot: instance}, or None while it isn't known (being looked for)."""
+    def read(self, instances=(), marks=None):
+        """{gear slot: instance}, or None while it isn't known (being looked for). `marks`: the
+        pieces the game marks worn (marked()): a list that keeps disagreeing with them is an old
+        one (re-entering the game without the entity number changing, or one kept from before the
+        app started): looked for again, without it (reported: nothing shown worn, Save greyed out,
+        and pieces worn taken for pieces in the bag)."""
+        me = self._me()
+        if self.head is not None and None not in (me, self.me) and me != self.me:
+            log.info("%s: back in the game: worn gear looked for again", self.client.label())
+            self.stale.add(self.head)
+            self.head, self.me, self.looked_at = None, None, 0.0
+        if self.head is not None and self.me is None:
+            self.me = me                 # (found while the entity couldn't be read, or by a run)
         if self.head is not None:
             try:
                 got = walk_worn(self.client.mem, self.head)
             except Exception:
                 got = None
+            if got is not None and not agrees(got, marks):
+                self.mismatch = getattr(self, "mismatch", 0) + 1
+                if self.mismatch < MISMATCH_READS:
+                    return got               # (the game mid-change, maybe: once more first)
+                log.info("%s: the worn gear read isn't what the game marks worn: looked for again",
+                         self.client.label())
+                self.stale.add(self.head)
+                self.head, self.looked_at, got = None, 0.0, None
             if got is not None:
+                self.mismatch = 0
                 return got
             self.head = None
         if instances and not self.looking and time.monotonic() - self.looked_at >= SEARCH_AGAIN:
             self.looking = True
-            threading.Thread(target=self._look, args=(set(instances),), daemon=True, name="worn gear").start()
+            threading.Thread(target=self._look, args=(set(instances), me, marks), daemon=True,
+                             name="worn gear").start()
         return None
 
 
@@ -300,6 +410,7 @@ class Planned:
     box: int = None             # BOX: the box (from 0) and slot
     box_slot: int = None
     note: str = ""
+    variant: tuple = None       # BOX: the (tarot, soul stone) of the piece found there
 
 
 def plan(pieces, worn, bag, boxes=None, posted=()):
@@ -309,21 +420,24 @@ def plan(pieces, worn, bag, boxes=None, posted=()):
     first; else the same item with the same tarot and soul stone; else the same item (said)."""
     by_instance = {p.instance: p for p in bag.values()}
     worn_pieces = {slot: by_instance[i] for slot, i in worn.items() if i in by_instance}
+    # (the game's own E: a piece marked worn is never planned to be double-clicked: that would
+    # take it off)
+    marked_on = {p.instance for p in bag.values() if p.worn and p.instance}
     used_bag, used_box = set(), set()
     free = [s for s in range(BAG_SLOTS) if s not in bag]
     out = []
     for gear_slot, item, instance, *variant in pieces:
         variant = tuple(variant) or (0, 0)
         on = worn_pieces.get(gear_slot)
-        if worn.get(gear_slot) == instance or (on is not None and on.item == item and
-                                               (instance == 0 or (on.tarot, on.soul) == variant)):
+        if worn.get(gear_slot) == instance or (instance and instance in marked_on) or \
+                (on is not None and on.item == item and (instance == 0 or (on.tarot, on.soul) == variant)):
             out.append(Planned(gear_slot, item, instance, WORN))
             continue
         other = ""
         piece = by_instance.get(instance)
         if piece is None or piece.slot in used_bag:
             spare = [p for p in bag.values() if p.item == item and p.slot not in used_bag
-                     and p.instance not in worn.values()]
+                     and p.instance not in worn.values() and not p.worn]
             piece = next((p for p in spare if (p.tarot, p.soul) == variant), None)
             in_box = _in_boxes(boxes, item, variant, used_box)
             if piece is None and in_box is None and spare:
@@ -351,8 +465,9 @@ def plan(pieces, worn, bag, boxes=None, posted=()):
             if target is False:
                 out.append(Planned(gear_slot, item, instance, MISSING, note="no free slot in your bag"))
             else:
+                found = next((tuple(v or (0, 0)) for s_, it, _, *v in boxes[where[0]] if s_ == where[1]), (0, 0))
                 out.append(Planned(gear_slot, item, instance, BOX, bag_slot=target, box=where[0], box_slot=where[1],
-                                   note=other))
+                                   note=other, variant=found))
             continue
         if any(it == item for _, it, _ in posted):
             out.append(Planned(gear_slot, item, instance, POSTED, note="in your bazaar: take it out first"))
@@ -446,8 +561,84 @@ def _wait(check, seconds=STEP_WAIT, every=0.05):
     return False
 
 
+SETUP_OPEN_WAIT = 4.0               # seconds for a box opened by the setup to be loaded
+SETUP = "\x00depository setup"      # the Gear Swapper's running_set while the setup runs (never a set's name)
+
+
+def setup(inp, loaded, progress=lambda text: None, stop=lambda: False):
+    """The Gear Swapper's setup: every depository box the game hasn't loaded yet in this session
+    opened once (a click on its row, then Open: EquipInput.open_box_at), so that its items are
+    read and kept (depot_memory), and closed again by the list's Close (never a box window's ×);
+    at the end the depository closed (Close All). `loaded()`: which boxes
+    the game has now (bazaar.loaded_boxes; None: can't tell). The player opens the depository
+    (asked, and waited for). Returns (how many boxes the game has now, [(box or None, why not)])."""
+    if not _depository_open(inp):
+        progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + " The setup goes on by itself once its list is open."))
+        _wait(lambda: stop() or _depository_open(inp), CLOSE_WAIT, 0.25)
+        if stop():
+            return sum(loaded() or ()), [(None, "cancelled")]
+        if not _depository_open(inp):
+            return sum(loaded() or ()), [(None, "the item depository wasn't opened")]
+    first = loaded()
+    if first is None:
+        return 0, [(None, "can't tell which boxes the game has")]
+    failed, halted = [], None
+    todo = [i for i, has in enumerate(first) if not has]
+    try:
+        names = inp.list_names() if hasattr(inp, "list_names") else []
+    except Exception:
+        names = []
+    for i in todo:
+        if stop() or halted:
+            failed.append((i, halted or "cancelled"))
+            continue
+        progress(Status(RUNNING, f"Setup · box {i + 1} of {len(first)}", count=i + 1, total=len(first),
+                        right=names[i] if i < len(names) else ""))
+        try:
+            inp.open_box_at(i)
+            if not _wait(lambda: stop() or bool((loaded() or [False] * len(first))[i]), SETUP_OPEN_WAIT) \
+                    or not (loaded() or [False] * len(first))[i]:
+                failed.append((i, "cancelled" if stop() else "it didn't open"))
+        except Stop as e:
+            failed.append((i, str(e)))
+            log.warning("depository setup: box %s: %s", i + 1, e)
+            if _forbidden(e):
+                halted = f"not opened: {e}"
+        finally:
+            try:
+                if not inp.close_open_box():
+                    log.warning("depository setup: box %s didn't close", i + 1)
+            except Stop as e:
+                log.warning("depository setup: a box can't be closed: %s", e)
+                if _forbidden(e):
+                    halted = halted or f"not opened: {e}"
+    try:
+        if todo and _depository_open(inp) and not inp.close_depository():
+            log.warning("depository setup: the item depository didn't close")
+    except Stop as e:
+        log.warning("depository setup: the item depository can't be closed: %s", e)
+    now = loaded() or ()
+    log.info("depository setup: %d of %d boxes loaded, %d not", sum(now), len(first), len(failed))
+    return sum(now), failed
+
+
+def relocate(p, contents, taken):
+    """The slot of piece `p` (BOX) in its box as the game has it now (`contents`: [(slot, item,
+    count, tarot, soul)]): where it was planned if it is still there, else another slot with the
+    same item and tarot/soul stone not in `taken` ({(box, slot)} used by this run); None if it
+    isn't in that box any more (moved since the box was last seen)."""
+    def fits(entry):
+        s_, it, _, *v = entry
+        return it == p.item and (p.box, s_) not in taken and (p.variant is None or tuple(v or (0, 0)) == p.variant)
+    here = [e for e in contents if fits(e)]
+    if any(e[0] == p.box_slot for e in here):
+        return p.box_slot
+    return here[0][0] if here else None
+
+
 def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: None,
-        open_inventory=lambda: None, stop=lambda: False):
+        open_inventory=lambda: None, stop=lambda: False, box_now=None, clicks_ok=None,
+        clicks_seen=lambda ok: None):
     """Equip `planned` (plan()'s, BAG and BOX pieces) with the EquipGame `g` and EquipInput `inp`.
     `worn_read()` and `bag_read()` read the worn gear and the bag afresh; `box_names` are the
     boxes' names (for their windows); `open_inventory()` opens the inventory. In order:
@@ -459,6 +650,13 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
     `stop()` True: the player cancelled (the gear sets bar: the same set clicked again): every
     wait ends, nothing more is started (a drag under way still lets go where it's safe), and
     what wasn't done says "cancelled".
+    `box_now(box)`: the box's items as the game has them now (None while it isn't loaded): once
+    a box is open, each piece's slot in it is found again there (it may have been planned from
+    what was last seen in the box: depot_memory), and a piece no longer in it is skipped.
+    The game's double clicks: with pieces in boxes and in the bag, while the depository is still
+    closed, a piece in the bag is put on first; if the game doesn't do it (`clicks_ok` False: it
+    didn't the last time, on this PC), nothing is taken out of a box (CLICKS_IGNORED).
+    `clicks_seen(ok)` is told what was seen (IGNORED_AFTER put-ons in a row not done: False).
     Returns [(Planned, None if done, else why not)]."""
 
     def wait(check, seconds=STEP_WAIT, every=0.05):
@@ -479,6 +677,46 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
     if hasattr(type(g), "pause_with"):
         g.pause_with(progress, stop)
     done, ready = {}, []                  # ready: (Planned, its bag slot once taken out)
+    taken = set()                         # (box, slot) taken out by this run
+
+    def inventory_ready():
+        """The conversation over and the inventory open: None, or why not."""
+        if not wait(lambda: not g.in_conversation(), seconds=CLOSE_WAIT, every=0.25):
+            return "still talking to the NPC (it's in your bag: Equip set again)"
+        try:
+            open_inventory()
+        except Stop as e:
+            return str(e)
+        return None
+
+    def put_on(p, slot, name):
+        """Piece `p` in bag slot `slot` double-clicked on; Stop (NOT_PUT_ON: the game didn't)."""
+        piece = _fresh(bag_read).get(slot)
+        if piece is None or piece.item != p.item:
+            raise Stop("it isn't in the bag slot it should be in")
+        if piece.worn:
+            return                   # (on already, by the game's E: a double click would take it off)
+
+        def on():
+            if worn_read().get(p.gear_slot) == piece.instance:
+                return True
+            return bool(piece.instance) and any(q.instance == piece.instance and q.worn
+                                                for q in bag_read().values())
+        try:
+            g._double_click_item(slot)
+        except (Stop, Cancelled):
+            raise
+        except Exception as e:
+            if P.held(e):           # (something keeps the pointer: no point in more tries)
+                log.warning("quick equip: %s: the pointer is held: %s", name, e)
+                raise PointerStuck(P.held_text())
+            # (a read inside the double click met the game mid-change: once more, unless
+            # the first one went through after all; a second one would take it off)
+            log.info("quick equip: %s: the double click failed (%s): once more", name, e)
+            if not wait(on, seconds=1.0):
+                _fresh(lambda: g._double_click_item(slot))
+        if not wait(on):
+            raise Stop(NOT_PUT_ON)
     for p in planned:
         if p.status == WORN:
             done[id(p)] = None                # (on already: nothing to do)
@@ -488,10 +726,37 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             ready.append((p, p.bag_slot))
     try:
         in_boxes = [p for p in planned if p.status == BOX]
+        steps = 3 if in_boxes else 1          # (opening the depository, taking out, putting on)
+        # 0. with pieces in boxes: a piece in the bag put on first, while the depository is still
+        #    closed (a double click while it's open would send it into a box), to see that the
+        #    game takes the double clicks: each swap takes off what's worn in its slot
+        if in_boxes and ready and not _depository_open(inp):
+            p, slot = ready.pop(0)
+            name = _known_names().get(str(p.item), f"item {p.item}")
+            progress(Status(RUNNING, "Putting on a piece first", name, 1, steps, 0, 0))
+            why = inventory_ready()
+            try:
+                if why:
+                    raise Stop(why)
+                put_on(p, slot, name)
+                done[id(p)], clicks_ok = None, True
+                clicks_seen(True)
+            except Stop as e:
+                done[id(p)] = str(e)
+                log.warning("quick equip: %s: %s", name, e)
+                if str(e) == NOT_PUT_ON:
+                    log.warning("quick equip: the game didn't take the double click: nothing taken out of a box")
+                    clicks_ok = False
+                    clicks_seen(False)
+        if in_boxes and clicks_ok is False:
+            for p in in_boxes:
+                done[id(p)] = CLICKS_IGNORED
+            in_boxes = []
         if in_boxes:
             # 1. the item depository open
             if not _depository_open(inp):
-                progress("Open the item depository (talk to its NPC): it goes on once the list is open.")
+                progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + " Equipping goes on by itself once its list "
+                                                                    "is open."))
                 log.info("quick equip: waiting for the item depository to open")
                 if not wait(lambda: _depository_open(inp), seconds=CLOSE_WAIT, every=0.25):
                     for p in in_boxes:
@@ -505,15 +770,32 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                     log.debug("quick equip: the depository list can't be read: %s", e)
                 if len(listed) >= len(box_names) or (listed and not box_names):
                     box_names = listed
+                # (a name not known is "Box n", which no row has: each box's name from its row, as
+                # far as it can be read; reported: "box Box 8 isn't in the Item Depository List")
+                try:
+                    rows = inp.row_names() if hasattr(inp, "row_names") else []
+                except Exception as e:
+                    rows = []
+                    log.debug("quick equip: the depository rows can't be read: %s", e)
+                box_names = list(box_names)
+                for b in {p.box for p in in_boxes}:
+                    if b < len(rows) and rows[b]:
+                        while len(box_names) <= b:
+                            box_names.append(f"Box {len(box_names) + 1}")
+                        box_names[b] = rows[b]
             # 2. the boxes opened, then placed apart; one at a time if they don't all fit
             groups = list(dict.fromkeys(p.box for p in in_boxes))
             together = False
             halted = None                      # a refusal (Forbidden, PointerHeld): no more box steps
             if in_boxes:
-                progress("Opening the boxes…")
-                for _ in range(MOVED_TRIES):
+                progress(Status(RUNNING, "Opening the depository", "Boxes: " + ", ".join(box_names[b] for b in groups),
+                                1, steps, 0, len(groups)))
+                # (boxes with the same name can't be told apart by their windows' titles: one at a
+                # time then)
+                same_names = len({box_names[b] for b in groups}) < len(groups)
+                for _ in range(0 if same_names else MOVED_TRIES):
                     try:
-                        together = inp.prepare([box_names[b] for b in groups])
+                        together = inp.prepare([box_names[b] for b in groups], groups)
                         break
                     except Stop as e:
                         log.warning("quick equip: the boxes can't be opened together: %s", e)
@@ -531,7 +813,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                     continue
                 if not together and (k == 0 or order[k - 1].box != p.box):
                     try:
-                        inp.focus_box(box_names[p.box])
+                        inp.focus_box(box_names[p.box], p.box)
                     except Stop as e:
                         log.warning("quick equip: box %s: %s", p.box, e)
                         if _forbidden(e):
@@ -539,9 +821,24 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                             done[id(p)] = halted
                             continue
                 name = _known_names().get(str(p.item), f"item {p.item}")
-                progress(f"Taking out {name}…")
+                progress(Status(RUNNING, f"Taking out pieces · {k + 1} of {len(order)}",
+                                f"{name} from {box_names[p.box]}", 2, steps, k + 1, len(order)))
                 for attempt in range(MOVED_TRIES):
                     try:
+                        if box_now is not None and attempt == 0:      # where it is in the box now
+                            got = []                  # (a loaded box with nothing in it is [])
+                            wait(lambda: got.append(box_now(p.box)) or got[-1] is not None, BOX_LOAD_WAIT)
+                            contents = got[-1] if got else None
+                            if contents is not None:
+                                slot_now = relocate(p, contents, taken)
+                                if slot_now is None:
+                                    raise Stop(f"not in box {box_names[p.box]} any more (moved since you last "
+                                               "opened it)")
+                                if slot_now != p.box_slot:
+                                    log.info("quick equip: %s is in slot %s of box %s now (planned: %s)", name,
+                                             slot_now, p.box, p.box_slot)
+                                    p.box_slot = slot_now
+                        taken.add((p.box, p.box_slot))
                         before = _fresh(bag_read)
                         if p.bag_slot is not None:          # swapped with what's worn in its gear slot
                             inp.swap_in(p.box, box_names[p.box], p.box_slot, p.bag_slot, p.item)
@@ -584,14 +881,15 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         # 4. out of the item depository (a double click while it's open would send a piece back;
         #    also when it was open already and every piece was in the bag)
         if ready and _depository_open(inp):
-            progress("Closing the item depository…")
+            progress(Status(RUNNING, "Closing the depository", "", 2, steps, 1, 1))
             closed = False
             try:
                 closed = inp.close_depository()
             except Stop as e:
                 log.warning("quick equip: the item depository can't be closed: %s", e)
             if not closed:
-                progress("Close the item depository: the pieces go on once it's closed.")
+                progress(Status(NEEDS, "Close the Item Depository", "The pieces go on by themselves once it's "
+                                                                     "closed."))
                 closed = wait(lambda: not _depository_open(inp), seconds=CLOSE_WAIT, every=0.25)
             if not closed:
                 for p, _ in ready:
@@ -599,42 +897,35 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                 ready = []
         # 5. the conversation over, the inventory open
         if ready:
-            if not wait(lambda: not g.in_conversation(), seconds=CLOSE_WAIT, every=0.25):
+            why = inventory_ready()
+            if why:
                 for p, _ in ready:
-                    done[id(p)] = "still talking to the NPC (it's in your bag: Equip set again)"
+                    done[id(p)] = why
                 ready = []
-            else:
-                try:
-                    open_inventory()
-                except Stop as e:
-                    for p, _ in ready:
-                        done[id(p)] = str(e)
-                    ready = []
-        # 6. put them on
-        for p, slot in ready:
+        # 6. put them on (IGNORED_AFTER in a row not done: the game doesn't take the double clicks,
+        #    the rest are left in the bag)
+        missed = 0
+        for n, (p, slot) in enumerate(ready):
             step()
             name = _known_names().get(str(p.item), f"item {p.item}")
-            progress(f"Equipping {name}…")
+            if missed >= IGNORED_AFTER:
+                done[id(p)] = STILL_IN_BAG
+                continue
+            progress(Status(RUNNING, f"Putting them on · {n + 1} of {len(ready)}", name, steps, steps, n + 1,
+                            len(ready)))
             try:
-                piece = _fresh(bag_read).get(slot)
-                if piece is None or piece.item != p.item:
-                    raise Stop("it isn't in the bag slot it should be in")
-                on = lambda: worn_read().get(p.gear_slot) == piece.instance
                 try:
-                    g._double_click_item(slot)
-                except (Stop, Cancelled):
+                    put_on(p, slot, name)
+                except Stop as e:
+                    if str(e) == NOT_PUT_ON:
+                        missed += 1
+                        if missed == IGNORED_AFTER:
+                            log.warning("quick equip: %s put-ons in a row not done: the game doesn't take the "
+                                        "double clicks", missed)
+                            clicks_seen(False)
                     raise
-                except Exception as e:
-                    if P.held(e):           # (something keeps the pointer: no point in more tries)
-                        log.warning("quick equip: %s: the pointer is held: %s", name, e)
-                        raise PointerStuck(P.held_text())
-                    # (a read inside the double click met the game mid-change: once more, unless
-                    # the first one went through after all; a second one would take it off)
-                    log.info("quick equip: %s: the double click failed (%s): once more", name, e)
-                    if not wait(on, seconds=1.0):
-                        _fresh(lambda: g._double_click_item(slot))
-                if not wait(on):
-                    raise Stop("the game didn't put it on")
+                missed = 0
+                clicks_seen(True)
                 done[id(p)] = None
             except PointerStuck as e:   # (the rest can't be clicked either)
                 for q, _ in ready:

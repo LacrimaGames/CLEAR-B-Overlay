@@ -1,0 +1,178 @@
+"""Store in tank: the bag's stacks the Material Tank takes, stored by a double click each.
+
+A double click on a storable item in the bag stores the whole stack in the Material Tank (the
+tank window needn't be open): the character casts the storing, and the stack leaves the bag once
+it's done. When the tank holds the most of that item, the game says so in the chat and the stack
+stays. So, stack by stack: double-click it (safety.TankGame: only a bag slot holding an item of
+tank_items.storable), wait until it has left the bag, and go on; a stack still there after
+STORE_WAIT seconds is skipped (a full tank, or the cast was interrupted), with the other stacks
+of that item. Escape stops it after the stack under way.
+
+Its pace (measured, 2026-12-03: about 0.45 s from the double click to the stack gone, the cast
+ending about 0.17 s later): the next stack is double-clicked as soon as your character's action
+(enemy_casts.read_action: its phase) is idle again, not after a fixed pause. A double click that
+starts no cast within CAST_START_WAIT is given once more (the game was still busy, say). Without
+a readable action, a fixed GAP between stacks instead.
+
+The run has no window: store_button.py shows the button, the list to tick, and how it went.
+"""
+import ctypes
+import logging
+import time
+
+from . import enemy_casts as E, safety as S, tank_items as TI
+from .bundle import game as G
+from .repair import kits as KITS
+
+log = logging.getLogger("tank_store")
+
+STORE_WAIT = 5.0             # seconds for a stack to leave the bag after its double click
+GAP = 0.3                    # seconds between one stack gone and the next, without a readable action
+CAST_START_WAIT = 1.0        # seconds for the store cast to start after a double click (else once more)
+IDLE_WAIT = 1.5              # seconds for the cast to end once the stack is gone (then on anyway)
+IDLE = 0                     # the action's phase while your character does nothing
+POLL = 0.02
+VK_ESCAPE = 0x1B
+
+
+class Cancelled(S.Stop):
+    """Escape was pressed: stopped after the stack under way."""
+
+
+def escape_pressed():
+    """True if Escape went down since the last call (anywhere: the game has the focus)."""
+    return bool(ctypes.windll.user32.GetAsyncKeyState(VK_ESCAPE) & 0x8001)
+
+
+class Line:
+    """One line of the list: an item, the bag slots holding it, and how many in all."""
+
+    def __init__(self, item, name):
+        self.item, self.name = item, name
+        self.slots, self.count = [], 0
+
+    def __repr__(self):
+        return f"Line({self.item}, {self.name!r}, x{self.count}, slots {self.slots})"
+
+
+def lines(inventory, storable, name_of=lambda item: None):
+    """[Line] of the bag's stacks the tank takes (from the inventory {slot: (item, count)}), one
+    per item, in bag order."""
+    out = {}
+    for slot, (item, count) in sorted(inventory.items()):
+        if not isinstance(slot, int) or not 0 <= slot < S.BAG_SLOTS or item not in storable or count <= 0:
+            continue
+        line = out.get(item)
+        if line is None:
+            line = out[item] = Line(item, name_of(item) or f"Item {item}")
+        line.slots.append(slot)
+        line.count += count
+    return list(out.values())
+
+
+def wait(check, seconds, stop=lambda: False):
+    end = time.monotonic() + seconds
+    while True:
+        if check():
+            return True
+        if time.monotonic() >= end or stop():
+            return False
+        time.sleep(POLL)
+
+
+def action_phase(g):
+    """A function giving your character's action phase now (None when it can't be read), or None
+    if your character's record can't be found."""
+    try:
+        record = g.reads.entity_records(g.reads.me())[0]
+    except Exception:
+        record = None
+    if not record:
+        return None
+
+    def phase():
+        action = E.read_action(g.m, record)
+        return action[0] if action else None
+    return phase
+
+
+def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None,
+          store_wait=STORE_WAIT, gap=GAP, phase=None, cast_start_wait=CAST_START_WAIT, idle_wait=IDLE_WAIT):
+    """Store every stack in the bag of the items `items` (in that order) with the TankGame `g`;
+    return (stacks stored, [names of the items skipped]). `progress(done, total, name)` before
+    each stack. Cancelled if `stop()`. `phase()`: your character's action phase (action_phase),
+    for the pace; None: a fixed `gap` between stacks."""
+    def bag():
+        return {s: v for s, v in (g.reads.inventory() or {}).items() if isinstance(s, int) and 0 <= s < S.BAG_SLOTS}
+
+    def idle():
+        return phase() in (IDLE, None)
+
+    total = sum(1 for item, n in bag().values() if item in items and n > 0)
+    done, skipped = 0, []
+    if not total:
+        return done, skipped
+    KITS.open_inventory(g)
+    for item in items:
+        name = name_of(item) or f"Item {item}"
+        while True:
+            if stop():
+                raise Cancelled("stopped (Escape)")
+            slot = next((s for s, (it, n) in sorted(bag().items()) if it == item and n > 0), None)
+            if slot is None:
+                break
+            if progress:
+                progress(done, max(total, done + 1), name)
+            gone = lambda: (bag().get(slot) or (None,))[0] != item
+            if phase is not None:
+                wait(idle, idle_wait, stop)              # (the last cast over; the first stack: whatever ran)
+            g._double_click_item(slot)
+            if phase is not None and not wait(lambda: not idle() or gone(), cast_start_wait, stop)                     and not stop() and not gone():
+                log.info("%s: no store cast started in bag slot %s: double-clicked once more", name, slot + 1)
+                g._double_click_item(slot)
+            if not wait(gone, store_wait):
+                log.info("%s didn't leave bag slot %s within %.0fs: skipped (tank full, or the cast was "
+                         "interrupted)", name, slot + 1, store_wait)
+                skipped.append(name)
+                break
+            done += 1
+            if phase is None:
+                time.sleep(gap)
+    return done, skipped
+
+
+def run(pid, items, storable, progress=None, stop=lambda: False, notify=None, name_of=lambda item: None):
+    """Store in tank on client `pid` (in its own thread): (stacks stored, [items skipped])."""
+    with S.TankGame(G.Game(pid)) as g:
+        g.begin_command()
+        g.allow_items(storable)
+        g.pause_with(notify, stop)
+        phase = action_phase(g)
+        if phase is None:
+            log.info("your character's action can't be read: a fixed %.1fs between stacks", GAP)
+        return store(g, items, progress, stop, name_of, phase=phase)
+
+
+def summary(done, skipped):
+    """What the button says when a run ends."""
+    text = f"Stored {done} stack{'s' if done != 1 else ''}" if done else "Nothing stored"
+    if skipped:
+        text += f"; skipped {', '.join(skipped[:2])}{'…' if len(skipped) > 2 else ''} (full?)"
+    return text
+
+
+def learn(app, tree_items):
+    """New storable items from the tank list `tree_items` (the Material Tank's, read while it's
+    open): kept in the settings for all characters. True if any were new."""
+    learned = app.settings.get("tank_items_learned") or []
+    new = TI.learn(tree_items, learned)
+    if not new:
+        return False
+    app.settings["tank_items_learned"] = sorted({int(i) for i in learned} | new)
+    app.save_settings()
+    log.info("the Material Tank takes %s more item(s) now: %s", len(new), sorted(new))
+    return True
+
+
+def storable(app):
+    return TI.storable(app.settings.get("tank_items_learned") or [])

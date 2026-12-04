@@ -115,10 +115,11 @@ class Greying(unittest.TestCase):
 
 
 class LongReasons(unittest.TestCase):
-    """The gear sets bar is narrow: a reason that doesn't fit its header shows in full by the
-    cursor (reported: "Open the Item Depository once ..." was cut off)."""
+    """The gear sets bar is narrow: a reason or a run's message never shows cut short (reported:
+    "Open the Item Depository once ..." was cut off). On hover: in full by the cursor; clicked or
+    while a run goes: in the status strip under the icons, wrapped."""
 
-    def test_the_full_reason_in_the_tooltip(self):
+    def bar(self, reason, running=None):
         import copy
         from imagine_overlay import app as A
         from imagine_overlay.overlays import floating as FL, gear_sets as GS
@@ -128,28 +129,127 @@ class LongReasons(unittest.TestCase):
         self.addCleanup(root.destroy)
         self.addCleanup(setattr, FL, "client_origin_and_size", FL.client_origin_and_size)
         FL.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)
-        reason = "Open the Item Depository once (talk to its NPC), so the app can find the pieces in your boxes"
         sets = [{"name": "Boss", "icon": "sword", "pieces": []}]
-        page = types.SimpleNamespace(sets_of=lambda name: sets, running=None, running_set=None,
-                                     why_not_equip=lambda client, s, bar=False: reason)
+        client = types.SimpleNamespace(hwnd=0, name="Hero")
+        page = types.SimpleNamespace(sets_of=lambda name: sets, running=client if running else None,
+                                     running_set=running, why_not_equip=lambda client, s, bar=False: reason)
         s = copy.deepcopy(A.CHARACTER_DEFAULTS)
-        overlay = types.SimpleNamespace(app=types.SimpleNamespace(root=root, gear=page),
-                                        client=types.SimpleNamespace(hwnd=0, name="Hero"), unlocked=False,
-                                        settings=lambda: s, watch_focus=lambda w: None,
+        overlay = types.SimpleNamespace(app=types.SimpleNamespace(root=root, gear=page), client=client,
+                                        unlocked=False, settings=lambda: s, watch_focus=lambda w: None,
                                         panel_is=lambda kind: False)
-        bar = GS.GearSetsBar(overlay)
+        return GS.GearSetsBar(overlay), T.ReusingCanvas(root)
+
+    def texts(self, c):
+        return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
+
+    def test_the_full_reason_in_the_tooltip_and_the_strip(self):
+        from imagine_overlay.overlays import gear_sets as GS
+        reason = ("Open the Item Depository once (its NPC or the Remote Item Depository skill), so the app can "
+                  "find the pieces in your boxes")
+        bar, c = self.bar(reason)
         bar.pointer_on_me = lambda: True
         bar.hover = "set:0"
-        c = T.ReusingCanvas(root)
         bar.render(c)
         self.assertEqual(bar.note(), ("Boss", reason + ".", "Not ready yet"))
         bar.hover = None
-        bar.pressed("set:0")                                  # (clicked: the reason in the header)
-        bar.render(c)
-        self.assertEqual(bar.header_cut, reason)              # (too long for it: cut ...)
-        self.assertEqual(bar.note(), ("Gear sets", reason, ""))   # (... and shown in full)
         bar.pointer_on_me = lambda: False
+        w0, h0 = bar._icons_size()
+        bar.pressed("set:0")                                  # (clicked: the reason in the strip)
+        w, h = bar.render(c)
+        self.assertGreaterEqual(w, GS.STRIP_W)
+        self.assertGreater(bar.below, 0)                      # (the bar grows downward for it)
+        self.assertNotIn("…", self.texts(c))                  # (never cut short: wrapped)
+        self.assertIn("Remote Item Depository", self.texts(c))
         self.assertIsNone(bar.note())                         # (only while the pointer is on the bar)
+
+    def test_a_run_shows_its_step_count_and_how_to_cancel(self):
+        from imagine_overlay import equip as E
+        bar, c = self.bar(None, running="Digi XP")
+        bar.pointer_on_me = lambda: False
+        bar.say(E.Status(E.RUNNING, "Taking out pieces · 3 of 10", "Righteous Vest from Box 3",
+                         2, 3, 3, 10))
+        bar.render(c)
+        text = self.texts(c)
+        for part in ("Taking out pieces · 3 of 10", "step 2 of 3", "Righteous Vest", "click Digi XP to cancel"):
+            self.assertIn(part, text)
+        bar.say("Paused: you're using the mouse. It goes on once you leave it still.")
+        bar.render(c)
+        self.assertIn("Paused", self.texts(c))                # (a passing word: the progress stays)
+        self.assertIn("Taking out pieces", self.texts(c))
+        bar.say("Going on…")
+        bar.render(c)
+        self.assertIn("click Digi XP to cancel", self.texts(c))
+
+    def test_a_failed_run_stays_until_seen(self):
+        from imagine_overlay import equip as E
+        from imagine_overlay.overlays import gear_sets as GS
+        bar, c = self.bar(None)
+        bar.pointer_on_me = lambda: False
+        why = "\n".join(f"Piece {i}: your bag is full" for i in range(5))
+        bar.say(E.Status(E.FAILED, "Boss: 5 of 10 pieces not put on", why), True)
+        bar.said = (bar.said[0], bar.said[1])                 # (no time limit)
+        self.assertEqual(bar.said[1], float("inf"))
+        bar.render(c)
+        self.assertIn("Hover for the full list", self.texts(c))
+        bar.pointer_on_me = lambda: True                      # seen: the full list by the cursor ...
+        self.assertIn("• Piece 4: your bag is full", bar.note()[1])
+        bar.status()
+        self.assertLess(bar.said[1], float("inf"))            # (... and it goes a while after)
+        bar.said = (bar.said[0], 0.0)
+        bar.pointer_on_me = lambda: False
+        self.assertIsNone(bar.status())
+
+    def test_no_strip_when_idle(self):
+        bar, c = self.bar(None)
+        bar.pointer_on_me = lambda: False
+        bar.render(c)
+        self.assertEqual(bar.below, 0)
+
+    def test_finding_the_depository_shows_the_item_button(self):
+        # (asked: opening the inventory speeds it up: the game's ITEM button at the strip's left)
+        from imagine_overlay import equip as E
+        from imagine_overlay.overlays import gear_sets as GS
+        bar, c = self.bar(GS.FINDING + " in the game")
+        bar.pointer_on_me = lambda: False
+        st = bar.status()
+        self.assertEqual((st.kind, st.picture), (E.WAITING, E.ITEM_PICTURE))
+        self.assertIn(E.ITEM_HINT, st.detail)
+        image = bar.picture(E.ITEM_PICTURE)
+        self.assertIsNotNone(image)                                  # (the asset is there)
+        bar.render(c)
+        self.assertTrue([i for i in c.find_all() if c.type(i) == "image"])
+        self.assertGreaterEqual(bar.below, image.height() + 2 * GS.STRIP_PAD)
+        self.assertIn("Click ITEM", self.texts(c))
+        words = [i for i in c.find_all() if c.type(i) == "text" and "Click ITEM" in c.itemcget(i, "text")]
+        self.assertGreaterEqual(c.coords(words[0])[0], GS.STRIP_PAD + image.width())   # (beside it, not over it)
+
+    def test_setup_clicked_while_the_depository_is_still_being_found(self):
+        from imagine_overlay import equip as E, equip_page as EP
+        looked = []
+        post = types.SimpleNamespace(check_reentry=lambda: None, yours=lambda: [], look_again=lambda: looked.append(1))
+        page = types.SimpleNamespace(running=None, app=types.SimpleNamespace(
+            busy=None, mixer=types.SimpleNamespace(busy=lambda: False),
+            teleports=types.SimpleNamespace(busy=lambda: False)))
+        said = []
+        EP.GearPage.setup_depository(page, types.SimpleNamespace(prices=types.SimpleNamespace(post=post)),
+                                     lambda *a: said.append(a))
+        st = said[0][0]
+        self.assertEqual((st.kind, st.picture), (E.WAITING, E.ITEM_PICTURE))
+        self.assertIn(E.ITEM_HINT, st.detail)
+        self.assertEqual(looked, [1])                                # (the search started)
+        self.assertIsNone(page.running)                              # (nothing run)
+
+    def test_the_same_width_with_and_without_the_strip(self):
+        # (asked: the bar doesn't get wider when the strip shows: it has that width from the start)
+        from imagine_overlay import equip as E
+        from imagine_overlay.overlays import gear_sets as GS
+        bar, c = self.bar(None, running="Boss")
+        bar.pointer_on_me = lambda: False
+        idle = bar.size()[0]
+        self.assertGreaterEqual(idle, GS.STRIP_W)
+        bar.say(E.Status(E.NEEDS, "Open the Item Depository", "Use its NPC or the Remote Item Depository skill."))
+        self.assertEqual(bar.size()[0], idle)
+        self.assertGreater(bar.below, 0)
 
 
 class Banner(unittest.TestCase):

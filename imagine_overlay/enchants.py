@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.request
 
+from . import tls
 from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("enchants")
@@ -35,7 +36,7 @@ def _load():
 def _download():
     try:
         request = urllib.request.Request(URL, headers={"User-Agent": "CLEAR-B Overlay"})
-        with urllib.request.urlopen(request, timeout=15) as r:
+        with urllib.request.urlopen(request, timeout=15, context=tls.context()) as r:
             data = json.loads(r.read().decode("utf-8"))
         if isinstance(data, dict) and data:
             atomic_write(PATH, json.dumps(data, ensure_ascii=False))

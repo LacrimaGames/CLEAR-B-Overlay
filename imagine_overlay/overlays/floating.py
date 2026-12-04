@@ -15,7 +15,7 @@ import time
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import client_origin_and_size, move_window, overlay_style
+from ..winutil import client_origin_and_size, hide_overlay, move_window, overlay_style, show_overlay
 from ..buffs.presets import BUNDLES, pick
 from . import placing as PL
 from .buttons import HasButtons
@@ -171,7 +171,7 @@ class Floating(HasButtons):
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
         overlay.watch_focus(self.canvas)    # reachable while unlocked, or on its ⚙
         self.top.update_idletasks()
-        self.top.withdraw()
+        hide_overlay(self.top, self.kind)
 
     # ------------------------------------------------------------ for the kinds to fill in
 
@@ -294,9 +294,11 @@ class Floating(HasButtons):
     def _offset(self):
         return PL.sane(self.settings()[self.position_key]) or self.default
 
+    below = 0                  # pixels drawn below its usual size for now (it grows downward, keeping its place)
+
     def _xy(self, w, h):
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h, cw, ch)
+        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h - getattr(self, "below", 0), cw, ch)
         return ox + x, oy + y
 
     @staticmethod
@@ -331,7 +333,7 @@ class Floating(HasButtons):
         ox, oy, cw, ch = game
         x, y = self.dragged_to
         self.settings()[self.position_key] = PL.anchored_offset(
-            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height(), cw, ch)
+            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
         self.app.save_settings()
 
     # ------------------------------------------------------------ its buttons (buttons.py)
@@ -373,7 +375,7 @@ class Floating(HasButtons):
             x, y = self.dragged_to
             self.top.geometry(f"{w}x{h}")
         if not self.visible:
-            self.top.deiconify()
+            show_overlay(self.top, self.kind)
             self.visible, self.click_through = True, None
         self.mouse_style()
         self._hover()
@@ -453,7 +455,7 @@ class Floating(HasButtons):
         self._hide_tip()
         self.lose_hover()
         if self.visible:
-            self.top.withdraw()
+            hide_overlay(self.top, self.kind)
             self.visible = False
             self.overlay.close_panel(self.kind)
 

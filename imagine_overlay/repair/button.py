@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 
 from . import bot as RB
-from ..winutil import client_origin_and_size, in_front, overlay_style
+from ..winutil import client_origin_and_size, hide_overlay, in_front, overlay_style, show_overlay
 
 RESULT_SECONDS = 8
 GAP = 3                  # GUI pixels between Repair and Repair All, as between the game's buttons
@@ -63,7 +63,7 @@ class RepairButton:
         self.canvas.bind("<Button-1>", lambda e: app.start_repair(client))
         self.top.update_idletasks()
         overlay_style(self.top)
-        self.top.withdraw()
+        hide_overlay(self.top, "repair button")
 
     @property
     def busy(self):
@@ -156,7 +156,7 @@ class RepairButton:
             else:
                 self.status.place_forget()
             if not self.visible:
-                self.top.deiconify()
+                show_overlay(self.top, "repair button")
                 overlay_style(self.top)
                 self.visible = True
         elif self.visible:
@@ -164,7 +164,7 @@ class RepairButton:
 
     def hide(self):
         if self.visible:
-            self.top.withdraw()
+            hide_overlay(self.top, "repair button")
             self.visible = False
 
     def close(self):

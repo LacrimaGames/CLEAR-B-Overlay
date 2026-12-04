@@ -3,6 +3,124 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.16.0-wine.1 (pre-release, for testing through Wine)
+
+Everything in 1.16.0, plus the Wine pre-release's changes from 1.14.3-wine.1, and:
+
+- Wine: **overlays hide without being unmapped**. A hidden overlay (the buff list, the rotation
+  bar and the other overlays, tooltips, the Repair, Store and price buttons, the Tank and price
+  panels) is made fully see-through and lets the mouse through instead of being taken off the
+  screen, and shows again as it was. Reported 2026-12: on a Linux desktop (GNOME) Wine closed the
+  app over an X error while an overlay was being taken off the screen (BadWindow, X_UnmapWindow).
+  On Windows nothing changes.
+- Wine: each time an overlay hides or shows, overlay.log says so (*Wine: hide buff list*), so if
+  Wine still closes the app, the log's last lines say what the overlays did last.
+
+## 1.16.0
+
+- **Store in Tank** (Tools, Material Tank Lookup, *Enable "Store all Tank" Button*; on at
+  first): a button under your open inventory, in the overlays' look (it follows the Dashboard
+  theme with the other overlays): *Store in Tank (5)*, the number being the stacks in your bag
+  the Material Tank takes. A click lists them, one line per item with how many (and in how
+  many stacks), to tick: **Select all**, **Deselect all**, **Cancel**, **Store**. Store
+  double-clicks each ticked stack, which stores the whole stack (the tank needn't be open), and
+  waits until it has left your bag before the next. The next stack goes as soon as the store
+  cast is over (about 0.75 s a stack); a double click the game didn't take is given once more,
+  and a stack still there after 5 seconds (a full tank, or the cast was interrupted) is skipped.
+  How it goes shows in a box beside the button that ends at the inventory's right edge. It moves
+  the mouse like Repair All: hands off while it works; Escape stops it. Bag only, and what you
+  untick stays unticked next time (per character).
+- **Only items the Material Tank takes** are ever double-clicked: the app knows all 306 kinds the
+  tank lists, and learns a new one when any character opens the tank. A healing item, a repair
+  kit or an Ariadne's Thread is never touched; the app checks the bag slot right before every
+  double click.
+- The Material Tank search's switch is now called *Enable Search Bar for Material Tank*.
+
+## 1.15.4
+
+- **Stack counts on the rotation bar and the buff list**: a buff with 2 or more stacks (Grit, the
+  Kajas...) shows how many as a small number on its icon's lower right corner, as on the party
+  frames. *Kajas (all 4)* shows the lowest count of the four; an *any version* buff (Momentum...)
+  the count of the version that is on.
+
+## 1.15.3
+
+- **Gear Swapper: worn gear read right after re-entering the game** (reported: nothing showed as
+  worn, *Save current gear* stayed greyed out, and the swapper took worn pieces off). The game
+  makes a new worn-gear list when you enter the game and leaves the old one behind; the app
+  could go on reading the old one. Now it checks the list against the game's own mark on worn
+  pieces (the **E** in your inventory) and looks again when they disagree.
+- **A piece the game marks worn is never double-clicked** (that takes it off), and a piece
+  counts as put on once the game marks it worn.
+- 1.15.2's "your PC's double click isn't reaching the game" came from that old list, not from
+  the PC: what it remembered is dropped.
+
+## 1.15.2
+
+- **Gear Swapper: no more empty slots when double clicks don't reach the game.** On some PCs,
+  Windows' clicks don't reach the game as a double click (the teleporter already falls back to
+  single clicks there). The swapper took pieces out of boxes, which takes off what you wear in
+  that slot, and then couldn't put them on (reported: "it unequipped my gear"). Now, with pieces
+  in boxes, a piece already in your bag is put on first, while the depository is still closed;
+  if the game ignores that double click, nothing is taken out of a box, and the app says what to
+  check (Windows' double-click speed, programs that work the mouse such as AnyDesk). It
+  remembers it on that PC until a piece goes on again. After two pieces in a row that don't go
+  on, the rest are left in the bag instead of being tried one by one.
+- **"certificate has expired"** (prices, tarot and soul stone names) on a PC whose Windows
+  certificate list is outdated: the app now ships its own up-to-date list too. If the check
+  still fails, the message says to check your PC's date and time.
+- **Show the gear sets bar over the game** on the Gear sets tab: the bar switched off from its
+  own ⚙ can be switched on again (it couldn't).
+- **Boxes whose names aren't known** (reported: "box Box 8 isn't in the Item Depository List"):
+  each box's name is read from its row, and a box is opened by its place in the list, as the
+  Setup does. Boxes with the same name are opened one at a time.
+
+## 1.15.1
+
+- **Gear Swapper: your boxes remembered.** The game only has a box's items once you've opened
+  that box since logging in. The app now keeps what it last saw in each box (per character), so a
+  set whose pieces are in boxes isn't greyed out after a restart, and says where they were last
+  seen. Taking a piece out still checks the box as the game shows it once it's open.
+- **Setup** (on the gear sets bar, until the boxes have been seen once): with the Item Depository
+  open, it opens each box once and closes it again with the list's own *Close* button, then
+  closes the depository with *Close All*. A box window that opens over the list is moved off it
+  first, and a click on a row that didn't take is tried once more (reported: the last box was
+  skipped). Hands off the mouse while it runs.
+- **Close All**: equipping now closes the Item Depository with its *Close All* button. The only
+  depository buttons the app ever clicks are *Open*, *Close* and *Close All*, never *Rent*,
+  *Extend* or *Search*.
+- **After a relog**: the loading message shows again until your overlays and your depository are
+  found again. Your worn gear and your depository are found anew (the game rebuilds them), and
+  never mixed up with the game's empty copy of the depository (reported: the swapper stopped
+  after opening a box, or boxes had to be opened by hand again).
+- **Box names** are read from each box's row (reported: "Unused" taken for a box's name).
+- **Status under the gear sets bar**: what a run or the setup is doing, step by step with a
+  progress bar, what it waits for, and how to cancel, wrapped and never cut short (reported: the
+  text was cut off). A failed run's reasons stay until you've pointed at the bar. The bar keeps
+  one width from the start.
+- **Finding your depository**: the status, the loading message and Setup show the game's ITEM
+  button: opening your inventory speeds up finding it.
+- The item depository can be opened with its NPC or the **Remote Item Depository** skill (the
+  app's messages said only its NPC).
+- The debug report leaves out what's in your boxes (only whether each was seen).
+- The update window shows a release's notes formatted (bold, lists, headings) instead of as raw
+  markdown.
+
+## 1.15.0
+
+- **Teleport: the Ariadne skill's hotbar page** (Tools, Teleporter, *on hotbar page* beside the
+  key): the skill hotbar has 10 pages, and the key only works on the page the skill is on. Name
+  that page and the app turns the hotbar to it with its ▲ ▼ before pressing the key, then back
+  to the page you were on after the warp. It only ever clicks those two arrows, and stops before
+  pressing the key if it can't read the page. Off unless you pick a page.
+- **Faster teleports**: a warp went from 6 to 8 seconds to about 2. The app no longer searches
+  every window of the game to see whether the destination list or the warp question is open,
+  and no longer waits a fixed 2 seconds before turning the hotbar back.
+- **Crash recording**: `crash.log` in the app's data folder says what the app was doing if it
+  crashes or hangs for a minute. If the app didn't close normally, the next start offers to save
+  a debug report. A game client that crashes is noted in the log (its exit code), with a debug
+  report offered once. The debug report includes the crash logs, anonymized like the rest.
+  Nothing is sent.
 ## 1.14.3-wine.1 (pre-release, for testing through Wine)
 
 - **Arrange overlays…** lies exactly on the game window, at its size (no scrollbars), with a

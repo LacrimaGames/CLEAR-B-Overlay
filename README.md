@@ -51,7 +51,8 @@ The first tab inside the Overlays tab.
   the overlays, Ctrl+M mute, Ctrl+U unlock, Ctrl+K repair kits, Ctrl+F HP Focus, Ctrl+F1 to F12
   teleport, each changeable.
 - **Material Tank Lookup**: a search box on the game's Material Tank tells on which page an
-  item is, and how many you have.
+  item is, and how many you have. **Store in Tank**: a button under your inventory stores the
+  stacks you tick in the Material Tank.
 - **Gear Swapper**: save what you wear as a set, and put a set on with one click (in the app, or
   on the gear sets bar over the game, each set with its own icon): from your bag, and from your
   depository boxes; missing pieces are skipped and named.

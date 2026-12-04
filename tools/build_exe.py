@@ -69,6 +69,9 @@ def main():
                     "--name", APP_NAME, "--icon", icon, "--version-file", version_file,
                     "--add-data", f"{icon};assets",
                     "--add-data", f"{asset('metal-pipe.mp3')};assets",      # the easter egg's sound
+                    "--add-data", f"{asset('item-button.png')};assets",     # the game's ITEM button (a hint)
+                    "--collect-data", "certifi",      # its certificate list (tls.py: HTTPS on outdated Windows)
+                    "--hidden-import=certifi",
                     "--add-data", f"{asset('places')};assets/places",        # the teleport hotbar's pictures
                     "--add-data", f"{asset('maps')};assets/maps",            # the zones' maps (stall map)
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,

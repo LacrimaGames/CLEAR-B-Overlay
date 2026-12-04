@@ -53,6 +53,7 @@ from .repair.button import RepairButton
 from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, previews as PV, slots as SL
 from .teleport import places as TP
 from .tank import TankSearch
+from .store_button import StoreButton
 from .bazaar import DepositoryCheck, PriceCheck
 from .equip_page import GearPage
 from .mixer.page import MixerPage
@@ -83,8 +84,13 @@ GLOBAL_DEFAULTS = {
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
+    # the Gear Swapper's double clicks reach the game on this PC: "yes", "no", "" (not seen). (1.15.2
+    # kept it as "gear_double_click_ok", from a check that read an old worn-gear list: not taken)
+    "gear_double_clicks": "",
     "hotkeys_on": False,               # the app's own hotkeys (Hotkeys tab; hotkeys.py)
     "tank_search": True,                # a search box on the game's Material Tank (Tools, Material Tank Lookup; tank.py)
+    "tank_store_button": True,          # a Store in Tank button under the inventory (same card; store_button.py)
+    "tank_items_learned": [],           # items the tank takes that tank_items.SHIPPED lacks (seen in a tank)
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
@@ -166,9 +172,11 @@ CHARACTER_DEFAULTS = {
     # own destination list as last seen in the game ([[name, is a group heading], ...])
     "teleport_enabled": True, "teleport_places": [], "teleport_skill": False, "teleport_key": "",
     "teleport_key_name": "",   # how its key is shown ("=", "Num 1"), for one pressed by its key code
+    "teleport_page": 0,        # the skill hotbar page (1-10) the Ariadne skill is on; 0: don't turn it
     "teleport_position": [], "teleport_icon": 48, "teleport_per_row": 10, "teleport_list": [],
     "repair_only_low": False,  # Repair All: only the pieces at or below their threshold
     "depository_boxes": [],    # the depository boxes' names, top to bottom (as last seen in the game)
+    "depository_seen": [],     # what was last seen in each box (depot_memory; the Gear Swapper)
     "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
     "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
@@ -241,6 +249,9 @@ def _clean(key, value):
         return list(place) if place else []
     if key == "active_characters":
         return list(dict.fromkeys(str(v) for v in value if isinstance(v, str)))[:SL.SLOTS]
+    if key == "depository_seen":
+        from .depot_memory import clean as clean_seen
+        return clean_seen(value)
     if key == "depository_boxes":
         return [v[:40] for v in value if isinstance(v, str)][:10]
     if key == "buff_place":
@@ -257,6 +268,8 @@ def _clean(key, value):
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
         return value if S.skill_key_ok(value) else ""
+    if key == "teleport_page":
+        return value if value <= S.HOTBAR_PAGES else 0
     if key == "teleport_list":
         return [[str(v[0]), bool(v[1])] for v in value if isinstance(v, list) and len(v) == 2
                 and isinstance(v[0], str) and isinstance(v[1], bool)]
@@ -370,7 +383,7 @@ class Client:
         self.app, self.pid = app, pid
         self.mem = M.Memory(pid)              # read-only
         self.process = CR.open_process(pid)   # (only to ask, once it ends, whether it crashed)
-        self.game = self.repair = self.buffs = self.tank = self.prices = self.depot = None
+        self.game = self.repair = self.buffs = self.tank = self.prices = self.depot = self.store = None
         try:
             self.reads = RD.Reads(self.mem)
             self.gui = I.Gui(self.mem)
@@ -393,6 +406,7 @@ class Client:
             self.tank = TankSearch(app, self)
             self.prices = PriceCheck(app, self)
             self.depot = DepositoryCheck(app, self, self.prices.post)
+            self.store = StoreButton(app, self)
             self.refresh()
         except Exception:
             self.close()   # a client still starting up is retried; don't leak its handles each time
@@ -475,7 +489,7 @@ class Client:
             return False
 
     def close(self):
-        for part in (self.repair, self.buffs, self.tank, self.prices, self.depot):
+        for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None)):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
@@ -524,6 +538,7 @@ class App:
         self.table = B.load_table_cache()       # for the buff picker before a client is read
         self.clients = {}            # pid -> Client
         self.busy = None             # the Client whose Repair All is running
+        self.storing = None          # the Client whose Store in Tank is running (store_button.py)
         self.events = queue.Queue()  # from the repair thread
         self.update_events = queue.Queue()   # from the update check and download threads
         self.dialog = None                   # the update dialog that is downloading, if any
@@ -2227,7 +2242,7 @@ class App:
                     client.repair.hide()        # no character slot: no overlays (slots.py)
                     client.buffs._hide()
                     for part in (getattr(client, "tank", None), getattr(client, "prices", None),
-                                 getattr(client, "depot", None)):
+                                 getattr(client, "depot", None), getattr(client, "store", None)):
                         if part:
                             part.hide()
                     continue
@@ -2236,7 +2251,8 @@ class App:
                 if (self.overlays_hidden() or no_button) and self.busy is not client:
                     repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
                 extras = tuple(part.tick for part in (getattr(client, "tank", None), getattr(client, "prices", None),
-                                                      getattr(client, "depot", None)) if part)
+                                                      getattr(client, "depot", None), getattr(client, "store", None))
+                               if part)
                 for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
                         update()
@@ -2395,10 +2411,19 @@ class App:
                                                       "sits on it: type a part of a name, and it tells on which "
                                                       "page the item is, and how many you have. It only reads.")
         self.v_tank_search = tk.BooleanVar(value=self.settings.get("tank_search", True))
-        ttk.Checkbutton(body, text="Show a search box on the Material Tank", style="Card.TCheckbutton",
+        ttk.Checkbutton(body, text="Enable Search Bar for Material Tank", style="Card.TCheckbutton",
                         variable=self.v_tank_search,
                         command=lambda: self._toggle_app_option("tank_search", self.v_tank_search)).grid(
             row=2, column=0, sticky="w", pady=(4, 0))
+        self.v_tank_store = tk.BooleanVar(value=self.settings.get("tank_store_button", True))
+        ttk.Checkbutton(body, text='Enable "Store all Tank" Button', style="Card.TCheckbutton",
+                        variable=self.v_tank_store,
+                        command=lambda: self._toggle_app_option("tank_store_button", self.v_tank_store)).grid(
+            row=3, column=0, sticky="w", pady=(4, 0))
+        T.label(body, "Under your open inventory: it lists the stacks in your bag the Material Tank takes, to tick, "
+                      "and stores them with a double click each (whole stacks, bag only). It moves the mouse like "
+                      "Repair All: hands off while it works, Escape stops it.", fg=T.MUTED, wraplength=520,
+                justify="left").grid(row=4, column=0, sticky="w", padx=(26, 0))
         body.columnconfigure(0, weight=1)
 
     def _build_prices_card(self, parent):
@@ -2643,6 +2668,9 @@ class App:
             return
         if self.teleports.busy():
             client.repair.say("Busy: warping", result=True)
+            return
+        if self.storing is not None:
+            client.repair.say("Busy: storing in the tank", result=True)
             return
         self.busy = client
         client.repair.say("Repairing, hands off...")
@@ -2971,6 +2999,19 @@ class App:
         self.root.destroy()
 
 
+def fill_notes(box, notes):
+    """Release notes into the Text `box`, formatted (updater.note_runs: bold, italic, code,
+    bullets, headings)."""
+    family, size = T.FONT
+    box.tag_configure("bold", font=T.FONT_BOLD)
+    box.tag_configure("italic", font=(family, size, "italic"))
+    box.tag_configure("code", font=("Consolas", size), foreground=T.MUTED)
+    box.tag_configure("heading", font=T.FONT_HEAD, spacing3=2)
+    box.tag_configure("bullet", lmargin1=2, lmargin2=16, spacing1=2)
+    for text, tags in updater.note_runs((notes or "")[:4000]) or [("No release notes.", ())]:
+        box.insert("end", text, tags)
+
+
 class UpdateDialog:
     """A newer release is out: what's new, and Update now / Later / Skip this version."""
 
@@ -2991,7 +3032,7 @@ class UpdateDialog:
                         highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
         bar = ttk.Scrollbar(box, orient="vertical", command=notes.yview)
         notes.configure(yscrollcommand=bar.set)
-        notes.insert("1.0", release.notes.strip()[:4000] or "No release notes.")
+        fill_notes(notes, release.notes)
         notes.configure(state="disabled")
         bar.pack(side="right", fill="y")
         notes.pack(side="left", fill="both", expand=True)

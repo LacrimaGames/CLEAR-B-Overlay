@@ -28,10 +28,10 @@ import tkinter as tk
 import tkinter.font as tkfont
 import types
 
-from . import finds, popups, safety as S, theme as T
+from . import finds, popups, safety as S, tank_store as TS, theme as T
 from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
-from .winutil import (app_in_front, client_origin_and_size, force_foreground, in_front, toplevel_hwnd, user32,
-                      wine_mode)
+from .winutil import (app_in_front, client_origin_and_size, force_foreground, hide_overlay, in_front, show_overlay,
+                      toplevel_hwnd, user32, wine_mode)
 
 log = logging.getLogger("tank")
 
@@ -545,7 +545,7 @@ class GamePanel:
             self._build()
         self.refresh()
         if not self.visible:
-            self.top.deiconify()
+            show_overlay(self.top, type(self).__name__)
             self.visible = True
 
     # (hooks: a panel that waits for a click, say)
@@ -567,7 +567,7 @@ class GamePanel:
     def hide_panel(self):
         if self.visible and self.top is not None:
             self._stop_typing()
-            self.top.withdraw()
+            hide_overlay(self.top, type(self).__name__)
             self.visible = False
 
     def hide(self):
@@ -614,6 +614,7 @@ class TankSearch(GamePanel):
         self.entries = None
         self.page = None                # (page, pages) shown
         self.shown_key = None
+        self.learned_from = None        # the tank list last learned from (its size)
 
     def build(self, body):
         row = tk.Frame(body, bg=T.CARD)
@@ -692,6 +693,12 @@ class TankSearch(GamePanel):
         entries = self.tank.entries()
         if entries is not None and self.page:
             self.tank.learn(entries, self.page[0], shown)
+        if entries is not None and len(entries) != self.learned_from:
+            self.learned_from = len(entries)          # (new items the tank takes: Store in Tank's list)
+            try:
+                TS.learn(self.app, [e.item for e in entries])
+            except Exception as e:
+                log.debug("can't learn the tank's items: %s", e)
         self.entries = entries
 
     def refresh(self):

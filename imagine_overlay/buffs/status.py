@@ -308,6 +308,7 @@ class Row:
     left: float | None     # seconds; None for a buff without a timer, or a missing one
     full: float | None     # the full duration, if known
     state: str             # "ok", "warn", "critical", "untimed" or "missing"
+    stacks: int = 1        # how many stacks the game counts (Grit...); 1 for a buff that doesn't stack
 
     @property
     def fraction(self):
@@ -316,6 +317,27 @@ class Row:
         if self.left is None or not self.full:
             return None
         return max(0.0, min(1.0, self.left / self.full))
+
+
+def _count(effects, sid):
+    """The stacks the game counts for status `sid` in {status ID: stacks}; at least 1."""
+    n = effects.get(sid, effects.get(str(sid)))
+    try:
+        return max(1, int(n))
+    except (TypeError, ValueError):
+        return 1
+
+
+def stacks_of(sid, effects):
+    """The stack count shown for watched entry `sid`: its own, or for a bundle the lowest of its
+    slots (each slot: the most stacks among its members that are on), as its time is the
+    shortest of them. 1 when nothing stacks."""
+    if sid not in BUNDLES:
+        return _count(effects, sid)
+    slots = [[m for m in slot if m in effects or str(m) in effects] for slot in BUNDLES[sid].slots]
+    if not slots or not all(slots):
+        return 1
+    return min(max(_count(effects, m) for m in on) for on in slots)
 
 
 class Tracker:
@@ -372,6 +394,8 @@ class Tracker:
                     warn_at, critical_at = short[0], short[1]       # (a short buff: its own levels)
                 state = "critical" if left <= critical_at else "warn" if left <= warn_at else "ok"
                 row = Row(sid, name, left, full, state)
+            if row.state != "missing":
+                row.stacks = stacks_of(sid, effects)
             before = self.states.get(sid)
             if not first_read and before != row.state:
                 if row.state == "critical" and before in ("ok", "warn"):

@@ -8,7 +8,7 @@ the click either. Off the buttons again, the mouse goes through and the game get
 
 One window per overlay: the buttons can't fall behind it, hide under it or flicker.
 """
-from ..winutil import overlay_style, wine_mode
+from ..winutil import overlay_shown, overlay_style, wine_mode
 
 BUTTON = 18          # a button's size, in pixels
 
@@ -31,7 +31,7 @@ def inside(window, x, y):
     """Whether screen point (x, y) is on `window` (shown)."""
     try:
         left, top = window.winfo_rootx(), window.winfo_rooty()
-        return bool(window.winfo_viewable()) and left <= x < left + window.winfo_width() and \
+        return overlay_shown(window) and left <= x < left + window.winfo_width() and \
             top <= y < top + window.winfo_height()
     except Exception:          # closed meanwhile
         return False

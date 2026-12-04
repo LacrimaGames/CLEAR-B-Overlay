@@ -21,6 +21,11 @@ What the game keeps (reading only):
   -1.0 (a float). Nothing fixed points at it, so it is looked for once per login (find_post: a
   paced pass through the client's memory, in the background, like the gear names), from that
   shape; then each read just walks the tree.
+- The depository's 10 boxes: holders like the bazaar's, BOXES_BEFORE_POST before it. The game
+  only has a box's items once the player opened that box in this game session (one box at a
+  time; it keeps them after the box closes). The 10 bytes LOADED_BEFORE before the first box's
+  holder say which boxes it has (1) and which not yet (0): an empty box that isn't loaded looks
+  the same as one that really is empty, without them.
 """
 import logging
 import os
@@ -38,7 +43,7 @@ from .bundle import reads as RD
 from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
 from .storage import asset
 from .tank import GamePanel, GameWindow
-from .winutil import client_origin_and_size
+from .winutil import client_origin_and_size, hide_overlay, show_overlay
 
 log = logging.getLogger("bazaar")
 
@@ -47,9 +52,11 @@ DEPOT_CLASS = 0x171A424         # the Item Depository window (the inventory's cl
 DEPOT_TITLE = "Item Depository"
 LIST_CLASS = 0x173D34C          # the Item Depository List (the boxes' names)
 LIST_TITLE = "Item Depository List"
+ROW_CLASS = 0x174F7AC           # a box's row in it (its name, above its expiry)
 BOXES, BOX_SLOTS = 10, 50       # the depository's boxes, and each one's slots
 BOXES_BEFORE_POST = 0x324       # the boxes' holders: this far before the bazaar's
-BOX_ENTRY = 12                  # a box's holder: its tree's head, its item count, a flag
+BOX_ENTRY = 12                  # a box's holder: its tree's head, its item count, (unused)
+LOADED_BEFORE = 16              # the boxes' "loaded" bytes (one per box): this far before the first box's holder
 NAMES_EVERY = 2.0               # seconds between reads of the boxes' names (while the list is open)
 TITLE_BAR, SMALL_BUTTON = 39, 12   # a game window's title bar's height, its small buttons' size, at 100 %
 SITE = "https://new-moon-bazaars.link/"
@@ -77,9 +84,9 @@ ZONE_MAPS = {50101: (175.08, 136.92, 24.208 / 1624.7),     # Shinjuku Babel
              20101: (158.47, 94.96, 24.098 / 1624.7)}     # Home III
 READ_EVERY = 1.0                # seconds between reads of the inventory and the bazaar
 FLAGS_AGAIN = 0.2               # seconds before reading again while item flags are looked up
-LOOK_AGAIN = 60.0               # seconds before searching again while the depository shows only empty boxes
+YOURS_LOOK = 10.0               # seconds before searching again while your bazaar/depository isn't found
 LOOK_MOST = 600.0               # ... the wait doubling after each such search, up to this
-SEARCH_AGAIN = 30.0             # seconds before a failed search for the bazaar's items is tried again
+MEM_IMAGE = 0x1000000           # Windows' memory type of a program's own file (its data: the look-alike)
 WIDTH, LIST_H = 380, 300        # the panel's width; its lists' height at most
 ICON = 20
 TRADE, BAZAAR = 0x1, 0x2        # an item's flags: can be traded, can be sold in a bazaar
@@ -295,6 +302,13 @@ def read_boxes(mem, post_holder, full=False):
     return boxes
 
 
+def loaded_boxes(mem, post_holder):
+    """[bool per box]: whether the game has that box's items (the player opened it in this game
+    session); None if those bytes aren't 0 or 1 (not the boxes' holder)."""
+    raw = mem.read(post_holder - BOXES_BEFORE_POST - LOADED_BEFORE, BOXES)
+    return [b == 1 for b in raw] if all(b in (0, 1) for b in raw) else None
+
+
 def _holds(mem, holder):
     """Whether `holder` (from an earlier search) still has the bazaar's shape."""
     try:
@@ -323,6 +337,36 @@ def find_post(pid, mem):
     return found
 
 
+def in_program(pid, addresses):
+    """Those of `addresses` in the game program's own data (Windows: memory of the program's
+    file, MEM_IMAGE): the game's look-alike of the bazaar and depository is there, yours never
+    (made at login). An empty set if Windows can't be asked."""
+    import ctypes
+    from ctypes import wintypes as W
+    from .gear import _MBI
+    out = set()
+    if not pid or not addresses:
+        return out
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+    k32.VirtualQueryEx.restype = ctypes.c_size_t
+    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    h = k32.OpenProcess(0x0400, False, pid)              # QUERY_INFORMATION
+    if not h:
+        return out
+    try:
+        for a in addresses:
+            mbi = _MBI()
+            if k32.VirtualQueryEx(h, ctypes.c_void_p(a), ctypes.byref(mbi), ctypes.sizeof(mbi)) and \
+                    mbi.Type == MEM_IMAGE:
+                out.add(a)
+    finally:
+        k32.CloseHandle(h)
+    return out
+
+
 def posted_items(mem, holders):
     """([(slot, item, count)] of the holder that has items ([] if none has), the holders still
     of that shape)."""
@@ -340,31 +384,75 @@ def posted_items(mem, holders):
 
 
 class BazaarPost(GameWindow):
+    """Your bazaar's and depository's holders in a client's memory. The game has a look-alike of
+    them in the game program's own data (empty, never yours: in_program tells it apart, even when
+    all of yours is empty too); yours is made at login, and anew after re-entering the game."""
+
     window_class = POST_CLASS
 
     def __init__(self, client):
         super().__init__(client)
-        self.holders = []
+        self.holders = []            # every holder of the bazaar's shape found (yours and the look-alike)
+        self.look_alikes = set()     # those of them in the game program's own data
         self.looking = False
         self.looked_at = 0.0
-        self.fresh = False           # the next search skips finds.json (it found only empty look-alikes)
+        self.look_every = YOURS_LOOK
+        self.fresh = False           # the next search skips finds.json
+        self.me = None               # the character's entity number the holders were found under
 
-    def _look(self):
+    def _me(self):
+        try:
+            return self.client.reads.me()
+        except Exception:
+            return None
+
+    def yours(self):
+        """Your holders (not the game's look-alike): [] while they aren't found."""
+        return [h for h in self.holders if h not in self.look_alikes]
+
+    def found_yours(self):
+        return bool(self.yours())
+
+    def check_reentry(self):
+        """Re-entering the game (the character's entity number changes; a zone change keeps it):
+        the game frees your bazaar and depository while you're out (only the look-alike stays)
+        and makes them anew, often where they were, some seconds after you're back. So they're
+        looked for again then (not from finds.json), and again soon while not found."""
+        me = self._me()
+        if not self.holders or me is None:
+            return
+        if self.me is None:
+            self.me = me                 # (found while the entity couldn't be read)
+        elif me != self.me:
+            log.info("%s: back in the game: the bazaar and the depository looked for again", self.client.label())
+            self.holders, self.me, self.looked_at, self.fresh = [], None, 0.0, True
+            self.look_every = YOURS_LOOK
+
+    def _start(self):
+        self.looking = True
+        threading.Thread(target=self._look, args=(self._me(),), daemon=True, name="bazaar search").start()
+
+    def _look(self, me=None):
         """In the background: the holders where an earlier search found them while this game
-        runs (finds.json: CLEAR-B started again), else a search. On a handle of its own."""
+        runs (finds.json: CLEAR-B started again; only if yours is among them), else a search. On
+        a handle of its own."""
         from .bundle import memory as M
-        found, pid, m = [], self.client.pid, None
+        found, alike, pid, m = [], set(), self.client.pid, None
         try:
             m = M.Memory(pid)
             kept = [] if self.fresh else [h for h in finds.get(pid, "bazaar holders") or [] if isinstance(h, int)]
             self.fresh = False
-            if kept and all(_holds(m, h) for h in kept):
-                found = kept
-                log.info("%s: the bazaar's holders, as found before", self.client.label())
-            else:
+            if kept and finds.get(pid, "bazaar me") in (None, me) and all(_holds(m, h) for h in kept):
+                alike = in_program(pid, kept)
+                if any(h not in alike for h in kept):
+                    found = kept
+                    log.info("%s: the bazaar's holders, as found before", self.client.label())
+            if not found:
                 found = find_post(pid, m)
-                if found:
+                alike = in_program(pid, found)
+                if any(h not in alike for h in found):
                     finds.put(pid, "bazaar holders", found)
+                    finds.put(pid, "bazaar me", me)
         except Exception as e:
             log.debug("%s: the bazaar search failed: %s", self.client.label(), e)
         finally:
@@ -373,51 +461,68 @@ class BazaarPost(GameWindow):
                     m.close()
                 except Exception:
                     pass
-        self.holders, self.looking = found, False
+        mine = [h for h in found if h not in alike]
+        self.holders, self.look_alikes, self.looking = found, alike, False
+        self.me = me if mine else None
         self.looked_at = time.monotonic()
-        log.info("%s: %s holders of the bazaar's shape found", self.client.label(), len(found))
+        if mine:
+            self.look_every = YOURS_LOOK
+        log.info("%s: %s holders of the bazaar's shape found (%s yours)", self.client.label(), len(found),
+                 len(mine))
 
     def items(self):
         """[(slot, item, count)] in the bazaar, or None while they aren't known (being looked for)."""
+        self.check_reentry()
         if self.holders:
             items, self.holders = posted_items(self.client.mem, self.holders)
-            if self.holders:
+            if self.found_yours():
                 return items
-            # (none left, a re-login say: look again)
-        if not self.looking and time.monotonic() - self.looked_at >= SEARCH_AGAIN:
-            self.looking = True
-            threading.Thread(target=self._look, daemon=True, name="bazaar search").start()
+            # (yours gone, a re-login say, or not found yet: look again)
+        self.look_again()
         return None
 
     def boxes(self, full=False):
         """[[(slot, item, count)] per box] in the depository, or None while they aren't known (they
-        are found with the bazaar). The game's own data has an empty look-alike: the one with items
-        is yours."""
-        best = None
-        for holder in list(self.holders):
+        are found with the bazaar)."""
+        return self.boxes_state(full)[0]
+
+    def boxes_state(self, full=False):
+        """(boxes, loaded): boxes() and, per box, whether the game has its items (loaded_boxes;
+        None if unknown). (None, None) while yours aren't found: never the look-alike's."""
+        self.check_reentry()
+        best, best_loaded, score = None, None, None
+        for holder in self.yours():
             try:
                 got = read_boxes(self.client.mem, holder, full)
             except Exception:
                 got = None
-            if got is not None and (best is None or sum(map(len, got)) > sum(map(len, best))):
-                best = got
-        if best is not None and any(best):
-            self.look_every = LOOK_AGAIN         # (found yours: a later search starts from the minute again)
+            if got is None:
+                continue
+            try:
+                loaded = loaded_boxes(self.client.mem, holder)
+            except Exception:
+                loaded = None                    # (unknown: depot_memory keeps nothing then)
+            mine = (sum(loaded or ()), sum(map(len, got)))
+            if score is None or mine > score:
+                best, best_loaded, score = got, loaded, mine
         if best is not None:
-            return best
-        if not self.holders:
-            self.items()                        # (starts the search)
-        return None
+            return best, best_loaded
+        self.look_again()
+        return None, None
 
     def look_again(self):
-        """Search again (not from finds.json): after LOOK_AGAIN seconds, then twice as long after
-        each try, up to LOOK_MOST (a search reads all of the game's memory: boxes that are empty
-        because none was opened yet would have it searched every minute)."""
-        every = getattr(self, "look_every", LOOK_AGAIN)
-        if not self.looking and time.monotonic() - self.looked_at >= every:
-            self.look_every = min(every * 2, LOOK_MOST)
-            self.looking, self.fresh = True, True
-            threading.Thread(target=self._look, daemon=True, name="bazaar search").start()
+        """Search again while yours isn't found (none yet, or gone): at once the first time, then
+        after YOURS_LOOK seconds, twice as long after each try, up to LOOK_MOST (a search reads
+        all of the game's memory). Nothing while yours is found."""
+        if self.found_yours() or self.looking:
+            return
+        if not self.holders and self.looked_at == 0.0:
+            self._start()                        # (the first search: from finds.json)
+            return
+        if time.monotonic() - self.looked_at >= self.look_every:
+            self.look_every = min(self.look_every * 2, LOOK_MOST)
+            self.fresh = True
+            self._start()
 
     def searching(self):
         return self.looking
@@ -1111,11 +1216,16 @@ class DepotList(GameWindow):
     window_class = LIST_CLASS
 
     def names(self, win):
-        labels = []
-        for k, t in self._texts(win, 4):
-            if t and t != LIST_TITLE and not t.startswith("Expires") and self._shown(k):
-                labels.append((self.rect(k)[1], t))
-        return [t for _, t in sorted(labels)]
+        """One name per box row, the row's own name label (the list's other labels, an "Unused"
+        one say, are no box's); [] unless all the boxes' rows show, each named."""
+        rows = sorted((r for r in self.client.reads.children(win) or ()
+                       if self._is(r, ROW_CLASS) and self._shown(r)), key=lambda r: self.rect(r)[1])
+        names = []
+        for r in rows:
+            labels = [(self.rect(k)[1], t) for k, t in self._texts(r, 1) if t and not t.startswith("Expires")]
+            if labels:
+                names.append(min(labels)[1])           # (the name above, the expiry below it)
+        return names if len(rows) == len(names) == BOXES else []
 
 
 class PanelButton:
@@ -1179,12 +1289,12 @@ class PanelButton:
             self.geometry = geometry
             self.top.geometry(geometry)
         if not self.visible:
-            self.top.deiconify()
+            show_overlay(self.top, "price button")
             self.visible = True
 
     def hide(self):
         if self.visible and self.top is not None:
-            self.top.withdraw()
+            hide_overlay(self.top, "price button")
             self.visible = False
 
     def close(self):
@@ -1262,11 +1372,7 @@ class DepositoryCheck(PriceCheck):
             return
         super().read()
         try:
-            raw = self.post.boxes()
-            if raw is not None and not any(raw):
-                # only the game's empty look-alike so far: yours may turn up later (once the game
-                # has your bazaar's data, e.g. once the Bazaar Post was opened): look again
-                self.post.look_again()
+            raw = self.post.boxes()          # (None until yours is found: it looks again itself)
             if raw is not None and self._known(item for box in raw for _, item, _ in box):
                 self.raw_counts = [len(box) for box in raw]
                 names = self.box_names()

@@ -1,7 +1,9 @@
 """Windows helpers shared by the overlays: the game's window, and overlay window styles."""
 import ctypes
 import ctypes.wintypes as W
+import logging
 
+log = logging.getLogger(__name__)
 user32 = ctypes.windll.user32
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x8
@@ -226,9 +228,74 @@ def overlay_style(toplevel, click_through=False):
     from the game. Normally it takes mouse clicks, so they never reach the game (where a click
     on the ground moves the character); `click_through` lets the mouse go through it instead."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
-    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    hidden = getattr(toplevel, "wine_hidden", None)
+    style = hidden[0] if hidden else user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    style |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
     style = style | WS_EX_TRANSPARENT | WS_EX_LAYERED if click_through else style & ~WS_EX_TRANSPARENT
+    if hidden:      # hidden through Wine (hide_overlay): kept for show_overlay; it stays click-through
+        toplevel.wine_hidden = (style, hidden[1])
+        return
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+
+
+LWA_COLORKEY, LWA_ALPHA = 0x1, 0x2
+_SEE_THROUGH = {"used": False}          # whether hide_overlay has hidden a window see-through yet
+
+
+def hide_overlay(toplevel, what):
+    """Hide an overlay window. Through Wine (Wine mode) a shown one is made fully see-through and
+    click-through instead of withdrawn: a withdraw asks X to unmap the window, and on a player's
+    Linux desktop (Arch, GNOME; 2026-12) Wine closed the app over an X error on such an unmap
+    (BadWindow, X_UnmapWindow). Each change is logged there, the last line before a crash
+    saying what the overlays did last. `what` names the window for that log."""
+    if getattr(toplevel, "wine_hidden", None) is not None:
+        return                          # hidden already
+    if not (WINE["mode"] and toplevel.winfo_ismapped()):
+        if WINE["mode"] and toplevel.state() != "withdrawn":
+            log.info("Wine: withdraw %s (not shown yet)", what)
+        toplevel.withdraw()
+        return
+    hwnd = toplevel_hwnd(toplevel)
+    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    key, alpha, flags = W.DWORD(), ctypes.c_ubyte(), W.DWORD()
+    layered = None
+    if style & WS_EX_LAYERED and user32.GetLayeredWindowAttributes(
+            hwnd, ctypes.byref(key), ctypes.byref(alpha), ctypes.byref(flags)):
+        layered = (key.value, alpha.value, flags.value)
+    log.info("Wine: hide %s", what)
+    _SEE_THROUGH["used"] = True
+    toplevel.wine_hidden = (style, layered)
+    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+    user32.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA)
+
+
+def show_overlay(toplevel, what):
+    """Show an overlay window hidden by hide_overlay (or not shown yet) again, as it was."""
+    hidden = getattr(toplevel, "wine_hidden", None)
+    if WINE["mode"] or hidden is not None:
+        log.info("Wine: show %s", what)
+    if hidden is not None:
+        toplevel.wine_hidden = None
+        style, layered = hidden
+        hwnd = toplevel_hwnd(toplevel)
+        # (a window made layered anew has no see-through settings: as it had, or none)
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style & ~WS_EX_LAYERED)
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+        if layered is not None:
+            user32.SetLayeredWindowAttributes(hwnd, *layered)
+        if toplevel.state() != "withdrawn":
+            return
+    toplevel.deiconify()
+
+
+def overlay_shown(widget):
+    """Whether a widget is on screen: shown, and its window not hidden by hide_overlay (which
+    keeps it mapped through Wine)."""
+    if not widget.winfo_viewable():
+        return False
+    if not _SEE_THROUGH["used"]:        # (never on Windows: as winfo_viewable says)
+        return True
+    return getattr(widget.winfo_toplevel(), "wine_hidden", None) is None
 
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)

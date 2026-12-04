@@ -161,6 +161,49 @@ def clean_old_downloads():
             log.info("removed an old update download: %s", name)
 
 
+# The release notes are written in GitHub's markdown. The update window shows them formatted:
+# **bold**, *italic*, `code`, "- " bullets and # headings, without the marks.
+_INLINE = re.compile(r"\*\*(?P<bold>.+?)\*\*|`(?P<code>[^`]+)`|(?<![\w*])\*(?P<italic>[^*\s](?:[^*]*?[^*\s])?)\*(?![\w*])")
+_BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
+_HEADING = re.compile(r"^\s*#{1,6}\s+(.*?)\s*#*\s*$")
+
+
+def _inline(text, tags):
+    runs, at = [], 0
+    for m in _INLINE.finditer(text):
+        if m.start() > at:
+            runs.append((text[at:m.start()], tags))
+        kind = m.lastgroup
+        runs.append((m.group(kind), tags + (kind,)))
+        at = m.end()
+    if at < len(text):
+        runs.append((text[at:], tags))
+    return runs
+
+
+def note_runs(notes):
+    """[(text, tags)] of release notes for the update window: tags from "bold", "italic", "code",
+    "bullet", "heading". A paragraph starting with "Download" (how to install it by hand, meant
+    for the release page) is left out: the window has its own Update now."""
+    paragraphs = re.split(r"\n\s*\n", (notes or "").replace("\r\n", "\n").strip())
+    kept = [p for p in paragraphs if p.strip() and not p.lstrip().startswith("Download")]
+    runs = []
+    for i, paragraph in enumerate(kept):
+        if i:
+            runs.append(("\n", ()))
+        for line in paragraph.split("\n"):
+            heading, bullet = _HEADING.match(line), _BULLET.match(line)
+            if heading:
+                runs += _inline(heading.group(1), ("heading",))
+            elif bullet:
+                runs.append(("•  ", ("bullet",)))
+                runs += _inline(bullet.group(1), ("bullet",))
+            else:
+                runs += _inline(line.strip(), ())
+            runs.append(("\n", ()))
+    return runs
+
+
 def is_newer(release, current=__version__):
     return release is not None and version_key(release.version) > version_key(current)
 

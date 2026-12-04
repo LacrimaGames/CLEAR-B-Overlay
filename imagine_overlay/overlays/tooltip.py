@@ -10,7 +10,7 @@ status table), or ("skill", name, description) for a switch skill.
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import overlay_style
+from ..winutil import hide_overlay, overlay_shown, overlay_style, show_overlay
 from . import floating as F
 
 WRAP = 280
@@ -67,7 +67,7 @@ class Tooltip:
         self.about.pack(anchor="w", pady=(2, 4))
         self.when = tk.Label(body, bg=c["bg"], fg=c["ok"], font=self._font(8, True), anchor="w")
         self.when.pack(anchor="w")
-        self.top.withdraw()
+        hide_overlay(self.top, "tooltip")
         self.shown_for = None
 
     def show(self, text):
@@ -90,14 +90,14 @@ class Tooltip:
         tx = px + 16 if px + 16 + tw < sw else px - tw - 8
         ty = py + 18 if py + 18 + th < sh else py - th - 8
         self.top.geometry(f"+{tx}+{ty}")
-        if not self.top.winfo_viewable():
-            self.top.deiconify()
+        if not overlay_shown(self.top):
+            show_overlay(self.top, "tooltip")
             overlay_style(self.top, click_through=True)
         self.top.lift()
 
     def hide(self):
-        if self.top is not None and self.top.winfo_viewable():
-            self.top.withdraw()
+        if self.top is not None and overlay_shown(self.top):
+            hide_overlay(self.top, "tooltip")
 
     def close(self):
         if self.top is not None:

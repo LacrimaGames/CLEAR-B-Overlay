@@ -131,6 +131,8 @@ class RotationBar(Floating):
                 long_ = short or (row.full is not None and row.full > warn)
                 self.icon(c, row.sid, ix, y, icon, row.left if on else None, on, small, critical,
                           warn_at=warn if long_ else None, short=short)
+                if on and row.stacks > 1:     # the stack count, small, on the icon's lower right corner
+                    self.text(c, ix + icon - 1, y + icon, str(row.stacks), COLORS["text"], small, anchor="se")
                 frac = row.fraction
                 if on and frac is not None:
                     by = y + icon + 2

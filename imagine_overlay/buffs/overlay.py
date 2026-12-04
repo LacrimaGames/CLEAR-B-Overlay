@@ -41,7 +41,7 @@ from .. import theme as T
 from .. import gear as GR
 from ..overlays.gear_frame import WARN
 from ..winutil import (client_origin_and_size, covered, force_foreground, in_front, move_window, on_screen,
-                       app_in_front, keep_on_top, wine_mode,
+                       hide_overlay, overlay_shown, show_overlay, app_in_front, keep_on_top, wine_mode,
                        overlay_style, set_activatable, toplevel_hwnd, user32)
 
 READ_EVERY = 0.5         # seconds between reads of the game's effects
@@ -143,6 +143,10 @@ class BuffOverlay(HasButtons):
         self.booted = False
         self.boot_at = None                 # when the character was first known
         self.boot_reads = set()             # what has been read once: "buffs", "target", "party", "gear"
+        # Re-entering the game (the character's entity number changes; a zone change keeps it):
+        # the loading message again, as at start, and the depository found again too
+        self.me = None                      # the character's entity number, last read
+        self.reentered = False              # loading again after re-entering the game
         self.fonts = {}
         self.fitted = {}                    # (name, width, font) -> the name, shortened to fit
         self.sections = []          # [(key, title, [Row])] from the last read
@@ -179,7 +183,7 @@ class BuffOverlay(HasButtons):
         self.canvas.bind("<ButtonRelease-1>", self._drag_end)
         self.watch_focus(self.canvas)   # reachable while unlocked, or on its ⚙ (locked, the mouse goes through)
         self.top.update_idletasks()
-        self.top.withdraw()
+        hide_overlay(self.top, "buff list")
 
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
@@ -396,6 +400,14 @@ class BuffOverlay(HasButtons):
     def _debuff_frame(c, x, mid, size):
         c.create_rectangle(x - 1, mid - size // 2 - 1, x + size, mid + size - size // 2, outline=DEBUFF, width=1)
 
+    def _stack_count(self, c, x, mid, size, stacks):
+        """A buff's stack count, small, on its icon's lower right corner (as on the party frames)."""
+        font = self.font(max(6, self.settings()["list_text"] - 2), True)
+        bx, by = x + size - 1, mid + size // 2
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
+            c.create_text(bx + dx, by + dy, text=str(stacks), fill="#000000", font=font, anchor="se")
+        c.create_text(bx, by, text=str(stacks), fill=COLORS["name"], font=font, anchor="se")
+
     def _draw_row(self, c, row, y, blink_off):
         width, icon_size, row_h, font, bold, time_w = self._dims()
         x0, x1 = PAD, width - PAD
@@ -426,6 +438,8 @@ class BuffOverlay(HasButtons):
         c.create_image(x0 + 3, mid, image=icon, anchor="w")
         if debuff:
             self._debuff_frame(c, x0 + 3, mid, icon_size)
+        if row.stacks > 1:
+            self._stack_count(c, x0 + 3, mid, icon_size, row.stacks)
         c.create_text(text_x, mid, text=name, anchor="w", fill=COLORS["name"], font=font)
         if row.state == "untimed":
             right, right_color = "on", COLORS["head"]
@@ -666,7 +680,7 @@ class BuffOverlay(HasButtons):
             return
         if self.typing is not None:           # (a search box was clicked: it keeps the keyboard)
             try:
-                if self.typing.winfo_viewable():
+                if overlay_shown(self.typing):
                     return
             except tk.TclError:               # (closed meanwhile)
                 pass
@@ -686,6 +700,7 @@ class BuffOverlay(HasButtons):
         s = self.settings()
         if time.monotonic() - self.read_at >= READ_EVERY:
             self.read_at = time.monotonic()
+            self.check_reentry()
             try:
                 self.read()
                 self.boot_reads.add("buffs")
@@ -720,13 +735,17 @@ class BuffOverlay(HasButtons):
             if self.boot_at is None:
                 self.boot_at = time.monotonic()
             waited = time.monotonic() - self.boot_at
-            if self._boot_ready() or waited >= BOOT_MOST:
-                self.booted = True
+            missing = self._boot_missing()
+            if not missing or waited >= BOOT_MOST:
+                self.booted, self.reentered = True, False
                 self.splash.hide()
+                self.splash.waiting_for_depository(False)
                 log.info("%s: overlays ready after %.1f s%s", client.label(), waited,
-                         "" if waited < BOOT_MOST else f" (still missing: {self._boot_missing()})")
+                         "" if waited < BOOT_MOST else f" (still missing: {missing})")
             else:
                 self._hide()
+                # (only your depository left: how to speed it up, the ITEM button's picture)
+                self.splash.waiting_for_depository(missing == "your depository")
                 # (right after CLEAR-B starts its own window is in front: the message shows then too)
                 if (self.game_shown() or (app_in_front() and on_screen(client.hwnd))) and not self.talking:
                     self.splash.show()
@@ -761,7 +780,7 @@ class BuffOverlay(HasButtons):
             self.draw()
             self._follow_pointer_tip()
             if not self.visible:
-                self.top.deiconify()
+                show_overlay(self.top, "buff list")
                 self.visible, self.click_through = True, None
             self.mouse_style()
         else:
@@ -821,7 +840,7 @@ class BuffOverlay(HasButtons):
         if self.tooltip is not None:
             self.tooltip.hide()
         if self.visible:
-            self.top.withdraw()
+            hide_overlay(self.top, "buff list")
             self.close_panel("list")
             self.visible = False
 
@@ -837,7 +856,31 @@ class BuffOverlay(HasButtons):
         d = self.durability
         if d.enabled() and d.waiting:
             missing.append("the gear's names")
+        # after re-entering the game: your depository found again (the Gear Swapper's boxes)
+        post = getattr(getattr(self.client, "prices", None), "post", None)
+        if getattr(self, "reentered", False) and post is not None:
+            try:
+                post.check_reentry()
+                post.look_again()             # (looks only while yours isn't found)
+                if not post.found_yours():
+                    missing.append("your depository")
+            except Exception as e:
+                log.debug("%s: depository check failed: %s", self.client.label(), e)
         return ", ".join(missing)
+
+    def check_reentry(self):
+        """Back in the game after re-entering it (the character's entity number changed): the
+        overlays load again behind the loading message, as at start."""
+        try:
+            me = self.client.reads.me()
+        except Exception:
+            me = None
+        if me is None:
+            return                            # (logged out, a loading screen: wait)
+        if self.me is not None and me != self.me:
+            log.info("%s: back in the game: loading the overlays again", self.client.label())
+            self.booted, self.boot_at, self.boot_reads, self.reentered = False, None, set(), True
+        self.me = me
 
     def _boot_ready(self):
         return not self._boot_missing()

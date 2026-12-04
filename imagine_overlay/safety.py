@@ -44,6 +44,9 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 inventory window (the game must say the pointer is over the box's cell, and not
                 over the inventory, before it), and the button is let go over the bag cell, or
                 back over the box cell. No clicks in the inventory window, no keys.
+  TankGame      Store in tank's Game: reading, opening the inventory, and double-clicking (storing)
+                a bag slot, only one that holds an item the Material Tank takes (tank_items.py),
+                never a repair kit or an Ariadne's Thread. No Input: no other click, drag or key.
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
@@ -422,6 +425,49 @@ WARP_BUTTON_WIDTHS = (42, 28)
 WARP_CONFIRM_CLASS = 0x174AD1C
 CONFIRM_BUTTON_CLASS, CONFIRM_BUTTON_SIZE = 0x174FF9C, (124, 17)
 CONFIRM_TEXT = re.compile(r"You are warping to \[([^\]]+)\] ([^,\x00]+?), using")
+# The skill hotbar (two rows of 12 slots) has 10 pages, turned with its ▲ and ▼ (19x19, at its
+# right). The page shown is the number widget between them: "01".."10", UTF-16 at +0x164, its
+# length at +0x174. Teleporting may turn the page to the one the Ariadne skill is on, with only
+# those two buttons.
+HOTBAR_CLASS = 0x1712EC4
+HOTBAR_NUMBER_CLASS = 0x174DBA4
+HOTBAR_ARROW_CLASS, HOTBAR_ARROW_SIZE = 0x174F7AC, (19, 19)
+HOTBAR_TEXT_AT, HOTBAR_LENGTH_AT = 0x164, 0x174
+HOTBAR_PAGES = 10
+
+
+def _on_screen(g, gui, obj):
+    return bool(obj) and g.reads.shown(obj) is True and "(hidden)" not in describe(gui, obj)
+
+
+def hotbar_page(g, number):
+    """The page (1-10) the hotbar's number widget `number` shows, or None if it can't be read."""
+    try:
+        length = g.m.u32(number + HOTBAR_LENGTH_AT)
+        if not 0 < length <= 2:
+            return None
+        text = g.m.read(number + HOTBAR_TEXT_AT, 2 * length).decode("utf-16-le")
+    except Exception:
+        return None
+    return int(text) if text.isdigit() and 1 <= int(text) <= HOTBAR_PAGES else None
+
+
+def hotbar_parts(g, gui, bar):
+    """(page, ▲, ▼) of `bar` when it is the shown skill hotbar, with one readable page number and
+    its two arrows; else None."""
+    if not _is(gui, bar, HOTBAR_CLASS) or not _on_screen(g, gui, bar):
+        return None
+    kids = [k for k in g.reads.children(bar) or () if _on_screen(g, gui, k)]
+    numbers = [k for k in kids if _is(gui, k, HOTBAR_NUMBER_CLASS)]
+    arrows = [k for k in kids if _is(gui, k, HOTBAR_ARROW_CLASS)
+              and tuple(gui.geometry(k)[0][2:]) == HOTBAR_ARROW_SIZE]
+    if len(numbers) != 1 or len(arrows) != 2:
+        return None
+    page = hotbar_page(g, numbers[0])
+    if page is None:
+        return None
+    up, down = sorted(arrows, key=lambda a: gui.geometry(a)[0][1])
+    return page, up, down
 
 
 def _plain(text):
@@ -531,9 +577,9 @@ def teleport_input(g, notify=None):
 class TeleportInput:
     """The bundle's Input, for the teleport hotbar: single left clicks inside the shown Choose
     Destination window (a row, its scroll bar, its Warp button), Yes in the warp question when it
-    names the place picked, and pressing the one skill-bar
-    key the player said the Ariadne skill is on. No drags, no held buttons, nothing in the
-    inventory window."""
+    names the place picked, the skill hotbar's ▲ and ▼ (to its Ariadne page), and pressing the
+    one skill-bar key the player said the Ariadne skill is on. No drags, no held buttons, nothing
+    in the inventory window."""
 
     def __init__(self, g, inp, gui=None):
         self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
@@ -682,6 +728,18 @@ class TeleportInput:
             _wheel_turn(notches > 0)
             time.sleep(WHEEL_GAP)
 
+    def click_hotbar_arrow(self, arrow, bar, what):
+        """One click on the skill hotbar's ▲ or ▼ (`bar` the shown hotbar): turns its page."""
+        parts = hotbar_parts(self._g, self._gui, bar)
+        if parts is None:
+            raise Forbidden("that isn't the skill hotbar with its page number and two arrows: not clicking")
+        if arrow not in parts[1:]:
+            raise Forbidden("clicks on the skill hotbar are only allowed on its ▲ and ▼")
+        inventory = shown(self._g, INVENTORY_WINDOW)
+        if inventory and _overlap(self._gui.geometry(inventory)[0], self._gui.geometry(arrow)[0]):
+            raise Forbidden("the inventory window is over the hotbar's arrows: not clicking")
+        return self._inp.click_control(arrow, what=what)
+
     def press_skill(self, key):
         """Press `key` once: the skill-bar key the player put the Ariadne skill on."""
         if not skill_key_ok(key):
@@ -704,7 +762,11 @@ class TeleportInput:
 # right and top to bottom, are its slots.
 BOX_WINDOW_CLASS, BOX_LIST_CLASS, BOX_CELL_CLASS = 0x171A424, 0x173D34C, 0x174B1C4
 BOX_ROW_CLASS = 0x174F7AC           # a box's row in the Item Depository List
-BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open, Extend, Search, Close All
+DEPOSITORY_BOXES = 10               # its rows: the depository's boxes
+BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open (Close while the picked
+                                    # row's box is open), Rent (Extend: both cost), Search, Close All
+LIST_BUTTONS = ("Open", "Close", "Close All")   # the only ones ever clicked (by their exact caption)
+OPEN_WAIT = 1.0                     # seconds for the list's left button to say Open (not greyed out)
 BOX_CELLS, CELL_SIZE_AT_100 = 50, 37
 CELL_SLOT_AT = 0x150                 # a box cell's own slot number (u32)
 # A depository window's title bar (a box's, the list's: 39 high at 100 %, its icon on the left, a
@@ -902,6 +964,44 @@ class EquipGame(ReadOnlyGame):
             _resync()                    # (the game input moved it: where it is is quick equip's)
 
 
+# ---------------------------------------------------------------- Store in tank
+
+BAG_SLOTS = 50                         # the bag's slots (the inventory's other tabs are never used)
+
+
+class TankGame(ReadOnlyGame):
+    """Store in tank's Game: reading, opening the inventory, and double-clicking (storing) a bag
+    slot, only one that holds an item the Material Tank takes (allow_items: tank_items.storable),
+    and never a repair kit or an Ariadne's Thread, whatever that list says."""
+
+    def __getattr__(self, name):
+        _check_name(name, GAME_READS | GAME_ACTIONS, "Game (storing)")
+        return getattr(self._game, name)
+
+    def allow_items(self, items):
+        object.__setattr__(self, "_allowed", frozenset(items) - USABLE_ITEMS - THREAD_ITEMS)
+
+    def pause_with(self, notify, stop):
+        """The pause while the player uses the mouse (hands_off): its progress text, and the run's
+        cancel."""
+        object.__setattr__(self, "notify", notify)
+        object.__setattr__(self, "stop", stop)
+
+    def _double_click_item(self, slot):
+        """Store the stack in bag slot `slot`, which must hold an item the tank takes right now."""
+        if not isinstance(slot, int) or not 0 <= slot < BAG_SLOTS:
+            raise Forbidden(f"slot {slot} isn't a bag slot; not storing it")
+        held = self._game.reads.inventory().get(slot)
+        allowed = getattr(self, "_allowed", frozenset())
+        if not held or held[0] not in allowed or held[1] <= 0:
+            raise Forbidden(f"bag slot {slot} holds {held}, not an item the Material Tank takes; not using it")
+        hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        try:
+            return self._game._double_click_item(slot)
+        finally:
+            _resync()                    # (the game input moved it: the player's moves are told apart)
+
+
 def equip_input(g, box_item, notify=None):
     """Quick equip's mouse for the EquipGame `g`, the game in front. `box_item(box, slot)` reads
     what a depository box's slot holds now (its item number, or None)."""
@@ -918,8 +1018,9 @@ class EquipInput:
     """Quick equip's mouse: one click on a box's row in the Item Depository List (to open the
     box); take_out: a double click on a box's cell holding a piece of the set (the game moves it
     into the bag); swap_in: pressed on a box's cell and let go on a bag cell, which brings the
-    box's piece into the bag (and what was on that bag slot into the box); and one click on the
-    Item Depository List's ×. Nothing else: no clicks in the inventory window, no keys, and never
+    box's piece into the bag (and what was on that bag slot into the box); one click on a box
+    window's × or the Item Depository List's ×; and for the setup (open_box_at), a box's row and
+    the list's Open button. Nothing else: no clicks in the inventory window, no keys, and never
     a press inside the inventory window - a drag out of the inventory is the game's drop."""
 
     def __init__(self, g, inp, box_item, gui=None):
@@ -984,20 +1085,32 @@ class EquipInput:
 
     def list_names(self):
         """The boxes' names in the shown Item Depository List, top to bottom (the boxes' order),
-        or [] without it."""
+        or [] without it. One name per box row, the row's own name label: the list's other labels
+        (an "Unused" one, say) are no box's. [] unless all the boxes' rows show, each named."""
+        names = self.row_names()
+        return names if all(names) else []
+
+    def row_names(self):
+        """Each box row's name, top to bottom ("" for a row whose name can't be read); [] unless
+        the list shows with all the boxes' rows."""
         lists = self._shown_windows(BOX_LIST_CLASS)
         if not lists:
             return []
-        labels, level = [], [lists[0]]
-        for _ in range(4):
-            level = [k for o in level for k in (self._g.reads.children(o) or ())]
-            for k in level:
-                for text in self._titles_of(k):
-                    if text and text != "Item Depository List" and not text.startswith("Expires") and \
-                            self._g.reads.shown(k) is True:
-                        (x, y, w, h), _ = self._gui.geometry(k)
-                        labels.append((y, text))
-        return [t for _, t in sorted(labels)]
+        rows = self._box_rows(lists[0])
+        return [self._row_name(r) for r in rows] if len(rows) == DEPOSITORY_BOXES else []
+
+    def _box_rows(self, window):
+        """The list's shown box rows, top to bottom (the boxes' order)."""
+        return sorted((r for r in self._g.reads.children(window) or ()
+                       if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True),
+                      key=lambda r: self._gui.geometry(r)[0][1])
+
+    def _row_name(self, row):
+        """A box row's name (its topmost label: the expiry is below it), or ""."""
+        labels = [(self._gui.geometry(k)[0][1], text) for k in self._g.reads.children(row) or ()
+                  for text in self._titles_of(k)
+                  if text and not text.startswith("Expires")]
+        return min(labels)[1] if labels else ""
 
     def _inventories(self):
         """Every inventory window there is: the usual one (the game's own reader), and the one the
@@ -1045,11 +1158,24 @@ class EquipInput:
                 return w
         return None
 
-    def open_box(self, name):
-        """One click on the box's row in the Item Depository List, and wait for its window."""
+    def open_box(self, name, index=None):
+        """One click on the box's row in the Item Depository List, and wait for its window. With
+        the box's number (`index`, from the top): its row by position, as the setup does
+        (open_box_at; boxes not renamed share a name, and a name not known is "Box n")."""
         lists = self._shown_windows(BOX_LIST_CLASS)
         if not lists:
             raise Stop(f"open the Item Depository List (box {name} isn't open)")
+        rows = self._box_rows(lists[0])
+        if index is not None and len(rows) == DEPOSITORY_BOXES and 0 <= index < len(rows):
+            name = self._row_name(rows[index]) or name
+            self.open_box_at(index)
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                w = self.box_window(name)
+                if w:
+                    return w
+                time.sleep(0.1)
+            raise Stop(f"box {name} didn't open: open it yourself, and equip again")
         # the row (its whole 312x36 strip) that holds the box's name: the name's label alone
         # isn't what the game reports the pointer over
         rows = [r for r in self._g.reads.children(lists[0]) or ()
@@ -1077,6 +1203,102 @@ class EquipInput:
             time.sleep(0.1)
         raise Stop(f"box {name} didn't open: open it yourself, and equip again")
 
+    def open_box_at(self, index):
+        """The Gear Swapper's setup: one click on the `index`-th box's row (from the top) in the
+        Item Depository List, then on its Open button, as open_box (never another of its buttons:
+        Extend costs). By position: boxes not renamed all have the same name."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            raise Stop("open the Item Depository List first")
+        rows = sorted((r for r in self._g.reads.children(lists[0]) or ()
+                       if _is(self._gui, r, BOX_ROW_CLASS) and self._g.reads.shown(r) is True),
+                      key=lambda r: self._gui.geometry(r)[0][1])
+        if len(rows) != DEPOSITORY_BOXES:
+            raise Stop(f"the Item Depository List shows {len(rows)} boxes, not {DEPOSITORY_BOXES}: not opening any")
+        if not 0 <= index < len(rows):
+            raise Forbidden(f"there is no box {index + 1}")
+        self._clear_list(lists[0])
+        for again in (False, True):
+            self._click(rows[index])
+            caption, button = self._left_button(lists[0])
+            if caption == "Open":
+                self._click(button)
+                return
+            if again:
+                break
+            # "Close": another box's row is still picked (its box open, and the click on this row
+            # didn't take): that box closed by it; still greyed out: the click didn't take either.
+            # This row clicked once more.
+            if caption == "Close" and not self.close_open_box():
+                break
+        raise Stop("the Item Depository List's Open button isn't there")
+
+    def _left_button(self, window, seconds=OPEN_WAIT):
+        """(caption, button) of the list's left button once it says Open (not greyed out: a row
+        is picked) or Close (the picked row's box is open), waiting up to `seconds`; (None, None)."""
+        end = time.monotonic() + seconds
+        while True:
+            for caption in ("Open", "Close"):
+                button = self._list_button(window, caption)
+                if button is not None and "(greyed out)" not in self._gui.describe(button):
+                    return caption, button
+            if time.monotonic() >= end:
+                return None, None
+            time.sleep(0.05)
+
+    def _open_boxes(self):
+        inventories = self._inventories()
+        return [w for w in self._shown_windows(BOX_WINDOW_CLASS, fresh=True) if w not in inventories]
+
+    def _clear_list(self, lst):
+        """Nothing over the Item Depository List's rows and buttons (a box's window can open over
+        them): the list placed clear of the inventory, then every open box's window moved off the
+        list by its title bar, as for a swap (arrange). Where there's no room, the clicks' own
+        checks say if what they click is covered."""
+        self.list_needed = True
+        for window in [lst] + self._open_boxes():
+            try:
+                self.arrange(window)
+            except NoRoom:
+                pass
+
+    def close_open_box(self):
+        """The open box (its row picked in the list) closed by the list's own Close button, not its
+        window's ×; True once no box window shows (also when none did)."""
+        if not self._open_boxes():
+            return True
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            raise Stop("the Item Depository List isn't open: a box can't be closed from it")
+        self._clear_list(lists[0])
+        button = self._list_button(lists[0], "Close")
+        if button is None:
+            raise Stop("the Item Depository List's Close button isn't there")
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            if not self._open_boxes():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def close_all(self):
+        """One click on the Item Depository List's Close All; True once no box window shows."""
+        lists = self._shown_windows(BOX_LIST_CLASS)
+        if not lists:
+            return not self.depository_open()
+        self._clear_list(lists[0])
+        button = self._list_button(lists[0], "Close All")
+        if button is None:
+            return False
+        self._click(button)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            if not self._open_boxes():
+                return True
+            time.sleep(0.1)
+        return False
+
     def _caption(self, button):
         """A depository list button's caption ("Open", "Extend", ...), or ""."""
         try:
@@ -1090,12 +1312,19 @@ class EquipInput:
 
     def _open_button(self, window):
         """The Item Depository List's shown button captioned exactly "Open", or None."""
+        return self._list_button(window, "Open")
+
+    def _list_button(self, window, caption):
+        """The Item Depository List's shown button captioned exactly `caption` (one of LIST_BUTTONS:
+        never Rent, Extend or Search), or None."""
+        if caption not in LIST_BUTTONS:
+            raise Forbidden(f"the depository's {caption!r} button is never clicked")
         level = [window]
         for _ in range(2):
             level = [k for o in level for k in (self._g.reads.children(o) or ())]
             for k in level:
                 if _is(self._gui, k, BOX_BUTTON_CLASS) and self._g.reads.shown(k) is True and \
-                        self._caption(k) == "Open":
+                        self._caption(k) == caption:
                     return k
         return None
 
@@ -1449,13 +1678,14 @@ class EquipInput:
                                         spot[0] - x, spot[1] - y)
         self._drag_window(window, spot[0] - x, spot[1] - y)
 
-    def prepare(self, names):
-        """Before any swap: every box in `names` opened (a click on its row, then Open), then the
-        list and the boxes placed so that none covers the inventory, the list or another of them.
-        True if they all fit; False if they don't (then: one box at a time, focus_box)."""
+    def prepare(self, names, indices=None):
+        """Before any swap: every box in `names` (numbered `indices`, from the top, if known)
+        opened (a click on its row, then Open), then the list and the boxes placed so that none
+        covers the inventory, the list or another of them. True if they all fit; False if they
+        don't (then: one box at a time, focus_box)."""
         windows = []
-        for name in names:
-            windows.append(self.box_window(name) or self.open_box(name))
+        for k, name in enumerate(names):
+            windows.append(self.box_window(name) or self.open_box(name, indices[k] if indices else None))
         self.list_needed = True
         try:
             for lst in self._shown_windows(BOX_LIST_CLASS)[:1]:
@@ -1467,14 +1697,14 @@ class EquipInput:
             logging.getLogger("equip").info("quick equip: the boxes don't all fit: one at a time")
             return False
 
-    def focus_box(self, name):
+    def focus_box(self, name, index=None):
         """One box at a time (the windows don't all fit): the other boxes' windows closed (by their
         own ×), this one opened, and placed clear of the inventory (the list isn't needed meanwhile)."""
         self.list_needed = False
         for w in self._shown_windows(BOX_WINDOW_CLASS):
             if w not in self._inventories() and name not in self._titles(w):
                 self._close_window(w)
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, index)
         self.arrange(window)
         return window
 
@@ -1506,7 +1736,7 @@ class EquipInput:
             raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
         if self._box_item(box, box_slot) != item:
             raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, box)
         self.arrange(window)
         source = self._box_cell(window, name, box_slot)
         inventory, targets = self._bag()
@@ -1578,7 +1808,7 @@ class EquipInput:
             raise Forbidden(f"item {item} is not a piece of the set; not taking it out")
         if self._box_item(box, box_slot) != item:
             raise Stop(f"box {name}'s slot {box_slot} doesn't hold that piece (any more)")
-        window = self.box_window(name) or self.open_box(name)
+        window = self.box_window(name) or self.open_box(name, box)
         self.arrange(window)
         source = self._box_cell(window, name, box_slot)
         if self._in_any_inventory(source):
@@ -1607,7 +1837,13 @@ class EquipInput:
         return max(small)[1] if small else None
 
     def close_depository(self):
-        """One click on the Item Depository List's ×; True once it (and the boxes) are gone."""
+        """The Item Depository closed: its list's Close All first, then (if the list still shows)
+        one click on the list's ×; True once it (and the boxes) are gone."""
+        try:
+            if self.close_all() and not self.depository_open():
+                return True
+        except Stop as e:
+            logging.getLogger("equip").warning("the item depository's Close All: %s", e)
         lists = self._shown_windows(BOX_LIST_CLASS)
         if lists:
             try:

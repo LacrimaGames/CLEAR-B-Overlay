@@ -461,6 +461,11 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   mapped it in the game: any key (=, Num 1, F13...) but Enter, Tab, and Shift, Ctrl, Alt or the
   Windows key alone (Escape cancels). A key combination (Shift+4) can't be used: give the skill a
   key of its own. That key is the only one it ever presses.
+- **on hotbar page** (beside the key): the page of your skill hotbar (1 to 10, as shown between
+  its ▲ and ▼) the Ariadne skill is on. Before pressing the key, the app turns the hotbar to that
+  page with ▲ or ▼ if another one shows, and back to that one after the warp. Those two arrows
+  are all it clicks on the hotbar; if it can't read the page, it stops before pressing the key.
+  **Don't switch** (the default): the key is pressed on whatever page shows.
 - Without the skill it uses an **Ariadne's Thread from your inventory** (any version that opens
   the destination list). With none, or if it doesn't open the list (an expired one), it plays a
   low "failed" sound and says why in the hotbar's header and here. It never uses another item.
@@ -501,20 +506,40 @@ Your gear, saved as sets per character, put on with one click.
   item will do. **Rename** (the set's name becomes a field: Enter keeps the new name, Escape the
   old one) and **Delete**.
 - A set shows where each piece is now: **worn**, **in your bag**, **box: ...** (a depository box),
-  **in your bazaar**, or **not found**. Boxes are known once you've opened them since the game
-  started.
+  **in your bazaar**, or **not found**. The game only has a box's items once you've opened that box
+  since logging in; the app remembers what it last saw in each box (per character), so after a
+  restart a set still knows where its pieces were last seen.
+- **Setup** (on the gear sets bar, until your boxes have been seen once): open the Item Depository
+  (its NPC or the Remote Item Depository skill), and it opens each box once and closes it again
+  with the list's **Close**, then closes the depository with **Close All**. A box window over the
+  list is moved off it first. Hands off the mouse while it runs. While the app is still finding
+  your depository in the game, opening your inventory (the game's **ITEM** button) speeds it up.
 - **Equip set**: what's worn stays; a piece in your bag is double-clicked (the game puts it on and
   takes off what was in that slot; both stay in your bag). With pieces in depository boxes, in
-  this order: it asks you to open the item depository (talk to its NPC) and waits for its list;
+  this order: it asks you to open the item depository (its NPC or the Remote Item Depository
+  skill) and waits for its list;
   opens each piece's box (a click on its row); drags the piece onto the bag slot of what you
   wear in that slot (the two swap places), or double-clicks it out if nothing is worn there;
-  closes the depository (its ×); once the conversation is over, opens the inventory; and puts
+  closes the depository (**Close All**); once the conversation is over, opens the inventory; and puts
   everything on. A piece in your bazaar or not found is skipped, and the rest is put on; at the
   end it says what was equipped and what wasn't, and why. Hands off while it runs. If a box's
   window or the Item Depository List overlaps the inventory (or the list), it is moved first, by
   its title bar, to the nearest free place; the inventory itself is never moved.
+- **Your PC's double clicks**: with pieces in boxes, a piece already in your bag is put on first,
+  while the depository is still closed. If the game doesn't take that double click (seen on some
+  PCs, where Windows' clicks don't reach it as a double click), nothing is taken out of a box: a
+  swap takes off what you wear in that slot, and it would be left empty. The app remembers it,
+  and says what to check (Windows' double-click speed, programs that work the mouse).
+- **Show the gear sets bar over the game** (on this tab, for the picked character): switches the
+  bar on or off, as its own ⚙ does; once it's off, this is where it comes back.
+- **What you wear** is checked against the game's own mark on worn pieces (the **E** in your
+  inventory): a piece marked worn counts as worn and is never double-clicked (that would take it
+  off), and a worn-gear read that disagrees with the marks (an old one, from before you re-entered
+  the game) is looked for again.
 - **Safety**: it only ever double-clicks pieces of the set in your bag or in a box, clicks a box's
-  row in the Item Depository List and the list's ×, and moves a piece from a box onto the bag. It never presses on the
+  row in the Item Depository List and the list's **Open**, **Close** and **Close All** (never
+  **Rent**, **Extend** or **Search**; the list's × only if Close All left it open), and moves a
+  piece from a box onto the bag. It never presses on the
   inventory window to move anything out of it (the game's drop), and never stores anything by
   dragging from the inventory (only a swap started on the box puts the worn piece there): the game must show the pointer over the box's slot before the button is pressed, and
   its pointer position inside the bag slot before it is let go (else it goes back to the box).
@@ -570,13 +595,33 @@ Your gear, saved as sets per character, put on with one click.
 
 ### Material Tank Lookup
 
-**Show a search box on the Material Tank** (on; for all characters). While
+**Enable Search Bar for Material Tank** (on; for all characters). While
 the game's Material Tank is open, a search box sits on top of it. Click into it and type a part
 of a name (several words: all of them must be in the name): it lists what matches, with the
 page it's on, how many you have and the most the tank holds; the page you're on is green. The
 top right says which page the tank shows. Escape clears it and gives the keyboard back to the
 game. The first time after a login, the app needs a few seconds to find the tank's contents in
 the game's memory. It only reads: it never clicks the tank or turns its pages.
+
+**Enable "Store all Tank" Button** (on; for all characters). While your inventory
+is open, a button sits under it, in the overlays' look: *Store in Tank (5)*, the number being
+the stacks in your bag the Material Tank takes. A click opens a list of them, one line per item
+with how many you hold (and in how many stacks). Tick what to store (**Select all**, **Deselect
+all**), then **Store**: it double-clicks each ticked stack, which stores the whole stack in the
+tank (the tank needn't be open), and waits until the stack has left your bag before the next one.
+The next stack goes as soon as the store cast is over (about 0.75 s a stack); a double click the
+game didn't take is given once more. A stack still there after 5 seconds (the tank holds the most
+of it, or the cast was interrupted)
+is skipped; how it went shows next to the button. What you untick stays unticked next time (per
+character).
+
+Hands off while it stores: it moves the mouse like Repair All, and Escape stops it after the
+stack under way. Only your bag is looked at, never the inventory's other tabs. It only ever
+double-clicks an item the Material Tank takes: the app knows the tank's whole list (it lists
+every kind it holds, also the ones you have none of) and learns a new kind when you open the
+tank. It checks the bag slot right before each double click, so a healing item, a repair kit or
+an Ariadne's Thread is never used. It never runs while Repair All, Auto Mixing, a warp or a gear
+swap runs. Automation may be against your server's rules, so check them first.
 
 ### Hotkeys tab
 
@@ -628,6 +673,11 @@ The app's own settings, the same for every character:
   too, and so does the app closing or stopping with an error (it offers to save a zip then). Left running, it stops by
   itself after 30 minutes and goes on to step 3. The log files never grow past about 6 MB in
   all: the oldest part is dropped.
+- **Crash recording** (always on): if the app crashes, or hangs for a minute, `crash.log` in
+  `%LOCALAPPDATA%\CLEAR-B Overlay` says what it was doing. If the app didn't close normally last
+  time, the next start offers to save a debug report. A game client that crashes is noted in the
+  log with its exit code, and a debug report is offered once. The debug report includes the
+  crash logs, with names taken out like the rest. Nothing is sent.
 - **Send suggestions or feedback**: a small window asks whether you have GitHub. **Report on
   GitHub** opens a new issue on the project's GitHub page with its layout filled in (public).
   **Contact Lacrima directly on Discord** opens Lacrima's profile in the Discord app (or on
@@ -655,6 +705,8 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
   when low, red and blinking near the end, *missing* when off (as your settings say).
 - **Rotation bar** (near the bottom middle): big icons with seconds left; the frame glows red in
   the last 3 seconds; greyed while off.
+- On both, a small number on a buff's icon is its stacks (Grit, the Kajas...), from 2 up. *Kajas
+  (all 4)* shows the lowest of the four.
 - **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, what
   it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
@@ -664,8 +716,9 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
 - **Teleport hotbar** (bottom middle, once it has places): see [Teleporter](#teleporter).
 - **Gear sets bar** (above the teleport hotbar, once you have a set): one icon per gear set, its
   name under it; click one to put that set on (as **Equip set** does, see
-  [Gear Swapper](#gear-swapper)). Its header names the set under the pointer, says how it goes,
-  and then what it did. Its **⚙**: **Create quick set** (what you wear now, as a new set), and
+  [Gear Swapper](#gear-swapper)). Its header names the set under the pointer; a strip under the
+  icons says how a run or the Setup goes (step by step, what it waits for, how to cancel) and
+  then what it did. Its **⚙**: **Create quick set** (what you wear now, as a new set), and
   for the picked set (with the ⚙ open, click a set on the bar to pick it) its name, its icon
   (sword, demon, XP, digitalize, defense, luck, healing, star), **Overwrite** (the set becomes
   what you wear now) and **Delete set** (click it twice). The bar shows your first 8 sets; the

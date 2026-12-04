@@ -732,7 +732,7 @@ class NoDoubleClick(unittest.TestCase):
         import types
         from imagine_overlay.teleport import core, page as PG
         real = core.Teleporter.warp
-        core.Teleporter.warp = lambda self, place, key="", double=True: (_ for _ in ()).throw(core.NoDoubleClick("x"))
+        core.Teleporter.warp = lambda self, place, key="", double=True, page=0: (_ for _ in ()).throw(core.NoDoubleClick("x"))
         self.addCleanup(setattr, core.Teleporter, "warp", real)
         g = types.SimpleNamespace(m=None)
         real_gui = core.I.Gui
@@ -812,7 +812,7 @@ class SetKey(unittest.TestCase):
         self.root.withdraw()
         T.setup(self.root)
         self.addCleanup(self.root.destroy)
-        s = {"teleport_skill": True, "teleport_key": "", "teleport_enabled": True}
+        s = {"teleport_skill": True, "teleport_key": "", "teleport_enabled": True, "teleport_page": 0}
         tab = PG.TeleportPage.__new__(PG.TeleportPage)
         tab.app = NS(root=self.root, current="Hero", char_settings=lambda n: s, save_settings=lambda: None,
                      settings={})
@@ -820,6 +820,8 @@ class SetKey(unittest.TestCase):
         tab.v_enabled, tab.v_skill, tab.v_key = tk.BooleanVar(value=True), tk.BooleanVar(value=True), tk.StringVar()
         tab.key_label, tab.status, tab.how = tk.Label(self.root), tk.Label(self.root), tk.Label(self.root)
         tab.key_button = tk.Button(self.root)
+        from tkinter import ttk
+        tab.v_page, tab.page_box = tk.StringVar(value=PG.NO_PAGE), ttk.Combobox(self.root)
         tab.depends = []
         self.tab, self.s = tab, s
 
