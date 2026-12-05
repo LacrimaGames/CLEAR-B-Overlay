@@ -44,6 +44,7 @@ from . import github_mark
 from .overlays import look as LOOK, placing as PL
 from . import switches as SW
 from . import easter_egg as EE
+from . import layouts as LY
 from . import portrait as PT
 from . import gear as GR
 from .buffs.icons import Icons
@@ -54,12 +55,15 @@ from .repair.button import RepairButton
 from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, previews as PV, slots as SL
 from .teleport import places as TP
 from .tank import TankSearch
+from .picture_button import PictureButton
 from .store_button import StoreButton
 from .bazaar import DepositoryCheck, PriceCheck
 from .equip_page import GearPage
 from .mixer.page import MixerPage
-from .safety import SKILL_KEYS
 from .teleport.page import TeleportPage
+from . import zones as ZN
+from .guides import data as GD, tracker as GT
+from .guides.page import GuidesPage
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -69,7 +73,8 @@ from .winutil import (WINE, bring_to_front, game_window, in_front, process_path,
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
-PORTRAIT_WAIT = 60          # seconds Refresh picture waits for the Information window
+PORTRAIT_WAIT = 300         # seconds Refresh picture waits for Take picture (posing takes a while)
+DEMON_WAIT = 120            # seconds Record demon waits for the demon's Information window
 LOG_PATH = os.path.join(DATA_DIR, "overlay.log")
 
 # Shared by all characters: facts about the game, and the app itself.
@@ -79,8 +84,10 @@ GLOBAL_DEFAULTS = {
     "check_updates": True,     # look for a newer release on GitHub at start
     "skipped_version": "",     # a release the user chose to skip
     "dashboard_theme": "digitalize",   # the Dashboard tab's look (dashboard.THEMES)
+    "dashboard_layout": "beside",      # how its banner arranges the picture and the demon (layouts.LAYOUTS)
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
+    "digi_info": True,                 # pointing at a demon in the game's Digitalize window: its family, your level (digitalize.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "refresh_speed": "normal",         # how often the overlays follow the game: slow, normal, fast (refresh.py)
@@ -93,6 +100,8 @@ GLOBAL_DEFAULTS = {
     "tank_search": True,                # a search box on the game's Material Tank (Tools, Material Tank Lookup; tank.py)
     "tank_store_button": True,          # a Store in Tank button under the inventory (same card; store_button.py)
     "tank_items_learned": [],           # items the tank takes that tank_items.SHIPPED lacks (seen in a tank)
+    "dungeon_guide": True,             # the Dungeon Guide pops up on entering a dungeon (Tools, Dungeon Guide; guides/)
+    "guide_hidden": [],                # dungeons (guides.data.key) whose guide was told not to show again
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
@@ -129,6 +138,7 @@ CHARACTER_DEFAULTS = {
     "classes": [], "classes_demon": [],   # chosen classes (presets.CLASSES keys); those also for the demon
     "classes_asked": False,    # the class picker has been shown once (from before classes were required)
     "level": 0,                # the character's level, as last seen in game (0: not seen yet)
+    "digi_gear": 0,            # the Digitalize Duration % the worn gear adds, typed in (digitalize.py)
     "bar_enabled": True,       # short buffs go to the rotation bar
     "bar_max_seconds": 60,     # "short": a full duration up to this
     "short_warn_seconds": 10,  # short buffs and debuffs: orange at and below (seconds) ...
@@ -182,6 +192,11 @@ CHARACTER_DEFAULTS = {
     "depository_seen": [],     # what was last seen in each box (depot_memory; the Gear Swapper)
     "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
     "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
+    "guide_position": [],      # where the Dungeon Guide pop-up was dragged to (guides/popup.py)
+    "guide_width": 330, "guide_text": 9,     # ... its width and text size (its ⚙)
+    # the quest tracker over the game (quest_panel.py): on, the quests hidden from it, its place
+    "quest_tracker": True, "quests_hidden": [], "quest_position": [],
+    "quest_width": 300, "quest_text": 9,
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -191,7 +206,7 @@ OVERLAY_KEYS = ("list_enabled", "bar_enabled", "target_enabled", "party_enabled"
                 "gear_enabled",
                 "off_you", "off_partner", "off_bar", "off_party", "off_target")
 # What every new character starts with, whatever the older "new_character" template says.
-NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair", "last_seen")
+NEW_CHARACTER_KEYS = OVERLAY_KEYS + ("close_after", "kits_after_repair", "last_seen", "digi_gear")
 # The sizes the quick panels offer; settings.json can't go beyond them.
 SIZE_LIMITS = {key: (lo, hi) for sizes in OVERLAY_SIZES.values() for key, _, lo, hi, _ in sizes}
 # The durability warnings' highest values (as the Repair tab allows): at most the range's maximum.
@@ -234,6 +249,18 @@ log = logging.getLogger("overlay.app")
 
 # ---------------------------------------------------------------- settings
 
+DIGI_GEAR_MOST = 500          # the most Digitalize Duration % the gear field takes
+
+
+def percent(text, current):
+    """A whole percentage, 0 to DIGI_GEAR_MOST, from what was typed ("10", "10%", "+10"), else `current`."""
+    try:
+        value = int(float(text.strip().rstrip("%").strip().lstrip("+")))
+    except (ValueError, OverflowError):
+        return current
+    return max(0, min(DIGI_GEAR_MOST, value))
+
+
 def _clean(key, value):
     """`value` for `key` with anything malformed dropped."""
     if key in ("classes", "classes_demon"):
@@ -244,12 +271,18 @@ def _clean(key, value):
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")) or key == "cooldown_skills":
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
+    if key == "digi_gear":
+        return min(value, DIGI_GEAR_MOST)
     if key == "gear_sets":
         from .equip import clean_sets
         return clean_sets(value)
     if key.endswith("_position"):      # (a place worked out against a minimized game window: dropped)
         place = PL.sane(value) if all(type(v) is int for v in value) else None
         return list(place) if place else []
+    if key == "quests_hidden":
+        return list(dict.fromkeys(v for v in value if type(v) is int and 0 < v < 65536))[:700]
+    if key == "guide_hidden":
+        return list(dict.fromkeys(v for v in value if isinstance(v, str) and v))[:500]
     if key == "active_characters":
         return list(dict.fromkeys(str(v) for v in value if isinstance(v, str)))[:SL.SLOTS]
     if key == "depository_seen":
@@ -416,6 +449,7 @@ class Client:
             self.prices = PriceCheck(app, self)
             self.depot = DepositoryCheck(app, self, self.prices.post)
             self.store = StoreButton(app, self)
+            self.picture = PictureButton(app, self)       # Take picture, under the Information window
             self.refresh()
         except Exception:
             self.close()   # a client still starting up is retried; don't leak its handles each time
@@ -498,12 +532,16 @@ class Client:
             return False
 
     def close(self):
-        for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None)):
+        for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None),
+                     getattr(self, "picture", None)):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
         if teleports is not None:
             teleports.drop(self.pid)          # the hotbar's kept connection to this client
+        tracker = getattr(self.app, "guide_tracker", None)
+        if tracker is not None:
+            tracker.forget(self.pid)          # (its dungeon runs: the other client's now)
         game = self.game
         switches = getattr(self, "switches", None)
         process, self.process = getattr(self, "process", None), None
@@ -539,12 +577,20 @@ class App:
         self.cooldowns = CD.Learned()            # skills' full cooldowns (the rotation bar's skill row)
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
+        self.demons = PT.DemonRecorder(self._demon_saved)       # ... and the demon's recording
         self.pipe = EE.Pipe()                    # the easter egg's sound
         self.item_names = GR.Names()             # gear names, for the durability overlay
+        self.zone_names = ZN.Names()             # rooms' names, for the Dungeon Guide (zones.py)
+        self.dungeon_rooms = ZN.Rooms()          # ... and their dungeons' difficulty, as the game said it
+        self.guide_tracker = GT.Tracker()        # when the Dungeon Guide shows (guides/tracker.py)
+        self.reload_guides()
         self.portrait_at = 0.0
         self.portrait_asked = None               # the character whose Refresh picture is waiting
         self.portrait_asked_at = 0.0
         self.portrait_missed = None              # ... whose wait ran out without a picture
+        self.demon_asked = None                  # the character whose Record demon is waiting
+        self.demon_asked_at = 0.0
+        self.demon_missed = None                 # ... whose wait ran out without a recording
         self.table = B.load_table_cache()       # for the buff picker before a client is read
         self.clients = {}            # pid -> Client
         self.busy = None             # the Client whose Repair All is running
@@ -722,6 +768,8 @@ class App:
         self.gear = GearPage(self, main)
         self.pages["gear"] = self.gear.frame
         self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
+        self.guides_page = GuidesPage(self, main)
+        self.pages["guides"] = self.guides_page.frame
         self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
@@ -956,6 +1004,11 @@ class App:
                                  width=22)
         theme_box.pack(side="left", padx=(12, 0))
         theme_box.bind("<<ComboboxSelected>>", lambda e: self._pick_theme())
+        T.label(row, "Demon layout").pack(side="left", padx=(24, 0))
+        self.v_layout = tk.StringVar(value=LY.of(self.settings.get("dashboard_layout")).name)
+        layout_box = ttk.Combobox(row, textvariable=self.v_layout, state="readonly", values=LY.names(), width=18)
+        layout_box.pack(side="left", padx=(12, 0))
+        layout_box.bind("<<ComboboxSelected>>", lambda e: self._pick_layout())
         self.v_overlays_themed = tk.BooleanVar(value=self.settings["overlays_themed"])
         ttk.Checkbutton(body, text="Overlays in the game follow this theme", style="Card.TCheckbutton",
                         variable=self.v_overlays_themed, command=self._toggle_overlays_themed).grid(
@@ -1019,8 +1072,19 @@ class App:
     TOP_TABS = (("home", "Dashboard"), ("overlays", "Overlays"), ("tools", "Tools"), ("hotkeys", "Hotkeys"),
                 ("settings", "Settings"))
     TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
-                 ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"))
+                 ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"),
+                 ("guides", "Dungeon Guide"))
     TOOLS = tuple(k for k, _ in TOOL_TABS)
+
+    def reload_guides(self):
+        """The dungeon guides from their files again (the app's, and yours over them)."""
+        try:
+            self.guide_files = GD.load_all()
+        except Exception as e:
+            log.warning("dungeon guides not read: %s", e)
+            self.guide_files = {}
+        self.guides = {k: g for k, (g, _) in self.guide_files.items()}
+        log.info("dungeon guides: %d", len(self.guides))
 
     def _show_tab(self, key):
         """Show a page: a top tab's, or a tool's ("tools": the tool shown last)."""
@@ -1092,9 +1156,14 @@ class App:
         self.v_kits.set(s["kits_after_repair"])
         self.v_hyper.set(s["kits_use_hyper"])
         self.v_kits_most.set(str(s["kits_most"]))
+        if hasattr(self, "v_digi_gear"):
+            self.v_digi_gear.set(str(s["digi_gear"]))
         self._show_sounds()
         self.teleports.load()
         self.gear.load()
+        guides_page = getattr(self, "guides_page", None)
+        if guides_page is not None:
+            guides_page.load()
         self._refresh_view()
         self._layout()
 
@@ -1369,6 +1438,9 @@ class App:
         s["kits_use_hyper"] = bool(self.v_hyper.get())
         s["kits_most"] = number(self.v_kits_most.get(), s["kits_most"], units=False)
         self.v_kits_most.set(str(s["kits_most"]))
+        if hasattr(self, "v_digi_gear"):
+            s["digi_gear"] = percent(self.v_digi_gear.get(), s["digi_gear"])
+            self.v_digi_gear.set(str(s["digi_gear"]))
         self.v_max.set(f"{s['max_macca']:,}")
         self.save_settings()
         self._show_sounds()          # the "when" text follows the red threshold
@@ -1406,6 +1478,9 @@ class App:
 
     def settings_changed(self):
         """A quick panel changed the settings: show them in this window too."""
+        guides_page = getattr(self, "guides_page", None)
+        if guides_page is not None:          # (the quest tracker's and Dungeon Guide's switches)
+            guides_page.load()
         if self.current:
             s = self.char_settings(self.current)
             self._load_overlay_form(s)
@@ -1640,6 +1715,31 @@ class App:
                           "and party frames, your switch skills) for its name, what it does and how long it has "
                           "left. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
+        self.v_digi_info = tk.BooleanVar(value=self.settings["digi_info"])
+        ttk.Checkbutton(body, text="Show Digitalize info when pointing at a demon", style="Card.TCheckbutton",
+                        variable=self.v_digi_info,
+                        command=lambda: self._toggle_app_option("digi_info", self.v_digi_info)).grid(
+            row=4, column=0, sticky="w", pady=(8, 0))
+        T.paragraph(body, "Point at a demon in the game's DIGITALIZE SYSTEM window: a panel right under "
+                          "the window (in place of the game's tooltip) shows the demon, your Digitalize level "
+                          "in its family, whether you can digitalize with it or what's still missing, your "
+                          "Beef Bowl and how long it would last. Requirements from MegaTen Player Tools "
+                          "(BABEL, by Rubito). For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=5, column=0, sticky="ew", pady=(4, 0))
+        line = tk.Frame(body, bg=T.CARD)
+        line.grid(row=6, column=0, sticky="w", pady=(8, 0))
+        T.label(line, "Your gear's Digitalize Duration").pack(side="left")
+        self.v_digi_gear = tk.StringVar()
+        e = ttk.Entry(line, textvariable=self.v_digi_gear, width=5, justify="right")
+        e.pack(side="left", padx=(8, 4))
+        e.bind("<FocusOut>", lambda _: self._save_form())
+        e.bind("<Return>", lambda _: self._save_form())
+        T.label(line, "%", fg=T.MUTED).pack(side="left")
+        T.paragraph(body, "The panel reads your worn gear's Digitalize Duration itself (characteristics, "
+                          "appearance bonuses, sets, tarots and soul stones; from MegaTen Player Tools' gear "
+                          "data). This number is used only when it can't: add up every \"Digitalize "
+                          "Duration +N%\" on your gear. For this character.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+            row=7, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(mouse, "All overlays", "Every overlay over the game, for all characters. The "
                                                     "app's icon in the notification area has the same switch.")
@@ -2160,6 +2260,10 @@ class App:
         """The game's icon for an item, `size` pixels square (None if it has none)."""
         return self.icons.item(number, size)
 
+    def game_picture(self, name, size=17):
+        """The game's picture named `name` ("icon_D3_08_007a"), `size` pixels square, or None."""
+        return self.icons.named(name, size)
+
     def skill_icon(self, number, size=17):
         """The game's icon for a skill (a switch skill's), `size` pixels square (blank if unknown)."""
         return self.icons.skill(number, size)
@@ -2267,7 +2371,8 @@ class App:
                     client.repair.hide()        # no character slot: no overlays (slots.py)
                     client.buffs._hide()
                     for part in (getattr(client, "tank", None), getattr(client, "prices", None),
-                                 getattr(client, "depot", None), getattr(client, "store", None)):
+                                 getattr(client, "depot", None), getattr(client, "store", None),
+                                 getattr(client, "picture", None)):
                         if part:
                             part.hide()
                     continue
@@ -2276,7 +2381,8 @@ class App:
                 if (self.overlays_hidden() or no_button) and self.busy is not client:
                     repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
                 extras = tuple(part.tick for part in (getattr(client, "tank", None), getattr(client, "prices", None),
-                                                      getattr(client, "depot", None), getattr(client, "store", None))
+                                                      getattr(client, "depot", None), getattr(client, "store", None),
+                                                      getattr(client, "picture", None))
                                if part)
                 for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
@@ -2305,6 +2411,7 @@ class App:
                     if client.name == self.current:
                         self.dashboard.refresh()
                 self.portraits.look(client)
+                self.demons.look(client, about=lambda c=client: self._summoned(c))
             except Exception:
                 log.exception("%s: looking at the character failed", client.label())
         if self.class_picker is not None and not self.class_picker.top.winfo_exists():
@@ -2320,6 +2427,11 @@ class App:
         self.save_settings()
         self.dashboard.refresh(force=True)
         self.apply_overlay_look()
+
+    def _pick_layout(self):
+        self.settings["dashboard_layout"] = LY.key_of(self.v_layout.get())
+        self.save_settings()
+        self.dashboard.refresh(force=True)
 
     def _toggle_easter_egg(self):
         self.settings["easter_egg"] = bool(self.v_easter.get())
@@ -2630,9 +2742,66 @@ class App:
         if name == self.current:
             self.dashboard.refresh(force=True)
 
+    def _summoned(self, client):
+        """{"name", "level", "family"} of `client`'s summoned demon, for its recording ({} without one)."""
+        partner = client.partner()
+        if not partner:
+            return {}
+        about = {"name": partner[0], "level": partner[1]}
+        try:
+            from . import digitalize as DG
+            demon = DG.Demons.of(client.reads, client.game.partner_data()["type"])
+            if demon:
+                about["family"] = DG.family_name(DG.load(), demon["family"])
+        except Exception:
+            pass
+        return about
+
+    def _demon_saved(self, name):
+        if self.demon_asked == name:
+            self.demon_asked = None
+        if self.demon_missed == name:
+            self.demon_missed = None
+        if name == self.current:
+            self.dashboard.refresh(force=True)
+
+    def ask_demon(self):
+        """The dashboard's Record demon: tells the player what to open; the recording is taken
+        once the demon's Information window shows its Status tab (portrait.py). Nothing is
+        clicked in the game."""
+        name = self.current
+        client = self._client_of(name) if name else None
+        if client is None:
+            messagebox.showinfo("Record demon", f"{name} isn't in game. Log in with {name} first.",
+                                parent=self.root)
+            return
+        self.demons.want(client)
+        self.demon_asked = name
+        self.demon_missed = None
+        self.dashboard.refresh(force=True)
+        asked_at = time.monotonic()
+        self.demon_asked_at = asked_at
+
+        def give_up():
+            if self.demon_asked == name and self.demon_asked_at == asked_at:     # still none taken
+                self.demon_asked = None
+                self.demon_missed = name
+                self.demons.drop(client.pid)
+                self.dashboard.refresh(force=True)
+        self.root.after(int(DEMON_WAIT * 1000), give_up)
+        messagebox.showinfo("Record demon", f"In the game, on {name}:\n\n"
+                            "1. Summon the demon (its name, level and family are taken from the "
+                            "summoned one).\n"
+                            "2. Open its Information: in the Demon List, right-click it (or View "
+                            "Information), on the Status tab.\n\n"
+                            "It is recorded for 8 seconds a moment later, by itself (the smoothest "
+                            "loop in it is kept), and plays here. Keep the window open until it shows.",
+                            parent=self.root)
+
     def ask_portrait(self):
-        """The dashboard's Refresh picture: tells the player what to open; the picture is
-        taken once it shows (portrait.py). Nothing is clicked in the game."""
+        """The dashboard's Refresh picture: tells the player what to open; a Take picture button
+        then shows under the game's Information window, and the picture is taken when it is
+        pressed (portrait.py, picture_button.py). Nothing is clicked in the game."""
         name = self.current
         client = self._client_of(name) if name else None
         if client is None:
@@ -2650,13 +2819,15 @@ class App:
             if self.portrait_asked == name and self.portrait_asked_at == asked_at:   # still none taken
                 self.portrait_asked = None
                 self.portrait_missed = name
+                self.portraits.unwanted(client)
                 self.dashboard.refresh(force=True)
         self.root.after(int(PORTRAIT_WAIT * 1000), give_up)
         messagebox.showinfo("Refresh picture", f"In the game, on {name}:\n\n"
                             "1. Open Status (the Information window).\n"
-                            "2. Click the VA Costume tab.\n\n"
-                            "The picture is taken a moment later, by itself, and shows here. Turn the "
-                            "character with the mouse first if you like; nothing else needs doing.",
+                            "2. Click the VA Costume tab.\n"
+                            "3. Turn your character in it with the mouse, as you'd like to be shown.\n"
+                            "4. Press Take picture, the button under the window.\n\n"
+                            "The picture shows here a moment later.",
                             parent=self.root)
 
     def view(self):
@@ -3106,7 +3277,14 @@ class UpdateDialog:
             self.go.configure(state="normal")
 
 
+SWITCH_INTERVAL = 0.0005   # seconds a thread runs before another may (Python's default: 0.005)
+
+
 def main():
+    # Threads hand over every 0.5 ms, not 5: a background thread busy in Python (a memory search,
+    # cutting the demon's recording) otherwise held up every Tk call of the overlays for up to 5 ms
+    # each, so they froze while it ran. The thread itself takes a little longer.
+    sys.setswitchinterval(SWITCH_INTERVAL)
     move_old_data()                      # settings from when the app was called IMAGINE Overlay
     # Its own taskbar button and icon, also when started from source (pythonw)
     try:

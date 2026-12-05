@@ -2,7 +2,8 @@
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, a target frame that shows what your target is casting, party frames and your
-gear's durability over the game; a dashboard for each of your characters, a Repair All button,
+gear's durability over the game; a Dungeon Guide when you enter a dungeon, a quest tracker and
+Digitalize info; a dashboard for each of your characters, with its demon; a Repair All button,
 Auto mixing and a teleport hotbar. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
@@ -17,15 +18,22 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
 - [Teleport hotbar](#teleport-hotbar)
+- [Dungeon Guide and quest tracker](#dungeon-guide-and-quest-tracker)
+- [Digitalize info](#digitalize-info)
 - [Settings and themes](#settings-and-themes)
 
 ## Dashboard
 
 Each character at a glance, on the first tab:
 
-- **The character**: its picture, name, level and classes. **Refresh picture** tells you what
-  to open, and **Change classes** picks the character's classes again, for instance after
+- **The character**: its picture, name, level and classes. **Refresh picture** lets you pose
+  first: turn your character in the game's Information window, then press **Take picture**
+  under it. **Change classes** picks the character's classes again, for instance after
   switching builds.
+- **Its demon**, moving: **Record demon** records your summoned demon from its Information
+  window (8 seconds, the smoothest loop kept) and plays it on the banner. **Demon layout**
+  (Settings) arranges the two: *Beside you*, *Guardian*, *Close-up*, *On the right side*,
+  *Back to back* or *Spirit*.
 - **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
   bar on the right.
 
@@ -147,7 +155,7 @@ big numbers over their row in the game's list.
 <img src="docs/images/repair-all-button.png" alt="The Repair All button">
 
 - **Equipment durability** (**Enable Equipment Durability overlay**, Tools, Repair): an overlay line
-  like the game's own, *Equipment Durability (75%)*. Its ▾ lists every item with a durability,
+  like the game's own, *Equipment Durability (75%)*. Its + lists every item with a durability,
   worst first, and **Restore durability with Repair kits** uses your kits right away. A piece
   that gets low makes the line blink red, *Warning: Grid Top at 7 / 30*; when, you set in the
   Repair tool, by the piece's maximum (up to 15, 16-25, 26-40, 41+).
@@ -218,6 +226,26 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
 
 <img src="docs/images/app-teleport.png" width="700" alt="Tools, Teleporter">
 
+## Dungeon Guide and quest tracker
+
+- **Dungeon Guide**: when you enter a dungeon, a guide opens over the game: its mechanics step
+  by step, each boss and enemy with its picture and affinities in colour, the drops with their
+  chances, route pictures players made, and your own guide if you made one (Tools, Dungeon
+  Guide: a route, a map with the steps on it, the bosses and the loot, floor by floor; Import and
+  Export to share one). It goes away when you leave the dungeon.
+- **Quest tracker**: your quests in progress over the game, those with something to do where
+  you are first. Click one for its current step: your kill counts, who to talk to and where,
+  the answers to pick.
+
+Both read only where you are and which quests you have; they never click anything.
+
+## Digitalize info
+
+Point at a demon in the game's DIGITALIZE SYSTEM window: a panel under it shows the demon's
+family, alignment and level, your level in its family, whether you can digitalize with it or
+what's missing, and how long it would last, with your assists, your gear's Digitalize Duration
+(read from what you wear) and your Beef Bowl.
+
 ## Settings and themes
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
@@ -225,7 +253,7 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
 - **Start minimized to tray** and **Check for updates at start**. Either way the app also looks
   quietly every hour: when a newer version is out, **Check now** (under the version number)
   pulses and reads *Update ready*.
-- **Dashboard theme**: five looks for the Dashboard, two of them after the game's own windows. The
+- **Dashboard theme**: nine looks for the Dashboard, most of them after the game's own places. The
   app's small windows (pickers, quick settings, questions, Learn a recipe...) follow it, and the
   overlays in the game can too (their warnings keep their colours).
 - **Colour-blind mode**: letter tags on every buff icon (some of the game's icons differ only in
@@ -244,6 +272,8 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
 | ![Golden Ark Casino](docs/images/dashboard-casino.png) | ![Ruined Tokyo](docs/images/dashboard-tokyo.png) |
 | **Clean CLEAR-B** | |
 | ![Clean CLEAR-B](docs/images/dashboard-clean.png) | |
+
+Also *Club Horai*, *Church of the Messiah*, *Gaian Temple* and *Protopia* (no pictures here yet).
 
 ## Requirements
 
@@ -340,3 +370,8 @@ Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CH
 
 [MIT](LICENSE). CLEAR-B Overlay uses IMAGINATION's bot bundle at run time from IMAGINATION's own
 install (IMAGINATION is also MIT-licensed); it doesn't include or redistribute it.
+
+The Dungeon Guide's dungeon data (mechanics, enemies, affinities, drops) and the quest tracker's quest steps
+come from [BABEL (MegaTen Player Tools)](https://github.com/carlosrijo/megaten-player-tools) by Rubito,
+used with their permission under the MIT licence ([assets/megaten/LICENSE.txt](assets/megaten/LICENSE.txt));
+the quest reading is ported from it too.

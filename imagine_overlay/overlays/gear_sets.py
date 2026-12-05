@@ -13,7 +13,7 @@ import time
 from .. import equip as E
 from ..storage import asset
 SETUP = E.SETUP
-from .floating import COLORS, GEAR, HEAD_H, Floating
+from .floating import COLORS, HEAD_H, Floating
 
 PAD, GAP = 5, 6
 SAY_FOR = 6.0             # seconds a result stays in the status strip (a failed run's: once hovered)

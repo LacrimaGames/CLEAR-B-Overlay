@@ -30,6 +30,9 @@ from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
+from ..guides.popup import GuidePopup
+from ..quest_panel import QuestPanel
+from ..digitalize import DigiInfo
 from ..overlays.gear_sets import GearSetsBar
 from .. import ready as READY
 from .. import refresh as REFRESH
@@ -161,6 +164,7 @@ class BuffOverlay(HasButtons):
         self.switches = []          # [(skill number, name, description, icon number)] that are on
         self.hits = []              # [(x0, y0, x1, y1, what, seconds left)] for the tooltip
         self.tooltip = None         # overlays/tooltip.Tooltip, made when first needed
+        self.effects = None         # ({status: stacks}, {status: seconds left}, when) of yours, last read
         self.visible = False
         self.drag = None
         self.talking = False           # talking to an NPC (dialogue, store) or trading: the overlays hide
@@ -195,7 +199,11 @@ class BuffOverlay(HasButtons):
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
         self.gear_sets = GearSetsBar(self)
-        self.fixed = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets)
+        self.dungeon_guide = GuidePopup(self)
+        self.quest_panel = QuestPanel(self)
+        self.digi_info = DigiInfo(self)          # the box on the game's Digitalize window (digitalize.py)
+        self.fixed = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets,
+                      self.dungeon_guide, self.quest_panel)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -230,6 +238,7 @@ class BuffOverlay(HasButtons):
         warn, critical = s["buff_warn_minutes"] * 60, s["buff_critical_seconds"]
         targets = []
         fx = client.game.character_effects()        # your own buffs: always (the list's switch is enough)
+        self.effects = (fx.get("effects", {}), fx.get("effectsLeft", {}), time.monotonic())   # (digitalize.py)
         targets.append(("you", fx.get("effects", {}), fx.get("effectsLeft", {})))
         if s["buffs_partner"] and shown_watch(s, "partner"):    # no empty PARTNER section
             partner = self._partner()
@@ -715,6 +724,7 @@ class BuffOverlay(HasButtons):
         s = self.settings()
         self.read_game()
         self.look_for_talk()
+        self.look_for_dungeon()
         self.count_down(s)
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
             self._hide()
@@ -782,6 +792,11 @@ class BuffOverlay(HasButtons):
         for bar in self.hotbar.group_bars():      # (teleport groups: a bar each)
             bar.show()
         self.gear_sets.show()
+        for part in (getattr(self, "dungeon_guide", None), getattr(self, "quest_panel", None)):
+            if part is not None:
+                part.show()
+        if getattr(self, "digi_info", None) is not None:
+            self.digi_info.tick()
         if self.panel:
             self.panel.refresh()
         if wine_mode() and not self.drag and time.monotonic() - getattr(self, "on_top_at", 0) >= ON_TOP_EVERY:
@@ -872,6 +887,17 @@ class BuffOverlay(HasButtons):
         except Exception as e:
             log.debug("%s: conversation read failed: %s", client.label(), e)
 
+    def look_for_dungeon(self):
+        """Which room your character is in, for the Dungeon Guide (guides/popup.py; every half second),
+        and your quests, for the quest tracker (quest_panel.py; every few seconds)."""
+        for part in (getattr(self, "dungeon_guide", None), getattr(self, "quest_panel", None)):
+            if part is None:
+                continue
+            try:
+                part.look()
+            except Exception as e:
+                log.debug("%s: %s look failed: %s", self.client.label(), part.kind, e)
+
     def read_game(self):
         """A round of reads every refresh.read_every seconds: your buffs, then the target, party and
         durability frames, one a poll, so no single update holds up the others (the cast bar's
@@ -929,6 +955,8 @@ class BuffOverlay(HasButtons):
 
     def _hide(self):
         self.unlocked_banner.hide()
+        if getattr(self, "digi_info", None) is not None:
+            self.digi_info.hide()
         for f in self.floating:
             f.hide()
         self._hide_list()
@@ -937,6 +965,8 @@ class BuffOverlay(HasButtons):
 
     def close(self):
         self.splash.close()
+        if getattr(self, "digi_info", None) is not None:
+            self.digi_info.close()
         self.unlocked_banner.close()
         self.app.durations.flush(force=True)
         if self.panel:
@@ -959,6 +989,8 @@ SIZES = {
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
     "teleport": [("teleport_icon", "Pictures", 24, 96, 4), ("teleport_per_row", "Per row", 1, 20, 1)],
     "gear_sets": [("gear_sets_icon", "Icons", 24, 96, 4)],
+    "quests": [("quest_width", "Width", 220, 600, 10), ("quest_text", "Text", 7, 14, 1)],
+    "guide": [("guide_width", "Width", 240, 700, 10), ("guide_text", "Text", 7, 14, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Enable my partner's buffs display"),
@@ -976,16 +1008,23 @@ SWITCHES = {
     "gear": [],          # (switched on and off on the Repair tab only: hidden, its ⚙ is out of reach)
     "teleport": [("teleport_enabled", "Show the teleport hotbar")],
     "gear_sets": [("gear_sets_enabled", "Show the gear sets bar")],
+    "quests": [("quest_tracker", "Show the quest tracker")],
+    "guide": [("dungeon_guide", "Show the Dungeon Guide when entering a dungeon")],
 }
+# Switches that are for every character (the app's settings, not the character's).
+GLOBAL_SWITCHES = {"dungeon_guide"}
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
-          "teleport": "Teleport hotbar", "gear_sets": "Gear sets"}
+          "teleport": "Teleport hotbar", "gear_sets": "Gear sets", "quests": "Quest tracker",
+          "guide": "Dungeon Guide"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
     "gear": "When a piece warns: Tools, Repair.",
     "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
+    "quests": "Hidden quests, and the switch to turn it on again: Tools, Dungeon Guide.",
+    "guide": "For every character. Your own guides, and the dungeons you hid: Tools, Dungeon Guide.",
     "gear_sets": "While this is open, a click on a set on the bar picks it to change here. Every piece, and "
                  "where it is: Tools, Gear Swapper.",
 }
@@ -1038,7 +1077,7 @@ class QuickPanel:
         ttk.Checkbutton(self.body, text="Unlock to drag (click the game to lock)", style="Card.TCheckbutton",
                         variable=self.v_unlock, command=self._unlock).pack(anchor="w", pady=(8, 2))
         for key, text in SWITCHES[self.kind]:
-            var = tk.BooleanVar(value=s[key])
+            var = tk.BooleanVar(value=bool((self.app.settings if key in GLOBAL_SWITCHES else s).get(key, True)))
             ttk.Checkbutton(self.body, text=text, style="Card.TCheckbutton", variable=var,
                             command=lambda k=key, v=var: self._switch(k, v)).pack(anchor="w", pady=2)
         grid = tk.Frame(self.body, bg=T.CARD)
@@ -1059,7 +1098,7 @@ class QuickPanel:
             self._watched(s)
         if self.kind == "party":
             self._watched(s, (("party", "PARTY BUFFS"),))
-        if self.kind not in ("gear", "teleport", "gear_sets"):
+        if self.kind not in ("gear", "teleport", "gear_sets", "quests", "guide"):
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
@@ -1323,7 +1362,7 @@ class QuickPanel:
         w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
         gx, gy = gear.winfo_rootx(), gear.winfo_rooty()
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        x = max(ox, min(gx if self.kind == "gear_list" else gx + GEAR - w, ox + cw - w))   # the ▾ is on the left
+        x = max(ox, min(gx if self.kind == "gear_list" else gx + GEAR - w, ox + cw - w))   # the + is on the left
         y = gy - h - 4 if gy > oy + ch / 2 else gy + GEAR + 4
         if not self.shown:
             self.top.geometry(f"+{x}+{y}")
@@ -1336,7 +1375,7 @@ class QuickPanel:
         self.overlay.set_unlocked(bool(self.v_unlock.get()))
 
     def _switch(self, key, var):
-        self.overlay.settings()[key] = bool(var.get())
+        (self.app.settings if key in GLOBAL_SWITCHES else self.overlay.settings())[key] = bool(var.get())
         self.app.save_settings()
         self.app.settings_changed()
 

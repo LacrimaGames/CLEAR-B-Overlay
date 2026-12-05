@@ -21,7 +21,6 @@ import datetime
 import io
 import logging
 import os
-import platform
 import re
 import sys
 import json

@@ -865,6 +865,7 @@ def skill_tree(mem, head, skills, base, flag_value=None):
 
 class SwitchSkills(unittest.TestCase):
     SKILLS = [(5001, "Agi", "Fire.", 10002, False),
+              (5401, "Basic Attack", "Attack.", 1, False),
               (5485, "Radiant Hands", "A switch skill that grants \nSuper Armor.\n\n[Plus Effect]\nmore", 16273, True),
               (5538, "Lord of Armor", "A switch skill that reduces damage inflicted.", 15951, True),
               (6000, "A very long skill name here", "x", 1, False)]
@@ -889,13 +890,31 @@ class SwitchSkills(unittest.TestCase):
         GR._regions = self.regions(mem)
         self.addCleanup(setattr, GR, "_regions", real)
         found = SW.find_tree(0, mem)
-        self.assertEqual(found, (0x100000, 4))
+        self.assertEqual(found, (0x100000, 5))
+
+    def test_found_without_agi_or_lord_of_armor(self):
+        """Reported (1.17.1): a Sharpshooter's skill list was never found: the search looked for
+        Agi and Lord of Armor, which that character never learned. Every character has the
+        basic actions."""
+        from imagine_overlay import gear as GR, switches as SW
+        mem = FakeTreeMemory()
+        gunner = [(5401, "Basic Attack", "", 1, False), (5410, "Range Shot", "", 2, False),
+                  (5416, "Basic Guard", "", 3, False), (5504, "Basic Dodge", "", 4, False)]
+        skill_tree(mem, 0x100000, gunner, 0x200000)
+        real = GR._regions
+        GR._regions = self.regions(mem)
+        self.addCleanup(setattr, GR, "_regions", real)
+        self.assertEqual(SW.find_tree(0, mem), (0x100000, 4))
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, [(5001, "Agi", "", 1, False), (5538, "Lord of Armor", "", 2, False)], 0x200000)
+        GR._regions = self.regions(mem)
+        self.assertIsNone(SW.find_tree(0, mem))                    # (no basic action: not this tree)
 
     def reader(self):
         from imagine_overlay import switches as SW
         mem = self.memory()
         s = SW.Switches(0, mem)
-        s.head, s.count = 0x100000, 4
+        s.head, s.count = 0x100000, 5
         s._walk()
         return s, mem
 

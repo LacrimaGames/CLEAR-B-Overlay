@@ -334,8 +334,27 @@ def label(parent, text="", bg=CARD, fg=TEXT, font=FONT, **kw):
     return tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, **kw)
 
 
+START_WRAP = 200   # a page's paragraph wraps at this width until it's laid out (then: its width)
+
+
+def _on_page(widget):
+    """Whether `widget` is on a page as wide as its window (scrolled() without max_height)."""
+    while widget is not None:
+        if getattr(widget, "fills_width", False):
+            return True
+        widget = getattr(widget, "master", None)
+    return False
+
+
 def paragraph(parent, text="", bg=CARD, fg=MUTED, font=FONT, **kw):
-    """A label whose text wraps to the width it is given, however wide its card turns out."""
+    """A label whose text wraps to the width it is given, however wide its card turns out.
+
+    On a page (scrolled(), as wide as its window) it starts wrapped at START_WRAP: unwrapped,
+    its one long line made the page's columns wide, and each re-wrap narrowed them only a
+    little, so the window was laid out about 180 times at start (12 s). It ends at the same
+    width either way. In a window that takes the size of its content, it starts as before."""
+    if "wraplength" not in kw and _on_page(parent):
+        kw["wraplength"] = START_WRAP
     lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, justify="left", anchor="w", **kw)
     lbl.bind("<Configure>", lambda e: lbl.configure(wraplength=max(50, e.width - 4)))
     return lbl
@@ -385,6 +404,7 @@ def scrolled(parent, bg=BG, max_height=None):
     # when the sizes it is checked against weren't real yet.
     outer.bind("<Map>", lambda e: outer.after_idle(fit))
     if max_height is None:
+        inner.fills_width = True             # (as wide as its window: paragraph() starts wrapped)
         canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
     def wheel(e):
         # A list or text box under the cursor scrolls itself; the page stays where it is.

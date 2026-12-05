@@ -3,6 +3,73 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.18.0
+
+- **Dungeon Guide** (Tools, Dungeon Guide; on at first, for all characters): when you enter a
+  dungeon, a guide opens over the game with what BABEL's database knows of it (MegaTen Player
+  Tools by Rubito, MIT licence): its mechanics step by step, each boss and enemy with the game's
+  picture of it and its affinities in colour, the boss chest and the drops, and your own guide
+  for it if you made one. Up to three tabs: **Guide**, **Routes** (route pictures players made; a
+  click opens one big, ‹ › go to the others) and **Drops** (the game's pictures of what drops,
+  with the chance under each). Click a line to open or close it; **–** folds it to its header (it
+  pulses gold for a new dungeon while folded), ‹ › go through your guide's floors, and it goes
+  away when you leave the dungeon. It shows once a run and once for both clients, and again on a
+  new floor only if that floor has something of its own. *Don't show for this dungeon again*
+  stops it for that dungeon (**Show them again** brings them back). Reading only: it reads which
+  room your character is in.
+- **Your own guides** (Tools, Dungeon Guide, **New guide** / **Edit**): a dungeon's guide floor
+  by floor: a route to follow (paste the steps), a map picture (Add image, Screenshot or Paste;
+  click on it to put the step numbers on it), the bosses and the loot table. **The floor I'm on**
+  reads which floor you stand on. **Import** and **Export** move a guide as one file, to send or
+  take in; **Show the pop-up** shows it over the game as it will look.
+- **Quest tracker** (on at first, per character; its switch is on Tools, Dungeon Guide): your
+  quests in progress over the game, read from the game every few seconds (reading only), the
+  ones with something to do where you are first, marked *here*. Click a quest for its current
+  step from BABEL's quest guide: the goals with your kill counts, who to talk to and where (with
+  their face), the answers to pick; items to farm in gold, items to bring in violet. *Hide this
+  quest* moves it to Hidden. It starts folded to its header (**+** opens it); its ⚙ has its width,
+  text size and switch.
+- **Digitalize info** (Overlays, General, Tooltips: *Show Digitalize info when pointing at a
+  demon*; on): point at a demon in the game's DIGITALIZE SYSTEM window, and a panel right under
+  that window (in place of the game's tooltip) shows the demon's family, alignment and level; the
+  Digitalize mode (Artisan, or Novice for a demon that isn't Mitama-fused); your level in its
+  family; whether you can digitalize with it or what's still missing; and how long it would last,
+  with what adds to it: your learned assists, your gear's Digitalize Duration and your Beef Bowl.
+  The gear's Digitalize Duration is read from what you wear (characteristics, appearance bonuses,
+  sets, tarots and soul stones; BABEL's gear data), so a swap with the Gear Swapper counts right
+  away; *Your gear's Digitalize Duration* (per character) is used only when it can't be read. The
+  Beef Bowl's +100% adds to the gear's percentage, as the game's timer does.
+- **Four new Dashboard themes**: *Club Horai*, *Church of the Messiah*, *Gaian Temple* and
+  *Protopia*.
+- **Record demon** (Dashboard): summon your demon and open its Information window on the Status
+  tab; the app records it for 8 seconds, 30 frames a second, keeps the smoothest loop in it (no
+  jump where it starts over) and plays it on the banner, with its name, level and family.
+  Reading only: it copies the game window, as for the picture.
+- **Demon layout** (Settings, Dashboard, next to Theme): how the banner arranges your picture and
+  the demon: *Beside you* (as before), *Guardian* (the demon tall behind you, glowing), *Close-up*
+  (you from head to waist, the demon looming behind), *On the right side* (the demon at the
+  banner's other end), *Back to back* (both full height, the demon turned away) or *Spirit* (the
+  demon large and see-through behind you).
+- **Pose for your picture**: **Refresh picture** puts a **Take picture** button under the game's
+  Information window. Turn your character with the mouse on the VA Costume tab, then press it.
+  A character's first picture is still taken by itself; after that, opening Status no longer
+  replaces it: only the button does. Refresh picture waits 5 minutes for it.
+- The durability overlay's list opens with **+** and folds with **–**, as the quest tracker and
+  the Dungeon Guide do.
+- **Starts in under a second** instead of about 12: the app window's help texts made it lay
+  itself out some 180 times before it showed. Pages opened for the first time open faster too.
+- **The first look at the game is twice as fast, without the stutters every 10 minutes**: the
+  Material Tank, Disassembly, bazaar and depository windows were each looked for through all of
+  the game's windows on their own; they now share one look per client.
+- **The overlays stay smooth while the app searches the game in the background** (the tank, your
+  quests, the Digitalize levels, the bazaar) and while a demon recording is cut out: those
+  searches made every overlay wait for them, up to a second at a time.
+- **The Dashboard no longer freezes** when its demon loads or the Demon layout changes (3 seconds
+  before): the frames load a few at a time, and the demon shows sooner.
+- Fixed: **skill cooldowns couldn't be added** for some characters (*Can't add skills since list
+  not loaded*): the app found the skill table by skills not every class learns (Agi, Lord of
+  Armor); now it uses Basic Attack, Basic Guard and Basic Dodge, which every character has.
+
 ## 1.17.1
 
 - **Store in Tank skips a full item at once**: when the tank holds the most of an item, the

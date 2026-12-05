@@ -15,7 +15,7 @@ import time
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import client_origin_and_size, move_window, overlay_style
+from ..winutil import client_origin_and_size, move_window
 from ..buffs.presets import BUNDLES, pick
 from . import placing as PL
 from .buttons import HasButtons
@@ -31,7 +31,9 @@ COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
-          "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0"}
+          "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0",
+          # the Dungeon Guide's affinities: weak (above), resists, null, reflects and absorbs
+          "resist": "#e8d44d", "null": "#f0a040", "absorb": "#ff7066"}
 HEAD = {"family": "Segoe UI"}     # the headings' font family (look.py: a Dashboard theme's, or this)
 BADGES = {"on": False}            # colour-blind mode (look.py): a letter tag on every icon
 

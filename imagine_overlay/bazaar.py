@@ -51,7 +51,6 @@ POST_CLASS = 0x171EEB4          # the Bazaar Post window
 DEPOT_CLASS = 0x171A424         # the Item Depository window (the inventory's class too: told apart by its title)
 DEPOT_TITLE = "Item Depository"
 LIST_CLASS = 0x173D34C          # the Item Depository List (the boxes' names)
-LIST_TITLE = "Item Depository List"
 ROW_CLASS = 0x174F7AC           # a box's row in it (its name, above its expiry)
 BOXES, BOX_SLOTS = 10, 50       # the depository's boxes, and each one's slots
 BOXES_BEFORE_POST = 0x324       # the boxes' holders: this far before the bazaar's

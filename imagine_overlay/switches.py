@@ -29,7 +29,10 @@ import time
 
 log = logging.getLogger("switches")
 
-ANCHORS = (5001, 5538, 11131)      # skills in every character's tree: Agi, Lord of Armor, one more
+# Skills every character has: Basic Attack, Basic Guard, Basic Dodge. The tree holds only the
+# character's own skills (3,000-odd, not the same on two characters), so a skill some classes
+# never learn (Agi, Lord of Armor: used until 1.17.1) left it unfound for them.
+ANCHORS = (5401, 5416, 5504)
 NODE_SIZE = 36
 KEY, NUMBER, DATA, FLAG, ON = 12, 16, 24, 32, 33
 NAME_AT, ABOUT_AT, ICON_AT = 0x08, 0x24, 0x3C
@@ -119,7 +122,7 @@ def find_tree(pid, m):
     """(head, count) of the client's skill tree, or None. Slow: run it in the background.
 
     The tree's holder looks different from client to client, so the tree is found by its
-    entries instead: the entry of a skill every character has (Agi, Lord of Armor...): its
+    entries instead: the entry of a skill every character has (Basic Attack...: ANCHORS): its
     number twice, then two addresses later its data, which starts with the number too. Up from
     there is the end marker; the other tree of the same skills is told apart by its bytes."""
     from .gear import CHUNK, SCAN_LOCK, _regions

@@ -828,6 +828,130 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(alpha(90, 110), 255)             # its black shirt stays
 
 
+    def demon_shot(self, rect, at=(60, 40), tab=(40, 120, 230)):
+        """A game window copy (BGRA, black) with a demon's Information window at `rect`: its
+        Status tab drawn (orange: picked) and a 30x80 figure at `at` in its view."""
+        from imagine_overlay import portrait as PT
+        W, H = 700, 800
+        data = bytearray(W * H * 4)
+        def paint(x, y, w, h, bgr):
+            for yy in range(y, y + h):
+                for xx in range(x, x + w):
+                    data[(yy * W + xx) * 4:(yy * W + xx) * 4 + 3] = bytes(bgr)
+        paint(rect[0] + PT.STATUS_TAB[0], rect[1] + PT.STATUS_TAB[1], PT.STATUS_TAB[2], PT.STATUS_TAB[3], tab)
+        vx, vy = rect[0] + PT.DEMON_VIEW[0], rect[1] + PT.DEMON_VIEW[1]
+        paint(vx + at[0], vy + at[1], 30, 80, (90, 60, 200))
+        return W, H, bytes(data)
+
+    def test_the_demon_recorded_in_frames(self):
+        import struct
+        from imagine_overlay import portrait as PT
+        rect = (100, 50) + PT.INFO_SIZE
+        shots = [self.demon_shot(rect, at=(60 + k, 40)) for k in range(3)]        # (it moves)
+        self.assertTrue(PT.status_picked(shots[0], rect))
+        self.assertFalse(PT.status_picked(self.demon_shot(rect, tab=(180, 90, 30)), rect))   # (another tab)
+        views = PT.record(0, rect, frames=3, fps=100, grab=lambda h, it=iter(shots): next(it), sleep=lambda s: None)
+        self.assertEqual([v[:2] for v in views], [PT.DEMON_VIEW[2:]] * 3)
+        image, fw, fh = PT.strip(views)
+        self.assertEqual((fw, fh), (30 + 2 + 2 * PT.MARGIN, 80 + 2 * PT.MARGIN))   # (where it was in all of them)
+        self.assertEqual(struct.unpack(">II", image[16:24]), (fw * 3, fh))
+        self.assertIsNone(PT.record(0, rect, frames=3, grab=lambda h: self.demon_shot(rect, tab=(180, 90, 30)),
+                                    sleep=lambda s: None))
+        self.assertIsNone(PT.record(0, rect, frames=3, grab=lambda h: None, sleep=lambda s: None))
+        blank = (PT.DEMON_VIEW[2], PT.DEMON_VIEW[3], bytes(PT.DEMON_VIEW[2] * PT.DEMON_VIEW[3] * 4))
+        self.assertIsNone(PT.strip([blank]))                                          # (nothing in it)
+
+    def test_the_loop_without_a_jump(self):
+        from imagine_overlay import portrait as PT
+        def view(level):
+            return 8, 8, bytes([level, level, level, 255]) * 64
+        views = [view(32 * (k % 8)) for k in range(35)]                      # (its movement: 8 frames)
+        self.assertEqual(PT.best_loop(views, fps=10, min_loop=0.5), (0, 8))
+        self.assertEqual(PT.best_loop(views, fps=10, min_loop=1.5), (0, 16))  # (at least 15: two rounds)
+        self.assertEqual(PT.best_loop(views[:4], fps=10, min_loop=0.5), (0, 4))   # (too few: all of them)
+
+    def test_the_demon_window_found_by_its_class(self):
+        import types
+        from unittest import mock
+        from imagine_overlay import portrait as PT
+        windows = {9: f"0x9 (class {PT.DEMON_CLASS:#x}) at (518, 273) 370x522",
+                   5: "0x5 (class 0x1111) at (0, 0) 370x522"}
+        client = types.SimpleNamespace(
+            reads=types.SimpleNamespace(find_control=lambda n: n if n in windows else 0, shown=lambda c: True),
+            gui=types.SimpleNamespace(describe=lambda c: windows[c]))
+        cache = {}
+        with mock.patch("imagine_overlay.safety.controls", return_value=[(5, 5), (9, 9)]):
+            self.assertEqual(PT.demon_window_rect(client, cache), (518, 273, 370, 522))
+        self.assertEqual(cache["number"], 9)
+        self.assertEqual(PT.demon_window_rect(client, cache), (518, 273, 370, 522))          # (by its number now)
+        windows[9] += " (hidden)"
+        self.assertIsNone(PT.demon_window_rect(client, cache))
+
+    def test_record_demon_only_once_asked(self):
+        import types, time
+        from unittest import mock
+        from imagine_overlay import portrait as PT
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        saved = []
+        rec = PT.DemonRecorder(saved.append)
+        client = types.SimpleNamespace(pid=3, name="Hero", hwnd=0)
+        rect = (100, 50) + PT.INFO_SIZE
+        views = [(4, 4, bytes(64))] * 2
+        with mock.patch.object(PT, "FOLDER", folder), \
+                mock.patch.object(PT, "demon_window_rect", return_value=rect), \
+                mock.patch.object(PT, "record", return_value=views), \
+                mock.patch.object(PT, "strip", return_value=(b"PNG", 4, 4)):
+            rec.look(client)
+            self.assertNotIn(3, rec.busy)                                     # (not asked: nothing)
+            rec.want(client)
+            rec.look(client)
+            self.assertNotIn(3, rec.busy)                                     # (open a moment first)
+            rec.since[3] -= PT.SETTLE + 1
+            rec.look(client, about=lambda: {"name": "Proud Lord Beelzebub", "level": 95, "family": "Tyrant"})
+            for _ in range(100):
+                if rec.done:
+                    break
+                time.sleep(0.01)
+            rec.look(client)
+        self.assertEqual(saved, ["Hero"])
+        self.assertNotIn(3, rec.wanted_by)                                    # (once)
+        with mock.patch.object(PT, "FOLDER", folder):
+            meta = PT.demon_meta("Hero")
+        self.assertEqual((meta["name"], meta["level"], meta["family"], meta["frames"], meta["fps"]),
+                         ("Proud Lord Beelzebub", 95, "Tyrant", 2, PT.FPS))
+
+    def test_the_demon_loops_on_the_banner(self):
+        import types
+        from imagine_overlay import dashboard as DB, portrait as PT
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        frames = 3
+        rgba = bytearray(10 * frames * 400 * 4)
+        for i in range(0, len(rgba), 4):
+            rgba[i:i + 4] = bytes((0x80, 0x40, 0xC0, 0xFF))
+        path = os.path.join(folder, "Hero.demon.png")
+        with open(path, "wb") as f:
+            f.write(PT.png(10 * frames, 400, bytes(rgba)))
+        from imagine_overlay import layouts as LY
+        board = DB.Dashboard.__new__(DB.Dashboard)
+        board.canvas, board.frame = tk.Canvas(root), types.SimpleNamespace(winfo_ismapped=lambda: True)
+        board.demon, board.demon_item, board.demon_i, board.demon_job = None, None, 0, None
+        with open(path, "rb") as f:
+            got = LY.prepare(LY.of("beside"), None, f.read(), frames, "#000000", "#000000")["demon"]
+        images = [board._image(p) for p in got["frames"]]
+        self.assertEqual(len(images), frames)
+        self.assertEqual((images[0].width(), images[0].height()), (4, 134))   # (400 high: a third)
+        board.demon = ("key", images, 12)
+        board.demon_item = board.canvas.create_image(0, 0, image=images[0])
+        board._step()
+        self.assertEqual(board.demon_i, 1)
+        self.assertIsNotNone(board.demon_job)                                 # (next frame booked)
+        board.canvas.after_cancel(board.demon_job)
+
     def test_the_level_and_the_settings(self):
         import types
         from imagine_overlay import app as A, world
@@ -839,6 +963,31 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(A._checked({"level": 0}, A.CHARACTER_DEFAULTS)["level"], 0)   # not seen yet: kept quietly
         self.assertIn(A.GLOBAL_DEFAULTS["dashboard_theme"], THEMES)
         self.assertIn(DEFAULT_THEME, THEMES)
+
+    def test_every_themes_banner_is_drawn(self):
+        import tkinter as tk
+        from imagine_overlay import dashboard as DB
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        board = DB.Dashboard.__new__(DB.Dashboard)
+        for name in ("Club Horai", "Church of the Messiah", "Gaian Temple", "Protopia"):
+            self.assertIn(name, DB.theme_names())
+        self.assertEqual(len(set(DB.theme_names())), len(DB.THEMES))
+        for key, theme in DB.THEMES.items():
+            self.assertEqual(DB.theme_key(theme.name), key)
+            c = tk.Canvas(root, width=800, height=DB.BANNER_H)
+            board._decorate(c, theme, 800)
+            self.assertGreater(len(c.find_all()), 1, key)                  # (its own decorations)
+            for item in c.find_all():                                    # every colour a real one
+                for option in ("fill", "outline"):
+                    try:
+                        color = c.itemcget(item, option)
+                    except tk.TclError:
+                        continue
+                    if color:
+                        c.winfo_rgb(color)
+            c.destroy()
 
 
 class NothingHangsOrStaysOn(unittest.TestCase):
@@ -1052,11 +1201,11 @@ class OneWindowPerOverlay(unittest.TestCase):
             texts = [f.canvas.itemcget(i, "text") for i in f.canvas.find_all()
                      if f.canvas.type(i) == "text" and f.canvas.itemcget(i, "state") != "hidden"]
             self.assertIn("⚙", texts)
-            self.assertIn("▾", texts)
+            self.assertIn("+", texts)                               # (– while its list is open)
             self.assertTrue(f.click_through)                        # locked: the mouse goes through
             x0, y0, x1, y1 = f.zones["arrow"]
             f.press(types.SimpleNamespace(x=x0 + 3, y=y0 + 3))
-            self.assertEqual(opened, [("gear_list", x0)])           # its panel, by the ▾
+            self.assertEqual(opened, [("gear_list", x0)])           # its panel, by the +
             f.hide()
             self.assertFalse(f.visible)
             f.close()
