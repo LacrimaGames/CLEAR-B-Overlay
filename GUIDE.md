@@ -12,7 +12,7 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [Choose buffs](#choose-buffs)
   - [Tools tab](#tools-tab): [Repair](#repair), [Auto Mixing](#auto-mixing), [Teleporter](#teleporter),
     [Gear Swapper](#gear-swapper), [Bazaar Checker](#bazaar-checker),
-    [Material Tank Lookup](#material-tank-lookup)
+    [Material Tank Lookup](#material-tank-lookup), [Dungeon Guide](#dungeon-guide)
   - [Hotkeys tab](#hotkeys-tab)
   - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
@@ -118,27 +118,53 @@ icon, which Windows treats as closing) quits the app.
 
 ### Dashboard tab
 
-The character at a glance: a banner with its picture, name, level and classes, and its
-**watched buffs**, split into those on the rotation bar and the long ones in the buff list.
+The character at a glance: a banner with its picture, its demon, name, level and classes,
+and its **watched buffs**, split into those on the rotation bar and the long ones in the buff
+list.
 
 - **Dashboard theme** (in the Settings tab): how the dashboard looks:
   *Digitalize* (the game's DIGITALIZE SYSTEM window), *Compendium* (the Demonic Compendium's
-  metal and green), *Golden Ark Casino* (obsidian and gold), *Ruined Tokyo* (night city) or
-  *Clean CLEAR-B* (the app's own look). The app's small windows follow it too: the buff and
-  class pickers, the overlays' quick settings, Learn a recipe, the mixing bar, the repair-kit
-  question, and the update, feedback and debug-dump windows. (Windows' own yes/no boxes
-  keep Windows' look.)
+  metal and green), *Golden Ark Casino* (obsidian and gold), *Ruined Tokyo* (night city),
+  *Club Horai* (magenta and pink, hearts), *Church of the Messiah* (blue-grey stone, cyan light),
+  *Gaian Temple* (stone pillars, candles on a red floor), *Protopia* (green halls under a steel
+  roof) or *Clean CLEAR-B* (the app's own look). The app's small windows follow it too: the buff
+  and class pickers, the overlays' quick settings, Learn a recipe, the mixing bar, the
+  repair-kit question, and the update, feedback and debug-dump windows. (Windows' own yes/no
+  boxes keep Windows' look.)
 - **The picture** comes from the game: open **Status** (the Information window) and click its
-  **VA Costume** tab, and a moment later the app copies the character from it, with its dark
-  backdrop taken out, and keeps it. It does this every time you open that window on the VA
-  Costume tab; turn the character with the mouse first if you like. The app never clicks or
-  types anything for this; it only copies what the game window shows.
+  **VA Costume** tab. The character's first picture is taken by itself a moment later: the app
+  copies the character from that window, with its dark backdrop taken out, and keeps it. After
+  that, a new picture is taken only when you ask for one (**Refresh picture**, below), so a pose
+  you made stays. The app never clicks or types anything for this; it only copies what the game
+  window shows.
 - **Change classes** (next to the class names): pick this character's classes again, for
   instance after switching builds. Buffs the old classes added go, the new classes' buffs
   come, buffs you picked by hand stay.
-- **Refresh picture** tells you what to open, and marks the next picture as wanted. It waits a
-  minute; if the window wasn't opened by then, the banner says so (a picture is still taken
-  whenever you open it later).
+- **Refresh picture**: a new picture, posed. It tells you what to open, and while it waits, a
+  **Take picture** button sits under the game's Information window (in the overlays' look).
+  Open Status on the VA Costume tab, turn your character with the mouse as you'd like to be
+  shown, and press **Take picture**. The button says *Taking the picture…* while it copies, or
+  *Pick the VA Costume tab first* if another tab was showing, and goes once the picture is
+  taken. It waits 5 minutes; if no picture was taken by then, the banner says so.
+- **Record demon**: your demon on the banner, moving. Summon it, open its Information window
+  (in the Demon List, right-click it, or View Information) on the **Status** tab, and keep it
+  open: a moment later the app records it for 8 seconds, 30 frames a second, keeps the smoothest
+  loop in it (no jump where it starts over) and plays it on the banner. The line under your
+  classes names it: *name · Lv · family*, from the summoned demon. It waits 2 minutes for the
+  window. Reading only, like the picture.
+- **Demon layout** (Settings tab, next to Dashboard theme): how the banner arranges your picture
+  and the demon:
+  - *Beside you*: the demon in front of your picture's right side (as it always was).
+  - *Guardian*: you a little smaller in front, the demon tall behind you, darker, with a soft
+    glow in the theme's colour.
+  - *Close-up*: you from head to waist, larger; the demon looming behind your shoulder.
+  - *On the right side*: the demon at the banner's other end (between the Gaian Temple's
+    pillars), with a soft glow.
+  - *Back to back*: both full height, the demon turned the other way, half behind you.
+  - *Spirit*: the demon large and see-through behind you and your name, in the theme's colour.
+
+  A layout other than *Beside you* is made from the recording first (about a second, the
+  first time it shows); until then the banner shows *Beside you*.
 - **The level** is read from the game while the character is logged in, and kept for when it
   isn't.
 
@@ -147,8 +173,8 @@ The character at a glance: a banner with its picture, name, level and classes, a
 Which overlays show, and what each does with watched buffs that are off. Each overlay's switch
 also hides it while unlocked for dragging.
 
-The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips, two
-monitors; the tab it opens on), **Buffs** (what you watch, sounds:
+The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips and
+Digitalize info, two monitors; the tab it opens on), **Buffs** (what you watch, sounds:
 [below](#buffs-in-the-overlays-tab)), then **Buff list**, **Rotation bar**, **Target frame** and
 **Party frames**, each with that overlay's settings and a **Preview** of it. Each overlay's settings end with **What happens to inactive buffs?**:
 Greyed out, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
@@ -242,8 +268,8 @@ run, and pointing at an icon shows its tooltip.
     a thin HP bar under it. Clicks still go through to the game's row.
 - **Equipment durability** (on; switched on and off on Tools, Repair, **Enable Equipment
   Durability overlay**): one line, like the game's own, *Equipment Durability (75%)*:
-  all your gear's durability together. Its **▾** opens every item with a durability, worst
-  first, as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
+  all your gear's durability together. Its **+** opens every item with a durability, worst
+  first (**–** folds it again), as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
   the game closes it. Once a piece reaches its warning (Tools, Repair), the line blinks red:
   *Warning: Grid Top at 7 / 30*, and pieces at or below their warning are red in the list.
   What goes in the Ammo slot (bullets, attack books) has no durability and is left out; what of
@@ -266,7 +292,11 @@ run, and pointing at an icon shows its tooltip.
 - **All overlays** (for all characters): **Show the overlays** (on) turns every overlay over the
   game on or off at once; the app's icon in the notification area has the same switch (right-click
   it: *Hide the overlays* / *Show the overlays*). **Play sounds even while all overlays are
-  hidden** (on): untick it for silence too while they are off.
+  hidden** (on): untick it for silence too while they are off. **Refresh speed** (Normal): how
+  often the overlays follow the game, a slider with three stops. *Slow / Stable* is lightest on
+  the PC; *Fast* follows the game about twice as often as Normal (smoother cast bars, the
+  overlays hide quicker when you talk to an NPC) for about twice the CPU. Whatever the speed, a
+  slow PC still slows the overlays down by itself rather than stutter.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -334,8 +364,8 @@ Click a column in a buff's row:
 ### Tools tab
 
 A row of tools, each with its own page: **Repair**, **Auto Mixing**, **Teleporter**, **Gear
-Swapper**, **Bazaar Checker** and **Material Tank Lookup**. The Tools tab opens on the one you
-used last.
+Swapper**, **Bazaar Checker**, **Material Tank Lookup** and **Dungeon Guide**. The Tools tab
+opens on the one you used last.
 
 ### Repair
 
@@ -479,6 +509,20 @@ wheel, double-clicks it and answers the game's *You are warping to ... Is this o
   what you want, and that becomes the picture. Either way its middle square is used, made 96
   pixels, and kept in `%LOCALAPPDATA%\CLEAR-B Overlay\places` for all characters, over the
   app's own picture. **Default** goes back to the app's picture (or the initials).
+- **Teleport groups** (its own card, above *Places on the hotbar*): **Group my places** (off; per
+  character) sorts your places into groups, each a bar of its own over the game. The list on the
+  right then shows them under their groups, places in no group last (they stay on the usual
+  Teleport bar). **Drag a place** in that list onto a group's heading or onto a place in it to
+  move it there (onto *Teleport (no group)* to take it out), or pick it and choose its **Group**
+  under the list; with groups off, dragging just changes the order. **New group** makes one (the
+  place picked goes in) and opens **Edit group**: a **Name** (shown in the bar's
+  header instead of TELEPORT), an **Icon** (none, a castle, house, tree, skull, star or flag, or
+  **My own picture** by Add image or Screenshot, like a place's) or both, and the **Layout**:
+  horizontal (one row) or vertical (one column). **Delete group** puts its places back on the
+  Teleport bar. Up and Down move a place within its group. Each group's bar is dragged on its own
+  while the overlays are unlocked (or in Arrange overlays); the picture size (the ⚙) is the same
+  for all bars. Still at most 20 places in all, and Ctrl+F1 to F12 go through them in the list's
+  order.
 - **F10** works as the Ariadne skill's key too. It is Windows' menu key, which puts a window in
   "menu mode" that swallows the next click; the app ends that mode right after pressing it.
 - **Picking the place**: a double click on it, which picks it and asks in one go. On some PCs
@@ -610,9 +654,9 @@ with how many you hold (and in how many stacks). Tick what to store (**Select al
 all**), then **Store**: it double-clicks each ticked stack, which stores the whole stack in the
 tank (the tank needn't be open), and waits until the stack has left your bag before the next one.
 The next stack goes as soon as the store cast is over (about 0.75 s a stack); a double click the
-game didn't take is given once more. A stack still there after 5 seconds (the tank holds the most
-of it, or the cast was interrupted)
-is skipped; how it went shows next to the button. What you untick stays unticked next time (per
+game didn't take is given once more. A stack still there once its cast is over (the tank holds
+the most of it, or the cast was interrupted) is skipped at once, with the other stacks of that
+item; how it went shows next to the button. What you untick stays unticked next time (per
 character).
 
 Hands off while it stores: it moves the mouse like Repair All, and Escape stops it after the
@@ -622,6 +666,61 @@ every kind it holds, also the ones you have none of) and learns a new kind when 
 tank. It checks the bag slot right before each double click, so a healing item, a repair kit or
 an Ariadne's Thread is never used. It never runs while Repair All, Auto Mixing, a warp or a gear
 swap runs. Automation may be against your server's rules, so check them first.
+
+### Dungeon Guide
+
+The Dungeon Guide over the game, your own guides, and the quest tracker's switch. The dungeons'
+mechanics, enemies, affinities and drops, and the quests' steps, come from BABEL (MegaTen Player
+Tools) by Rubito, with their permission (MIT licence). They're taken from the public server's
+scripts, not NewMoon's live server, so the game may differ here and there.
+
+- **Show the Dungeon Guide when entering a dungeon** (on; for all characters). When you enter a
+  dungeon, a guide opens over the game: its mechanics, each boss's weaknesses and resistances,
+  the boss chest and drops, and the enemies, with your own route and map if you made a guide for
+  it. Up to three tabs:
+  - **Guide**: the mechanics as BABEL lays them out (each outcome a line, its numbered steps with
+    where and what they need, what breaks it); each boss and enemy with the game's picture of it
+    and its affinities in colour (weak green, as extra damage: *Elec +100%*; resists yellow,
+    *Fire −50%*; null orange; reflects and absorbs red); then your route, map, bosses and loot.
+  - **Routes**: route pictures players made for that dungeon, each with its caption and who made
+    it. A click on one opens it big over the game; ‹ › and the arrow keys go to the others, and
+    ×, Esc or a click on the picture closes it.
+  - **Drops**: the game's pictures of what drops, the chance under each (the boss's, the
+    enemies', the end chest's, the other chests'); point at one for its name.
+
+  Click a line to open or close it. **–** folds it down to its header (folded, it pulses gold for
+  a few seconds when you enter a new dungeon); ‹ › go through your guide's floors. Its ⚙ has its
+  width, text size and this switch. It goes away by itself when you leave the dungeon. It shows
+  once a run (going out and back in soon after, a death say, is the same run) and once for both
+  clients; on a new floor it shows again only if that floor has something of its own in your
+  guide. *Don't show for this dungeon again* (at its end) stops it for that dungeon; **Show them
+  again** here brings those back. It only reads which room your character is in; it never
+  clicks anything in the game.
+- **Your guides**: your own route, map, boss notes and loot for a dungeon, floor by floor, shown
+  in the Dungeon Guide with BABEL's data. **New guide** and **Edit** (or a double click) open the
+  guide maker: the dungeon (from the list, or typed), its level and party, then its floors in
+  order. **The floor I'm on** reads which room your character is in, so the guide knows the
+  floor when you're there. Each floor has four parts, each behind its tick:
+  - *There's a route to follow*: paste the steps (1. / 1) / A) / a. / Step 1: / - ...); a line
+    without a number joins the step above, and the preview shows how it was read.
+  - *Map picture*: **Add image** (PNG or GIF), **Screenshot** (Windows' snip) or **Paste** (a
+    picture you copied); click on the picture to put step 1, 2, ... on it.
+  - *Boss on this floor*: its name, what it's weak to, what to watch out for; **+ Another boss**
+    for more.
+  - *Loot table*: the entries divided by *;*.
+
+  **Save** keeps it; **Show the pop-up** shows it over the game now, as it will look. **Import**
+  and **Export** move a guide as one file (to send to someone, or to take in theirs); **Delete**
+  removes one of yours.
+- **Quest tracker** (**Show the quest tracker for this character**; on): your quests in
+  progress over the game, read from the game every few seconds (reading only), the ones with
+  something to do in the room you're in first, marked *here*. Click a quest for its current step:
+  the goals with your kill counts, who to talk to and where (with their face), the answers to
+  pick. Items to farm or collect are gold, items to bring with you violet. *Hide this quest*
+  moves it to **Hidden** at the top; **Show them again** here brings every hidden quest back. It
+  starts folded to its header (**+** opens it, **–** folds it again); its ⚙ has its width, text
+  size and the switch to turn it off. Taller than the game window, it scrolls (the mouse wheel,
+  or the bar on its right).
 
 ### Hotkeys tab
 
@@ -645,7 +744,7 @@ The app's own settings, the same for every character:
   Either way, the app also looks quietly every hour (and at start when this is off): when a newer
   version is out, the **Check now** button under the version number pulses and reads *Update
   ready*; click it to see what's new and install it. A version you chose to skip doesn't pulse.
-- **Dashboard theme**: see [Dashboard tab](#dashboard-tab).
+- **Dashboard theme** and **Demon layout**: see [Dashboard tab](#dashboard-tab).
 - **Overlays in the game follow this theme** (on): the overlays take the theme's background,
   borders, headings and text colours, and its font for headings. Warnings look the same in every
   theme: running low (orange), critical and missing (red), HP and MP bars, debuffs, the durability
@@ -683,6 +782,27 @@ The app's own settings, the same for every character:
   **Contact Lacrima directly on Discord** opens Lacrima's profile in the Discord app (or on
   discord.com without it), to message. **Cancel** or the window's ✕ closes it.
 
+**Digitalize info** (General, Tooltips; **Show Digitalize info when pointing at a demon**, on,
+for all characters): point at a demon in the game's DIGITALIZE SYSTEM window, and a panel right
+under that window, as wide as it (in place of the game's tooltip), shows:
+
+- on the left, the demon: its family, alignment (LAW, NEUTRAL or CHAOS) and level;
+- on the right, the Digitalize mode (*Artisan*, or *Novice* for a demon that isn't Mitama-fused,
+  which levels up to 5), your level in its family, whether you can digitalize with it or what's
+  still missing (*Needs Raptor Lv 5 (you: 4)*), and how long it would last, with what adds to
+  it: the minutes your learned assists add, your gear's Digitalize Duration, and your Beef Bowl
+  (+100%, with when it runs out) or *Beef Bowl: off*.
+
+The time adds the percentages first, as the game does: with gear +15% and the Beef Bowl, the
+base time and assists are taken 2.15 times. Your gear's Digitalize Duration is read from what
+you wear: characteristics, appearance bonuses, sets (when all their pieces are on), tarots and
+soul stones, from MegaTen Player Tools' gear data; a broken piece counts only its appearance. So
+a swap with the Gear Swapper counts right away. Bonuses that need something more (*needs Class 9
+...*) are shown, faint, but not counted. **Your gear's Digitalize Duration** (per character) is
+used only when the gear can't be read: add up every *Digitalize Duration +N%* on your gear. The
+demons' requirements come from MegaTen Player Tools (BABEL, by Rubito). Reading only: it never
+clicks anything.
+
 ## In the game
 
 The overlays show while that character's game window is in front (and never over another
@@ -714,6 +834,10 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
   want, every debuff on them; or, with **Merge SMT party window with the overlay** (on by default),
   those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.
 - **Teleport hotbar** (bottom middle, once it has places): see [Teleporter](#teleporter).
+- **Dungeon Guide** (when you enter a dungeon) and **quest tracker** (folded to its header at
+  first): see [Dungeon Guide](#dungeon-guide).
+- **Digitalize info** (right under the game's DIGITALIZE SYSTEM window, while you point at a
+  demon in it): see [Overlays tab](#overlays-tab), General, Tooltips.
 - **Gear sets bar** (above the teleport hotbar, once you have a set): one icon per gear set, its
   name under it; click one to put that set on (as **Equip set** does, see
   [Gear Swapper](#gear-swapper)). Its header names the set under the pointer; a strip under the

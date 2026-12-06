@@ -372,6 +372,25 @@ class OpenBoxAt(unittest.TestCase):
         self.assertTrue(inp.close_open_box())                        # (none open: nothing clicked)
         self.assertEqual(self.clicks, [self.LEFT])
 
+    def test_a_close_button_showing_a_moment_later_is_waited_for(self):
+        """(2026-12-06: "the Item Depository List's Close button isn't there" right after the
+        boxes were placed; it showed a moment later.)"""
+        import time
+        inp = self.inp(left=("Close",), boxes_open=True)
+        shown_at = time.monotonic() + 0.3
+        caption = inp._caption
+        inp._caption = lambda b: "Open" if b == self.LEFT and time.monotonic() < shown_at else caption(b)
+        self.assertTrue(inp.close_open_box())
+        self.assertEqual(self.clicks, [self.LEFT])
+
+    def test_a_close_button_that_never_shows_stops_it(self):
+        inp = self.inp(left=("Open",), boxes_open=True)
+        self.addCleanup(setattr, self.S, "LIST_BUTTON_WAIT", self.S.LIST_BUTTON_WAIT)
+        self.S.LIST_BUTTON_WAIT = 0.1
+        with self.assertRaises(self.S.Stop):
+            inp.close_open_box()
+        self.assertEqual(self.clicks, [])                            # (nothing clicked)
+
     def test_a_box_over_the_lists_buttons_is_moved_off_first(self):
         # (reported: a box's window opened over the list's Close button)
         inp = self.inp(left=("Close",), boxes_open=True)

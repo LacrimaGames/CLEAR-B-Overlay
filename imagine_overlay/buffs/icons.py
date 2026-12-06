@@ -91,7 +91,6 @@ def read_dds(path):
     four = data[84:88]
     if four not in (b"DXT1", b"DXT5") or not (0 < w <= 1024 and 0 < h <= 1024):
         raise ValueError(f"unsupported DDS ({four!r}, {w}x{h})")
-    block = 8 if four == b"DXT1" else 16
     out = bytearray(w * h * 4)
     pos = 128
 
@@ -166,6 +165,7 @@ class Icons:
         self.files = {}          # icon number -> TGA path
         self.skill_files = {}    # skill icon number -> TGA path (switch skills, switches.py)
         self.item_files = {}     # item ID -> TGA path (auto mixing)
+        self.available = {}      # picture name ("icon_d3_08_007a") -> its file (named())
         self.images = {}         # icon number -> tk.PhotoImage (None if it can't be read)
         self.game_dir = None
         self.blank = tk.PhotoImage(master=root, width=17, height=17)   # keeps rows aligned
@@ -194,7 +194,7 @@ class Icons:
                 name = data[at + 4:at + size].split(b"\0", 1)[0].decode("ascii", "replace").lower()
                 if name in available:
                     files[number] = available[name]
-            self.files, self.images, self.game_dir = files, {}, game_dir
+            self.files, self.images, self.game_dir, self.available = files, {}, game_dir, available
             log.info("status icons: %s of %s have images", len(files), count)
             self.skill_files = self._table(os.path.join(game_dir, SKILL_ICON_TABLE), available)
             self.item_files = self._table(os.path.join(game_dir, ITEM_ICON_TABLE), available)
@@ -222,6 +222,29 @@ class Icons:
         except (OSError, ValueError, struct.error) as e:
             log.warning("can't read the icon table %s: %s", path, e)
             return {}
+
+    def named(self, name, size):
+        """The game's picture named `name` ("icon_D3_08_007a": a demon's, an item's), `size`
+        pixels square, or None (not known, or the game folder isn't known yet)."""
+        path = self.available.get(str(name or "").lower())
+        if not path:
+            return None
+        key = f"named:{path}"
+        if key not in self.images:
+            image = None
+            try:
+                if path.lower().endswith(".dds"):
+                    w, h, rgba = read_dds(path)
+                    image = tk.PhotoImage(master=self.root, data=png(w, h, rgba), format="png")
+                else:
+                    image = tk.PhotoImage(master=self.root, data=png(*read_tga(path)), format="png")
+            except (OSError, ValueError, IndexError, struct.error, tk.TclError) as e:
+                log.debug("can't read the picture %s (%s): %s", name, path, e)
+            self.images[key] = image
+        image = self.images[key]
+        if image is None:
+            return None
+        return image if size == image.width() else self.sized(image, size)
 
     def skill(self, number, size=17):
         """Skill icon `number` (a switch skill's), `size` pixels square, or a blank."""

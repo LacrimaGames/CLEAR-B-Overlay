@@ -96,23 +96,6 @@ def hp_of(client, eid):
         return None
 
 
-def any_alive(client, names):
-    """Whether an enemy nearby named one of `names` is alive (None if they can't be read). It
-    stops at the first one found: each enemy's HP takes a few milliseconds to find."""
-    try:
-        enemies = list(client.reads.enemies())
-    except Exception:
-        return None
-    for e in enemies:
-        try:
-            name = client.demon_name(e["type"])
-        except Exception:
-            continue
-        if name in names and (hp_of(client, e["entityID"]) or 0) > 0:
-            return True
-    return False
-
-
 def target(client):
     """The Unit the character has targeted, or None. An enemy is named after its demon."""
     try:

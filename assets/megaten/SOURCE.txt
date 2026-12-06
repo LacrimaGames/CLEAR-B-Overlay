@@ -1,0 +1,4 @@
+From MegaTen Player Tools (BABEL) by Rubito: https://github.com/carlosrijo/megaten-player-tools
+Commit: e20d8d623f56dab6c64c492755ff155ae92938ee
+Taken: 2026-12-05
+Licence: MIT (LICENSE.txt). Cut down to what CLEAR-B Overlay uses (tools/update_megaten_data.py).

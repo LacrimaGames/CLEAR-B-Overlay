@@ -49,7 +49,12 @@ LIKELY_NODES = 10               # the search takes a tree this big at once; a sm
 MOST_ITEM = 1 << 24
 LOOK_AGAIN = 3.0                # seconds between searches for the window while it isn't found
 SEARCH_ALL_AGAIN = 600.0        # seconds between searches through all controls while they're closed
+NOT_FOUND_AGAIN = 30.0          # ... while the game has never made the window (new ones: looked at
+                                # every LOOK_AGAIN after the highest number; 2026-12-06: a search of
+                                # them all every 3 s for each window never opened took a third of the
+                                # app's CPU, 0.2-0.4 s per search)
 NEW_GAP = 30                    # control numbers after the highest looked at for new ones
+SHARE_FOR = 1.0                 # seconds one listing of all controls serves the client's other windows too
 READ_EVERY = 1.0                # seconds between reads of the amounts while the window is open
 SEARCH_AGAIN = 30.0             # seconds before a failed search for the tree is tried again
 SHOWN = 8                       # results listed at most
@@ -179,6 +184,22 @@ def find_head(pid, mem, items):
     return None
 
 
+def all_controls(client):
+    """(number, control) of every control `client` has made (safety.controls), listed at most once
+    a second for all its windows: five of them (the tank, Disassembly, the bazaar's, the
+    depository's two) want the whole list at the same moment (at start, and every
+    SEARCH_ALL_AGAIN), and each listing takes a few hundred milliseconds."""
+    kept = getattr(client, "_all_controls", None)
+    if kept is not None and time.monotonic() - kept[0] < SHARE_FOR:
+        return kept[1]
+    listing = list(S.controls(types.SimpleNamespace(reads=client.reads)))
+    try:
+        client._all_controls = (time.monotonic(), listing)
+    except AttributeError:
+        pass
+    return listing
+
+
 class GameWindow:
     """One of a client's game windows, known by its class (its control number is kept once
     found), and the texts in it (reading only)."""
@@ -219,10 +240,14 @@ class GameWindow:
             elif reads.shown(c) is True and self._is(c, self.window_class) and self._shown(c) and self.is_it(c):
                 return c                            # (shown() first: it's cheap, describing isn't)
         now = time.monotonic()
-        if now - self.searched >= (SEARCH_ALL_AGAIN if self.numbers and not missing else LOOK_AGAIN):
+        if missing or self.highest < 0:
+            again = LOOK_AGAIN                       # (not searched yet, or a re-login)
+        else:
+            again = SEARCH_ALL_AGAIN if self.numbers else NOT_FOUND_AGAIN
+        if now - self.searched >= again:
             self.searched = self.peeked = now        # (a search through all controls takes a while)
             self.numbers, self.highest = [], -1
-            for n, c in S.controls(types.SimpleNamespace(reads=reads)):
+            for n, c in all_controls(self.client):
                 self.highest = n
                 if self._is(c, self.window_class):
                     self.numbers.append(n)

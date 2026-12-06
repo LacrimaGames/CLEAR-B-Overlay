@@ -17,7 +17,6 @@ from tkinter import ttk
 from . import REPO, __version__
 from . import popups, theme as T
 
-DISCORD_NAME = ".lacrima"
 DISCORD_ID = "319877841883889672"     # Lacrima's Discord user ID: the button opens this profile
 
 

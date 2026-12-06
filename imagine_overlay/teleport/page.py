@@ -17,6 +17,7 @@ from .. import safety as S
 from .. import theme as T
 from ..buffs import sounds
 from . import core
+from . import groups as GR
 from . import own_pictures as OWN
 from . import places as P
 from .hotbar import Pictures
@@ -28,9 +29,12 @@ MOST_PLACES = 20
 THUMB = 28                    # the pictures in the hotbar's list, in pixels
 
 
+GROUP_ROW = "group:"            # a group's heading row in the list: "group:" + its id ("group:": no group)
+
+
 class ChosenList(ttk.Treeview):
-    """The places on the hotbar, each with its picture: a Treeview (a Listbox can't show pictures)
-    that answers like the Listbox it replaced (insert, delete, curselection, selection_set)."""
+    """The places on the hotbar, each with its picture (a Treeview: a Listbox can't show
+    pictures); with groups on, under their groups' headings. A place's row is its key."""
 
     def __init__(self, master, **kw):
         style = ttk.Style(master)
@@ -39,28 +43,23 @@ class ChosenList(ttk.Treeview):
         self.blank = tk.PhotoImage(master=master, width=THUMB, height=THUMB)
         self.images = []              # kept, or Tk drops them
 
-    def delete(self, *args):
-        if args == (0, "end"):
-            super().delete(*self.get_children())
-            self.images = []
-        else:
-            super().delete(*args)
+    def fill(self, rows):
+        """`rows`: [(row id, text, image or None, parent row id or "")]."""
+        self.delete(*self.get_children())
+        self.images = []
+        for iid, text, image, parent in rows:
+            self.images.append(image)
+            self.insert(parent, "end", iid=iid, text="  " + text, image=image or ("" if parent == "" and
+                        iid.startswith(GROUP_ROW) else self.blank), open=True)
 
-    def insert(self, where, text, image=None):
-        self.images.append(image)
-        return super().insert("", "end", text="  " + text, image=image or self.blank)
+    def picked(self):
+        sel = self.selection()
+        return sel[0] if sel else None
 
-    def curselection(self):
-        items = self.get_children()
-        return tuple(items.index(i) for i in self.selection() if i in items)
-
-    def selection_set(self, index):
-        items = self.get_children()
-        if not items:
-            return
-        item = items[-1] if index == "end" else items[min(int(index), len(items) - 1)]
-        super().selection_set(item)
-        self.see(item)
+    def pick(self, iid):
+        if iid and self.exists(iid):
+            self.selection_set(iid)
+            self.see(iid)
 KEY_NAMES = {k: k.upper() for k in S.SKILL_KEYS}
 NO_PAGE = "Don't switch"
 PAGES = [NO_PAGE] + [str(n) for n in range(1, S.HOTBAR_PAGES + 1)]    # the hotbar page choices
@@ -151,6 +150,28 @@ class TeleportPage:
         self.status.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(6, 0))
         body.columnconfigure(3, weight=1)
 
+        groups_body = app._section(content, "Teleport groups",
+                                   "Sort your places into groups: each group is a bar of its own over the game, "
+                                   "with a name and/or an icon in its header instead of TELEPORT, its pictures in "
+                                   "one row or one column. Places in no group stay on the Teleport bar. For this "
+                                   "character.")
+        self.v_grouped = tk.BooleanVar()
+        ttk.Checkbutton(groups_body, text="Group my places", style="Card.TCheckbutton", variable=self.v_grouped,
+                        command=self.toggle_groups).grid(row=2, column=0, sticky="w", pady=3)
+        buttons = tk.Frame(groups_body, bg=T.CARD)
+        buttons.grid(row=3, column=0, sticky="w", pady=(2, 0))
+        self.group_buttons = []
+        for text, command in (("New group", self.new_group), ("Edit group", self.edit_group),
+                              ("Delete group", self.delete_group)):
+            b = ttk.Button(buttons, text=text, style="Small.TButton", command=command)
+            b.pack(side="left", padx=(0, 6))
+            self.group_buttons.append(b)
+        T.paragraph(groups_body, "Edit group and Delete group act on the group picked in the list below (or the "
+                                 "group of the place picked). Drag a place in that list onto a group, or onto "
+                                 "\"Teleport (no group)\", to move it there.", fg=T.FAINT,
+                    font=T.FONT_SMALL).grid(row=4, column=0, sticky="ew", pady=(4, 0))
+        groups_body.columnconfigure(0, weight=1)
+
         body = app._section(content, "Places on the hotbar",
                             "Pick a place on the left and Add it (or double-click it). The hotbar shows them in "
                             "this order, with a picture for the places most people go to. The list on the left "
@@ -182,11 +203,27 @@ class TeleportPage:
         self.chosen = ChosenList(right, height=10)
         self.chosen.pack(fill="both", expand=True)
         self.chosen.bind("<Double-1>", lambda e: self.remove())
+        self.chosen.bind("<<TreeviewSelect>>", lambda e: self.show_group_of_pick())
+        self.chosen.bind("<ButtonPress-1>", self._drag_press, add="+")
+        self.chosen.bind("<B1-Motion>", self._drag_motion, add="+")
+        self.chosen.bind("<ButtonRelease-1>", self._drag_release, add="+")
+        self.chosen.tag_configure("drop", background=T.ACCENT_SOFT)
+        self.dragging = None             # (place key, press y, dragging yet) while a place is pressed
+        grouping = tk.Frame(right, bg=T.CARD)
+        grouping.pack(fill="x", pady=(6, 0))
+        T.label(grouping, "Group", fg=T.MUTED, font=T.FONT_SMALL).grid(row=0, column=0, sticky="w")
+        self.v_group = tk.StringVar()
+        self.group_box = ttk.Combobox(grouping, textvariable=self.v_group, state="readonly", width=18)
+        self.group_box.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self.group_box.bind("<<ComboboxSelected>>", lambda e: self.put_in_group())
+        grouping.columnconfigure(1, weight=1)
+        self.grouping = grouping
+        self.editor = None               # the open Edit group window
         body.columnconfigure(0, weight=1, uniform="p")
         body.columnconfigure(2, weight=1, uniform="p")
         # what "Enable teleport hotbar" greys out while it is off
         self.depends = [w for w in top_body.grid_slaves() if int(w.grid_info()["row"]) > 2
-                        and w is not self.status] + [body]
+                        and w is not self.status] + [groups_body, body]
         self.frame.after(POLL_MS, self.poll)
 
     # ---------------------------------------------------------------- the character's settings
@@ -205,6 +242,7 @@ class TeleportPage:
         self.stop_listening()
         self.v_key.set(shown_key(s))
         self.key_label.configure(text=self.v_key.get() or "none")
+        self.v_grouped.set(bool(s.get("teleport_grouped")))
         self.loading = False
         self.fill_tree(s)
         self.fill_chosen(s)
@@ -275,6 +313,7 @@ class TeleportPage:
 
     def show_how(self, s):
         T.set_enabled(self.depends, s["teleport_enabled"])
+        self.show_groups(s)                # (the group buttons stay off while groups are off)
         self.key_button.configure(state="normal" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         self.page_box.configure(state="readonly" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         if s["teleport_skill"] and not s["teleport_key"]:
@@ -306,12 +345,35 @@ class TeleportPage:
         self.source.configure(text=f"{self.app.current}'s destinations" if own else
                               "Every destination (until this character opens the Thread with the app)")
 
-    def fill_chosen(self, s):
-        self.chosen.delete(0, "end")
-        for k in s["teleport_places"]:
+    def chosen_rows(self, s):
+        """The chosen list's rows: the places, or with groups on, each group's under its heading
+        and the ones in no group last."""
+        def row(k, parent):
             place = P.from_key(k)
-            if place:
-                self.chosen.insert("end", P.label(place), image=self.pictures.get(place, THUMB))
+            return (k, P.label(place), self.pictures.get(place, THUMB), parent) if place else None
+        if not s.get("teleport_grouped"):
+            rows = [row(k, "") for k in s["teleport_places"]]
+        else:
+            rows = []
+            for g in GR.groups(s):
+                head = GROUP_ROW + g["id"]
+                rows.append((head, f"{GR.label(g)}  ({'vertical' if g['layout'] == 'vertical' else 'horizontal'})",
+                             None, ""))
+                rows += [row(k, head) for k in GR.places_in(s, g["id"])]
+            rows.append((GROUP_ROW, "Teleport (no group)", None, ""))
+            rows += [row(k, GROUP_ROW) for k in GR.places_in(s, None)]
+        return [r for r in rows if r]
+
+    def fill_chosen(self, s, pick=None):
+        picked = pick if pick is not None else self.chosen.picked()
+        self.chosen.fill(self.chosen_rows(s))
+        self.chosen.pick(picked)
+        self.show_groups(s)
+
+    def picked_key(self):
+        """The place picked in the chosen list (its key), or None (nothing, or a group's heading)."""
+        s, iid = self.settings(), self.chosen.picked()
+        return iid if s is not None and iid in s["teleport_places"] else None
 
     def add(self):
         s = self.settings()
@@ -322,58 +384,231 @@ class TeleportPage:
         k = values[0]
         if k not in s["teleport_places"] and len(s["teleport_places"]) < MOST_PLACES:
             s["teleport_places"].append(k)
+            gid = self.picked_group()                 # (with groups on: into the group picked)
+            if s.get("teleport_grouped") and gid:
+                GR.put(s, k, gid)
             self.app.save_settings()
-            self.fill_chosen(s)
-            self.chosen.selection_set("end")
+            self.fill_chosen(s, pick=k)
 
     def remove(self):
-        s = self.settings()
-        pick = self.chosen.curselection()
-        if s is None or not pick:
+        s, k = self.settings(), self.picked_key()
+        if s is None or k is None:
             return
-        del s["teleport_places"][pick[0]]
+        same = GR.places_in(s, GR.group_of(s, k)) if s.get("teleport_grouped") else list(s["teleport_places"])
+        i = same.index(k)
+        s["teleport_places"].remove(k)
+        GR.forget_place(s, k)
         self.app.save_settings()
-        self.fill_chosen(s)
-        if s["teleport_places"]:
-            self.chosen.selection_set(min(pick[0], len(s["teleport_places"]) - 1))
+        rest = [x for x in same if x != k]
+        self.fill_chosen(s, pick=rest[min(i, len(rest) - 1)] if rest else "")
 
     def move(self, step):
-        s = self.settings()
-        pick = self.chosen.curselection()
-        if s is None or not pick:
+        """The picked place one up or down: within its group, with groups on."""
+        s, k = self.settings(), self.picked_key()
+        if s is None or k is None:
             return
-        i, j = pick[0], pick[0] + step
         places = s["teleport_places"]
-        if 0 <= j < len(places):
-            places[i], places[j] = places[j], places[i]
-            self.app.save_settings()
-            self.fill_chosen(s)
-            self.chosen.selection_set(j)
+        if s.get("teleport_grouped"):
+            other = GR.neighbour(s, k, step)
+        else:
+            j = places.index(k) + step
+            other = places[j] if 0 <= j < len(places) else None
+        if other is None:
+            return
+        i, j = places.index(k), places.index(other)
+        places[i], places[j] = places[j], places[i]
+        self.app.save_settings()
+        self.fill_chosen(s, pick=k)
+
+    # ---------------------------------------------------------------- groups
+    def picked_group(self):
+        """The group the picked row is in (or is the heading of), or None."""
+        s, iid = self.settings(), self.chosen.picked()
+        if s is None or not iid:
+            return None
+        if iid.startswith(GROUP_ROW):
+            gid = iid[len(GROUP_ROW):]
+            return gid if GR.find(s, gid) else None
+        return GR.group_of(s, iid)
+
+    def show_groups(self, s):
+        """The group controls: shown working only with groups on (and the hotbar on)."""
+        if not hasattr(self, "grouping"):
+            return
+        on = bool(s.get("teleport_grouped")) and bool(s.get("teleport_enabled", True))
+        names = ["No group"] + [GR.label(g) for g in GR.groups(s)]
+        self.group_box.configure(values=names, state="readonly" if on else "disabled")
+        for b in self.group_buttons:
+            b.configure(state="normal" if on else "disabled")
+        self.show_group_of_pick()
+
+    # ---------------------------------------------------------------- dragging a place
+    def drop_target(self, s, row):
+        """(group id or None, place key to go before or None) for a place let go on list row
+        `row` ("": below the last row), or None where nothing would change."""
+        if not s.get("teleport_grouped"):
+            if row in s["teleport_places"]:
+                return None, row                      # (groups off: just the order)
+            return (None, None) if row == "" else None
+        if row.startswith(GROUP_ROW):
+            gid = row[len(GROUP_ROW):]
+            return (gid if GR.find(s, gid) else None), None
+        if row in s["teleport_places"]:
+            return GR.group_of(s, row), row
+        return (None, None) if row == "" else None
+
+    def drop_place(self, key, row):
+        """Place `key` let go on row `row`: into that group (before that place), and kept."""
+        s = self.settings()
+        if s is None or key not in s["teleport_places"]:
+            return False
+        target = self.drop_target(s, row)
+        if target is None or target[1] == key:
+            return False
+        gid, before = target
+        if not s.get("teleport_grouped"):
+            places = s["teleport_places"]
+            places.remove(key)
+            places.insert(places.index(before) if before in places else len(places), key)
+        else:
+            GR.move_to(s, key, gid, before)
+        self.app.save_settings()
+        self.fill_chosen(s, pick=key)
+        g = GR.find(s, gid) if gid else None
+        if s.get("teleport_grouped"):
+            self.status.configure(text=f"{P.label(P.from_key(key))} is in {GR.label(g)} now." if g else
+                                  f"{P.label(P.from_key(key))} is on the Teleport bar now.", fg=T.TEXT)
+        return True
+
+    def _drag_press(self, e):
+        s = self.settings()
+        row = self.chosen.identify_row(e.y)
+        self.dragging = (row, e.y, False) if s is not None and row in s["teleport_places"] else None
+
+    def _drag_motion(self, e):
+        if self.dragging is None:
+            return
+        key, y0, moving = self.dragging
+        if not moving and abs(e.y - y0) < 6:
+            return
+        self.dragging = (key, y0, True)
+        self.chosen.configure(cursor="fleur")
+        row = self.chosen.identify_row(e.y)
+        for iid in self.chosen.tag_has("drop"):
+            self.chosen.item(iid, tags=())
+        if row and row != key:
+            self.chosen.item(row, tags=("drop",))
+        return "break"
+
+    def _drag_release(self, e):
+        dragged, self.dragging = self.dragging, None
+        self.chosen.configure(cursor="")
+        for iid in self.chosen.tag_has("drop"):
+            self.chosen.item(iid, tags=())
+        if dragged is None or not dragged[2]:
+            return
+        self.drop_place(dragged[0], self.chosen.identify_row(e.y))
+        return "break"
+
+    def show_group_of_pick(self):
+        s = self.settings()
+        if s is None or not hasattr(self, "v_group"):
+            return
+        k = self.picked_key()
+        g = GR.find(s, GR.group_of(s, k)) if k else GR.find(s, self.picked_group() or "")
+        self.v_group.set(GR.label(g) if g else ("No group" if k else ""))
+
+    def toggle_groups(self):
+        s = self.settings()
+        if s is None or self.loading:
+            return
+        s["teleport_grouped"] = bool(self.v_grouped.get())
+        if s["teleport_grouped"] and not GR.groups(s):
+            GR.new_group(s, "Group 1")                 # (one to start with)
+        self.app.save_settings()
+        self.fill_chosen(s)
+        self.status.configure(text="Each group is a bar of its own over the game (drag them while the overlays are "
+                                   "unlocked); the places in no group stay on the Teleport bar." if s["teleport_grouped"]
+                              else "All your places are on the Teleport bar again.", fg=T.TEXT)
+
+    def put_in_group(self):
+        s, k = self.settings(), self.picked_key()
+        if s is None:
+            return
+        if k is None:
+            self.status.configure(text="Pick a place (right) to put it in a group.", fg=T.RED)
+            self.show_group_of_pick()
+            return
+        i = self.group_box.current()
+        groups = GR.groups(s)
+        GR.put(s, k, groups[i - 1]["id"] if 0 < i <= len(groups) else None)
+        self.app.save_settings()
+        self.fill_chosen(s, pick=k)
+
+    def new_group(self):
+        s = self.settings()
+        if s is None:
+            return
+        gid = GR.new_group(s, f"Group {len(GR.groups(s)) + 1}")
+        if gid is None:
+            self.status.configure(text=f"{GR.MOST_GROUPS} groups at most.", fg=T.RED)
+            return
+        k = self.picked_key()
+        if k is not None and GR.group_of(s, k) is None:      # (the place picked goes in at once)
+            GR.put(s, k, gid)
+        self.app.save_settings()
+        self.fill_chosen(s, pick=GROUP_ROW + gid)
+        self.edit_group(gid)
+
+    def edit_group(self, gid=None):
+        s = self.settings()
+        gid = gid or self.picked_group()
+        if s is None or not gid or not GR.find(s, gid):
+            self.status.configure(text="Pick a group (or a place in it) on the right first.", fg=T.RED)
+            return
+        if self.editor is not None:
+            self.editor.close()
+        from .group_editor import GroupEditor
+        self.editor = GroupEditor(self, s, gid)
+
+    def delete_group(self):
+        s, gid = self.settings(), self.picked_group()
+        if s is None or not gid:
+            self.status.configure(text="Pick a group (or a place in it) on the right first.", fg=T.RED)
+            return
+        g = GR.find(s, gid)
+        GR.delete(s, gid)
+        OWN.forget(GR.picture_place(gid))
+        self.app.save_settings()
+        self.fill_chosen(s, pick=GROUP_ROW)
+        self.status.configure(text=f"{GR.label(g)} deleted: its places are on the Teleport bar again.", fg=T.TEXT)
 
     # ---------------------------------------------------------------- own pictures
     def picked_place(self):
-        s = self.settings()
-        pick = self.chosen.curselection()
-        if s is None or not pick:
+        k = self.picked_key()
+        if k is None:
             self.status.configure(text="Pick a place on the hotbar (right) first.", fg=T.RED)
             return None
-        return P.from_key(s["teleport_places"][pick[0]])
+        return P.from_key(k)
 
     def _picture_done(self, place, text):
-        self.fill_chosen(self.settings())
         s = self.settings()
-        keys = s["teleport_places"]
-        if P.key(place) in keys:
-            self.chosen.selection_set(keys.index(P.key(place)))
+        if tuple(place)[0] == GR.picture_place("")[0]:          # a group's picture (Edit group)
+            if self.editor is not None:
+                self.editor.picture_came()
+        else:
+            self.fill_chosen(s, pick=P.key(place))
         self.status.configure(text=text, fg=T.TEXT)       # (the hotbars show it at their next draw)
 
-    def add_image(self):
-        """A picture file for the picked place (PNG or GIF): its middle square, made 96 pixels."""
+    def add_image(self, place=None, name=None):
+        """A picture file for the picked place (or `place`: a group's), PNG or GIF: its middle
+        square, made 96 pixels."""
         from tkinter import filedialog
-        place = self.picked_place()
+        place = place or self.picked_place()
         if place is None:
             return
-        path = filedialog.askopenfilename(parent=self.frame, title=f"A picture for {P.label(place)}",
+        name = name or P.label(place)
+        path = filedialog.askopenfilename(parent=self.frame, title=f"A picture for {name}",
                                           filetypes=[("Pictures (PNG, GIF)", "*.png *.gif")])
         if not path:
             return
@@ -383,13 +618,15 @@ class TeleportPage:
             log.warning("can't use that picture: %s", e)
             self.status.configure(text="Can't read that picture: use a PNG or GIF (or Screenshot).", fg=T.RED)
             return
-        self._picture_done(place, f"New picture for {P.label(place)}.")
+        self._picture_done(place, f"New picture for {name}.")
 
-    def take_screenshot(self):
-        """Windows' screen snip for the picked place: draw a box, and the snip is its picture."""
-        place = self.picked_place()
+    def take_screenshot(self, place=None, name=None):
+        """Windows' screen snip for the picked place (or `place`: a group's): draw a box, and the
+        snip is its picture."""
+        place = place or self.picked_place()
         if place is None:
             return
+        self.snip_name = name or P.label(place)
         try:
             OWN.start_snip()
         except OSError as e:
@@ -397,7 +634,7 @@ class TeleportPage:
             self.status.configure(text="Windows' screen snip didn't open (Windows key + Shift + S works "
                                        "too: then come back here).", fg=T.RED)
         self.snip = (place, OWN.clipboard_number(), time.monotonic() + OWN.WAIT_FOR_SNIP)
-        self.status.configure(text=f"Draw a box around the picture for {P.label(place)}...", fg=T.TEXT)
+        self.status.configure(text=f"Draw a box around the picture for {self.snip_name}...", fg=T.TEXT)
 
     def _watch_snip(self):
         """While a screenshot is awaited: a new picture on the clipboard is it."""
@@ -420,7 +657,8 @@ class TeleportPage:
             log.warning("can't use the screenshot: %s", e)
             self.status.configure(text="Can't use that screenshot: try again.", fg=T.RED)
             return
-        self._picture_done(place, f"New picture for {P.label(place)}, from your screenshot.")
+        self._picture_done(place, f"New picture for {getattr(self, 'snip_name', None) or P.label(place)}, "
+                                  "from your screenshot.")
 
     def default_picture(self):
         place = self.picked_place()

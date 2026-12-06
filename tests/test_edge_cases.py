@@ -865,9 +865,16 @@ def skill_tree(mem, head, skills, base, flag_value=None):
 
 class SwitchSkills(unittest.TestCase):
     SKILLS = [(5001, "Agi", "Fire.", 10002, False),
+              (5401, "Basic Attack", "Attack.", 1, False),
               (5485, "Radiant Hands", "A switch skill that grants \nSuper Armor.\n\n[Plus Effect]\nmore", 16273, True),
               (5538, "Lord of Armor", "A switch skill that reduces damage inflicted.", 15951, True),
               (6000, "A very long skill name here", "x", 1, False)]
+
+    def setUp(self):
+        from imagine_overlay import switches as SW
+        real = SW.MIN_SKILLS
+        SW.MIN_SKILLS = 1                                  # (these trees are small; the client's has 3,000-odd)
+        self.addCleanup(setattr, SW, "MIN_SKILLS", real)
 
     def memory(self):
         mem = FakeTreeMemory()
@@ -889,13 +896,31 @@ class SwitchSkills(unittest.TestCase):
         GR._regions = self.regions(mem)
         self.addCleanup(setattr, GR, "_regions", real)
         found = SW.find_tree(0, mem)
-        self.assertEqual(found, (0x100000, 4))
+        self.assertEqual(found, (0x100000, 5))
+
+    def test_found_without_agi_or_lord_of_armor(self):
+        """Reported (1.17.1): a Sharpshooter's skill list was never found: the search looked for
+        Agi and Lord of Armor, which that character never learned. Every character has the
+        basic actions."""
+        from imagine_overlay import gear as GR, switches as SW
+        mem = FakeTreeMemory()
+        gunner = [(5401, "Basic Attack", "", 1, False), (5410, "Range Shot", "", 2, False),
+                  (5416, "Basic Guard", "", 3, False), (5504, "Basic Dodge", "", 4, False)]
+        skill_tree(mem, 0x100000, gunner, 0x200000)
+        real = GR._regions
+        GR._regions = self.regions(mem)
+        self.addCleanup(setattr, GR, "_regions", real)
+        self.assertEqual(SW.find_tree(0, mem), (0x100000, 4))
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, [(5001, "Agi", "", 1, False), (5538, "Lord of Armor", "", 2, False)], 0x200000)
+        GR._regions = self.regions(mem)
+        self.assertIsNone(SW.find_tree(0, mem))                    # (no basic action: not this tree)
 
     def reader(self):
         from imagine_overlay import switches as SW
         mem = self.memory()
         s = SW.Switches(0, mem)
-        s.head, s.count = 0x100000, 4
+        s.head, s.count = 0x100000, 5
         s._walk()
         return s, mem
 
@@ -922,7 +947,10 @@ class SwitchSkills(unittest.TestCase):
         try:
             self.assertEqual(s.on(), [])
             self.assertIsNone(s.head)
-            self.assertEqual(s.on(), [])                              # and a new search starts
+            self.assertEqual(s.on(), [])                              # not at once (it may be mid-reload) ...
+            self.assertEqual(started, [])
+            s.search_at = 0.0                                         # ... a few seconds later
+            self.assertEqual(s.on(), [])                              # a new search starts
             self.assertEqual(started, [1])
         finally:
             threading.Thread = real
@@ -932,6 +960,125 @@ class SwitchSkills(unittest.TestCase):
         text = SW.first_paragraph("word " * 200)
         self.assertLessEqual(len(text), SW.ABOUT_MOST)
         self.assertTrue(text.endswith("…"))
+
+
+class SwitchSkillsLookAlikes(unittest.TestCase):
+    """(2026-12-06: after a relog the remembered spot held a 4-entry tree; it was taken, lost
+    again at once, and taken again, about 85 times a minute for 27 minutes, nothing shown.)"""
+
+    def big_tree(self, mem, head, base, n=150):
+        skills = [(5401, "Basic Attack", "", 1, False), (5485, "Radiant Hands", "", 2, True)]
+        skills += [(7000 + i, f"Skill {i}", "", 3, False) for i in range(n - len(skills))]
+        skill_tree(mem, head, skills, base)
+        return skills
+
+    def regions(self, mem):
+        def regions(pid):
+            for base in sorted(mem.blocks):
+                yield None, len(mem.blocks[base]), base, mem.blocks[base]
+        return regions
+
+    def search(self, mem):
+        from imagine_overlay import gear as GR, switches as SW
+        real = GR._regions
+        GR._regions = self.regions(mem)
+        self.addCleanup(setattr, GR, "_regions", real)
+        small = []
+        return SW.find_tree(0, mem, small), small
+
+    def remembered(self, spot):
+        """finds.json, as a dict (nothing written)."""
+        from imagine_overlay import finds
+        kept = {"switch skills": spot}
+        for name, fake in (("get", lambda pid, what, path=None: kept.get(what)),
+                           ("put", lambda pid, what, value, path=None: kept.__setitem__(what, value))):
+            real = getattr(finds, name)
+            setattr(finds, name, fake)
+            self.addCleanup(setattr, finds, name, real)
+        return kept
+
+    def test_a_tree_of_the_real_size_is_found(self):
+        mem = FakeTreeMemory()
+        self.big_tree(mem, 0x100000, 0x200000)
+        self.assertEqual(self.search(mem)[0], (0x100000, 150))
+
+    def test_a_small_look_alike_isnt_taken_and_is_looked_at_again_soon(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, SwitchSkills.SKILLS[:4], 0x200000)
+        found, small = self.search(mem)
+        self.assertIsNone(found)
+        self.assertEqual(small, [4])
+        s = SW.Switches(0, mem)
+        s.searching = True
+        s._search()
+        self.assertIsNone(s.head)
+        self.assertLess(s.search_at, time.monotonic() + SW.SMALL_RETRY + 1)      # (not the 5 minutes)
+
+    def test_the_small_one_is_passed_over_for_the_real_one(self):
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, SwitchSkills.SKILLS[:4], 0x200000)            # (seen first)
+        self.big_tree(mem, 0x500000, 0x600000)
+        self.assertEqual(self.search(mem)[0], (0x500000, 150))
+
+    def test_a_remembered_spot_holding_a_small_tree_isnt_taken(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        skill_tree(mem, 0x100000, SwitchSkills.SKILLS[:4], 0x200000)
+        self.remembered(0x100000)
+        self.assertIsNone(SW.Switches(0, mem)._kept())
+
+    def test_a_tree_whose_root_doesnt_lead_back_isnt_taken(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        self.big_tree(mem, 0x100000, 0x200000)
+        data = bytearray(mem.read(0x200000, 36))
+        data[4:8] = struct.pack("<I", 0x123450)                  # the root's parent isn't the end marker
+        mem.put(0x200000, data)
+        self.remembered(0x100000)
+        self.assertIsNone(SW.Switches(0, mem)._kept())
+
+    def test_the_remembered_spot_is_taken_while_it_is_the_table(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        self.big_tree(mem, 0x100000, 0x200000)
+        self.remembered(0x100000)
+        self.assertEqual(SW.Switches(0, mem)._kept(), (0x100000, 150))
+
+    def test_a_move_forgets_the_remembered_spot_and_logs_once_a_minute(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        self.big_tree(mem, 0x100000, 0x200000)
+        kept = self.remembered(0x100000)
+        s = SW.Switches(0, mem)
+        s.head, s.count = s._kept()
+        s._walk()
+        self.assertEqual(s.on(), [5485])
+        mem.put(0x100000, struct.pack("<3I", 0, 0, 0))               # the client reloaded its skills
+        with self.assertLogs("switches", "DEBUG") as logged:
+            self.assertEqual(s.on(), [])
+            for _ in range(50):                                        # (moving again and again)
+                s.head = 0x100000
+                s._moved("the skill table moved")
+        self.assertIsNone(kept["switch skills"])                      # (the next look is a real search)
+        self.assertEqual(sum(1 for line in logged.output if line.startswith("INFO")), 1)
+
+    def test_found_again_after_a_move(self):
+        from imagine_overlay import switches as SW
+        mem = FakeTreeMemory()
+        self.big_tree(mem, 0x100000, 0x200000)
+        self.remembered(0x100000)
+        s = SW.Switches(0, mem)
+        s.head, s.count = s._kept()
+        s._walk()
+        mem.blocks.clear()
+        self.big_tree(mem, 0x700000, 0x800000)                       # (the reloaded table, elsewhere)
+        self.assertEqual(s.on(), [])
+        _, _ = self.search(mem)                                       # (_regions over the new memory)
+        s.searching = True
+        s._search()
+        self.assertEqual((s.head, s.count), (0x700000, 150))
+        self.assertEqual(s.on(), [5485])
 
 
 class Tooltips(unittest.TestCase):

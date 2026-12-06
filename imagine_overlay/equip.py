@@ -28,10 +28,10 @@ import logging
 import struct
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import finds, pointer as P
-from .gear import SCAN_LOCK, _known_names, _regions
+from .gear import SCAN_LOCK, _known_names, _regions, parse as parse_durability
 
 log = logging.getLogger("equip")
 
@@ -41,6 +41,10 @@ VALUE_TYPE = 0x158EE68          # the worn-gear list's values' type (the game's 
 KEY_AT, TYPE_AT, INSTANCE_AT = 0x10, 0x14, 0x18
 RECORD_ITEM, RECORD_INSTANCE, RECORD_COUNT = 12, 16, 24    # in a bag record
 TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u16; 0: none)
+# In an item record: the item whose special effects (characteristics) a piece carries, set on a
+# fused piece (i32; -1: its own). BABEL's reader (client_reader.rs): the record's +48, from the item
+# number on; a bag record starts 12 bytes before that.
+SPECIAL_AT = 60
 # In an item record: 1 while the piece is worn (the game's E on it in the inventory), else 0 (seen
 # on two characters: set on exactly the pieces of their worn-gear lists). It tells an old worn-gear
 # list (left behind by re-entering the game: still readable, never updated) from the game's own.
@@ -186,8 +190,9 @@ def find_worn_head(pid, mem, instances, exclude=(), marks=None):
 
 @dataclass
 class Piece:
-    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone, and
-    whether it is worn (the game's E on it: WORN_MARK_AT)."""
+    """A bag item: its bag slot, item number, instance number, count, tarot and soul stone,
+    whether it is worn (the game's E on it: WORN_MARK_AT), the item whose characteristics it carries
+    (-1: its own; SPECIAL_AT) and whether it is broken (durability 0: it gives no bonuses)."""
     slot: int
     item: int
     instance: int
@@ -195,6 +200,8 @@ class Piece:
     tarot: int = 0
     soul: int = 0
     worn: bool = False
+    special: int = -1
+    broken: bool = False
 
 
 def marked(bag):
@@ -228,15 +235,25 @@ def read_bag(reads, mem):
         mem.read = plain
     out = {}
     for address in noted:
-        try:
-            raw = plain(address, SOUL_AT + 2)
-        except Exception:
+        raw = None
+        for size in (SPECIAL_AT + 4, SOUL_AT + 2):
+            try:
+                raw = plain(address, size)
+            except Exception:
+                continue
+            if raw is not None and len(raw) >= size:
+                break
+            raw = None
+        if raw is None:
             continue
         slot, _, again, item, instance = struct.unpack_from("<5I", raw)
         if slot == again and slot in held and held[slot][0] == item:
             tarot, soul = struct.unpack_from("<2H", raw, TAROT_AT)
+            special = struct.unpack_from("<i", raw, SPECIAL_AT)[0] if len(raw) >= SPECIAL_AT + 4 else -1
+            durability = parse_durability(raw)
             out[slot] = Piece(slot, item, instance, struct.unpack_from("<H", raw, RECORD_COUNT)[0] or 1,
-                              tarot, soul, raw[WORN_MARK_AT] == 1)
+                              tarot, soul, raw[WORN_MARK_AT] == 1, special,
+                              durability is not None and int(durability[0]) == 0)
     for slot, value in held.items():         # (a record not seen: still taken, never "free")
         if slot not in out:
             out[slot] = Piece(slot, value[0], 0, value[1] if len(value) > 1 else 1)

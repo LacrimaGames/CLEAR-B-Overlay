@@ -74,6 +74,8 @@ def main():
                     "--hidden-import=certifi",
                     "--add-data", f"{asset('places')};assets/places",        # the teleport hotbar's pictures
                     "--add-data", f"{asset('maps')};assets/maps",            # the zones' maps (stall map)
+                    "--add-data", f"{asset('guides')};assets/guides",        # the Dungeon Guide's guides
+                    "--add-data", f"{asset('megaten')};assets/megaten",      # BABEL's dungeon, quest and Digitalize data (MIT)
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
                     os.path.join(ROOT, "run.pyw")], check=True)

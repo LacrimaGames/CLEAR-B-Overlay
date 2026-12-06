@@ -29,7 +29,10 @@ import time
 
 log = logging.getLogger("switches")
 
-ANCHORS = (5001, 5538, 11131)      # skills in every character's tree: Agi, Lord of Armor, one more
+# Skills every character has: Basic Attack, Basic Guard, Basic Dodge. The tree holds only the
+# character's own skills (3,000-odd, not the same on two characters), so a skill some classes
+# never learn (Agi, Lord of Armor: used until 1.17.1) left it unfound for them.
+ANCHORS = (5401, 5416, 5504)
 NODE_SIZE = 36
 KEY, NUMBER, DATA, FLAG, ON = 12, 16, 24, 32, 33
 NAME_AT, ABOUT_AT, ICON_AT = 0x08, 0x24, 0x3C
@@ -37,6 +40,11 @@ MOST_SKILLS = 50_000
 SAMPLE = 24                 # entries checked when telling the right tree from the other
 SPAN_GAP = 4096             # entries closer than this are read together
 RETRY = 300                 # seconds before looking again when it wasn't found
+MIN_SKILLS = 100            # fewer entries: not the skill table (a character's has 3,000-odd; 2026-12-06:
+                            # a 4-entry look-alike at the remembered spot was taken and lost again for 27 min)
+SMALL_RETRY = 30            # seconds before looking again when only a too-small tree was seen (one being built?)
+MOVED_WAIT = 5              # seconds after the table moved before it is looked for again
+MOVED_LOG_EVERY = 60        # seconds between two "moved" lines in the log (the rest: debug)
 ABOUT_MOST = 400            # characters of the description kept (its first paragraph)
 
 
@@ -66,7 +74,9 @@ def looks_like_tree(m, head, count):
     """Whether `head` is the end marker of the skill tree with the switch bytes (not the other
     tree of the same skills, nor anything else)."""
     left, root, right = struct.unpack("<3I", m.read(head, 12))
-    if not root or root == head:
+    if not root or root == head or count < MIN_SKILLS:
+        return False
+    if struct.unpack("<I", m.read(root + 4, 4))[0] != head:     # (the root's parent is the end marker)
         return False
     seen, stack = 0, [root]
     while stack and seen < SAMPLE:
@@ -115,13 +125,14 @@ def count_entries(m, head):
     return n
 
 
-def find_tree(pid, m):
+def find_tree(pid, m, small=None):
     """(head, count) of the client's skill tree, or None. Slow: run it in the background.
 
     The tree's holder looks different from client to client, so the tree is found by its
-    entries instead: the entry of a skill every character has (Agi, Lord of Armor...): its
+    entries instead: the entry of a skill every character has (Basic Attack...: ANCHORS): its
     number twice, then two addresses later its data, which starts with the number too. Up from
-    there is the end marker; the other tree of the same skills is told apart by its bytes."""
+    there is the end marker; the other tree of the same skills is told apart by its bytes.
+    A tree with fewer than MIN_SKILLS entries isn't taken; its size goes in the list `small`."""
     from .gear import CHUNK, SCAN_LOCK, _regions
     patterns = [struct.pack("<II", n, n) for n in ANCHORS]
     tried = set()
@@ -141,6 +152,8 @@ def find_tree(pid, m):
                                     count = count_entries(m, head)
                                     if count and looks_like_tree(m, head, count):
                                         return head, count
+                                    if 0 < count < MIN_SKILLS and small is not None:
+                                        small.append(count)
                         except Exception:
                             pass
                     i = data.find(pattern, i + 4)
@@ -159,6 +172,8 @@ class Switches:
         self.skills = {}           # skill number -> (name, first paragraph, icon number)
         self.searching = False
         self.search_at = 0.0       # when to look (again)
+        self.moved_logged = 0.0    # when "the skill table moved" was last logged
+        self.moves = 0             # moves since then (logged with the next line)
         self.lock = threading.Lock()
 
     def _kept(self):
@@ -180,9 +195,10 @@ class Switches:
         from . import finds
         started = time.monotonic()
         found = self._kept()
+        small = []
         if found is None:
             try:
-                found = find_tree(self.pid, self.m)
+                found = find_tree(self.pid, self.m, small)
             except Exception as e:
                 found = None
                 log.debug("switch skill search failed: %s", e)
@@ -193,9 +209,10 @@ class Switches:
                 self.head, self.count = found
                 self._walk()
             else:
-                self.search_at = time.monotonic() + RETRY
+                self.search_at = time.monotonic() + (SMALL_RETRY if small else RETRY)
             self.searching = False
-        log.info("switch skills: %s (%.0f s)", f"table found, {found[1]} skills" if found else "table not found",
+        log.info("switch skills: %s (%.0f s)", f"table found, {found[1]} skills" if found else
+                 "table not found" + (f" (only a tree of {max(small)} entries)" if small else ""),
                  time.monotonic() - started)
 
     def _walk(self):
@@ -244,9 +261,26 @@ class Switches:
                         i += 1
                 return out
             except Exception as e:           # the client reloaded its skills: look again
-                log.info("switch skills: %s; looking again", e)
-                self.head, self.entries, self.spans = None, [], []
+                self._moved(e)
                 return []
+
+    def _moved(self, why):
+        """The table isn't where it was: forget it, and the spot remembered for it (finds.json:
+        it would only be taken again), and look again shortly. Logged at most once a minute."""
+        from . import finds
+        self.head, self.entries, self.spans = None, [], []
+        self.search_at = time.monotonic() + MOVED_WAIT
+        try:
+            finds.put(self.pid, "switch skills", None)
+        except Exception:
+            pass
+        self.moves += 1
+        if time.monotonic() - self.moved_logged >= MOVED_LOG_EVERY:
+            more = f" ({self.moves - 1} more time(s) since the last line)" if self.moves > 1 else ""
+            log.info("switch skills: %s; looking again%s", why, more)
+            self.moved_logged, self.moves = time.monotonic(), 0
+        else:
+            log.debug("switch skills: %s; looking again", why)
 
     def skill(self, number):
         """(name, short description, icon number) of skill `number`, read once."""

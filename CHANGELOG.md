@@ -3,6 +3,128 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.18.1-wine.1 (pre-release, for testing through Wine)
+
+Everything in 1.18.1, with 1.16.0-wine.1's Wine changes: in Wine mode the overlays hide
+see-through instead of being taken off the screen (now also the Digitalize info panel and the
+Take picture button), and overlay.log notes each time one hides or shows.
+
+## 1.18.1
+
+- **Less CPU**: the app looked through all of the game's windows every 3 seconds for each game
+  window you hadn't opened yet (the Material Tank, Disassembly, the bazaar's and the depository's),
+  0.2 to 0.4 seconds a time. Now every 30 seconds, with the newest ones still checked every 3
+  seconds, so a window you open is found as quickly as before. Measured: about 40% of one CPU
+  core down to 25%.
+- **Dashboard**: your demon plays at full speed while the Dashboard has the focus, at 10 frames a
+  second (at the same speed, a little less smooth) while another window has it, on a second
+  monitor say, and not at all while it can't be seen (minimized, or behind the game).
+- **The loading message** is a round badge now, *CLEAR-B Starting Up...* with a ring turning
+  around it, at the bottom right of the game window instead of in its middle.
+- Fixed: **Store in tank** stopped with "see overlay.log" when one read of your bag came out
+  wrong while the game changed it (in a fight, say). Such a read is made again now; only a bag
+  that can't be read for 5 seconds stops it, with *your bag can't be read*.
+- Fixed: after re-entering the game, **switch skills** could take a small look-alike of the skill
+  table and lose it again, over and over (no switches shown, and the log filled up); it also
+  slowed down the other searches. A table has to be the real size now, a remembered place that
+  moves is forgotten, and it is logged at most once a minute.
+- Fixed: **Quick equip** said *the Item Depository List's Close button isn't there* when the button
+  showed a moment late, and *box ... didn't open* when the game took more than 3 seconds; it waits
+  up to 1.5 and 5 seconds now.
+
+## 1.18.0
+
+- **Dungeon Guide** (Tools, Dungeon Guide; on at first, for all characters): when you enter a
+  dungeon, a guide opens over the game with what BABEL's database knows of it (MegaTen Player
+  Tools by Rubito, MIT licence): its mechanics step by step, each boss and enemy with the game's
+  picture of it and its affinities in colour, the boss chest and the drops, and your own guide
+  for it if you made one. Up to three tabs: **Guide**, **Routes** (route pictures players made; a
+  click opens one big, ‹ › go to the others) and **Drops** (the game's pictures of what drops,
+  with the chance under each). Click a line to open or close it; **–** folds it to its header (it
+  pulses gold for a new dungeon while folded), ‹ › go through your guide's floors, and it goes
+  away when you leave the dungeon. It shows once a run and once for both clients, and again on a
+  new floor only if that floor has something of its own. *Don't show for this dungeon again*
+  stops it for that dungeon (**Show them again** brings them back). Reading only: it reads which
+  room your character is in.
+- **Your own guides** (Tools, Dungeon Guide, **New guide** / **Edit**): a dungeon's guide floor
+  by floor: a route to follow (paste the steps), a map picture (Add image, Screenshot or Paste;
+  click on it to put the step numbers on it), the bosses and the loot table. **The floor I'm on**
+  reads which floor you stand on. **Import** and **Export** move a guide as one file, to send or
+  take in; **Show the pop-up** shows it over the game as it will look.
+- **Quest tracker** (on at first, per character; its switch is on Tools, Dungeon Guide): your
+  quests in progress over the game, read from the game every few seconds (reading only), the
+  ones with something to do where you are first, marked *here*. Click a quest for its current
+  step from BABEL's quest guide: the goals with your kill counts, who to talk to and where (with
+  their face), the answers to pick; items to farm in gold, items to bring in violet. *Hide this
+  quest* moves it to Hidden. It starts folded to its header (**+** opens it); its ⚙ has its width,
+  text size and switch.
+- **Digitalize info** (Overlays, General, Tooltips: *Show Digitalize info when pointing at a
+  demon*; on): point at a demon in the game's DIGITALIZE SYSTEM window, and a panel right under
+  that window (in place of the game's tooltip) shows the demon's family, alignment and level; the
+  Digitalize mode (Artisan, or Novice for a demon that isn't Mitama-fused); your level in its
+  family; whether you can digitalize with it or what's still missing; and how long it would last,
+  with what adds to it: your learned assists, your gear's Digitalize Duration and your Beef Bowl.
+  The gear's Digitalize Duration is read from what you wear (characteristics, appearance bonuses,
+  sets, tarots and soul stones; BABEL's gear data), so a swap with the Gear Swapper counts right
+  away; *Your gear's Digitalize Duration* (per character) is used only when it can't be read. The
+  Beef Bowl's +100% adds to the gear's percentage, as the game's timer does.
+- **Four new Dashboard themes**: *Club Horai*, *Church of the Messiah*, *Gaian Temple* and
+  *Protopia*.
+- **Record demon** (Dashboard): summon your demon and open its Information window on the Status
+  tab; the app records it for 8 seconds, 30 frames a second, keeps the smoothest loop in it (no
+  jump where it starts over) and plays it on the banner, with its name, level and family.
+  Reading only: it copies the game window, as for the picture.
+- **Demon layout** (Settings, Dashboard, next to Theme): how the banner arranges your picture and
+  the demon: *Beside you* (as before), *Guardian* (the demon tall behind you, glowing), *Close-up*
+  (you from head to waist, the demon looming behind), *On the right side* (the demon at the
+  banner's other end), *Back to back* (both full height, the demon turned away) or *Spirit* (the
+  demon large and see-through behind you).
+- **Pose for your picture**: **Refresh picture** puts a **Take picture** button under the game's
+  Information window. Turn your character with the mouse on the VA Costume tab, then press it.
+  A character's first picture is still taken by itself; after that, opening Status no longer
+  replaces it: only the button does. Refresh picture waits 5 minutes for it.
+- The durability overlay's list opens with **+** and folds with **–**, as the quest tracker and
+  the Dungeon Guide do.
+- **Starts in under a second** instead of about 12: the app window's help texts made it lay
+  itself out some 180 times before it showed. Pages opened for the first time open faster too.
+- **The first look at the game is twice as fast, without the stutters every 10 minutes**: the
+  Material Tank, Disassembly, bazaar and depository windows were each looked for through all of
+  the game's windows on their own; they now share one look per client.
+- **The overlays stay smooth while the app searches the game in the background** (the tank, your
+  quests, the Digitalize levels, the bazaar) and while a demon recording is cut out: those
+  searches made every overlay wait for them, up to a second at a time.
+- **The Dashboard no longer freezes** when its demon loads or the Demon layout changes (3 seconds
+  before): the frames load a few at a time, and the demon shows sooner.
+- Fixed: **skill cooldowns couldn't be added** for some characters (*Can't add skills since list
+  not loaded*): the app found the skill table by skills not every class learns (Agi, Lord of
+  Armor); now it uses Basic Attack, Basic Guard and Basic Dodge, which every character has.
+
+## 1.17.1
+
+- **Store in Tank skips a full item at once**: when the tank holds the most of an item, the
+  character still casts the storing and the stack stays; it's skipped right after that cast
+  (about 1 s) instead of after a 3 to 5 s wait. A double click that starts no cast at all is
+  still given once more, then skipped.
+
+## 1.17.0
+
+- **Teleport groups** (Teleporter tab, *Group my places*; off at first, per character): sort your
+  places into groups, each a bar of its own over the game, with a name and/or an icon in its
+  header instead of TELEPORT (a castle, house, tree, skull, star or flag, or a picture of your
+  own: Add image or Screenshot), and its pictures in one row or one column. Places in no group
+  stay on the usual Teleport bar. Each bar is dragged on its own; they share the picture size.
+  Drag a place in the tab's list onto a group (or out of every group) to move it.
+- **Refresh speed** (Overlays, General, All overlays; Normal at first): a slider with three
+  stops, *Slow / Stable*, *Normal* and *Fast*, for how often the overlays follow the game, read
+  your buffs, target, party and durability, look at the target's cast (20, 30 or 60 times a
+  second) and check whether you talk to an NPC. A slow PC still slows them down by itself.
+- **The overlays hide sooner in a conversation**: the check whether you talk to an NPC or trade
+  runs on its own, about 3 times as often as before even on Normal, instead of with the reads
+  every half second.
+- **Smoother enemy cast bars**: your buffs, target, party and durability are read one at a time,
+  a moment apart, and two clients don't read in the same moment, so no long pause holds up the
+  cast bar; the cast loop looks for a new target every second time and reads the cast every
+  time.
 ## 1.16.0-wine.1 (pre-release, for testing through Wine)
 
 Everything in 1.16.0, plus the Wine pre-release's changes from 1.14.3-wine.1, and:

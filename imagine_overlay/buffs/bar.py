@@ -13,7 +13,6 @@ from .. import cooldowns as CD
 from ..overlays.floating import COLORS, Floating, seconds_text, warn_colors
 from .presets import in_rotation
 
-GLOW_BELOW = 3.0          # seconds: a short buff blinks at first (its own setting: short_critical_seconds)
 SOON = 3.0                # seconds: a skill's cooldown is nearly over (orange)
 PAD, GAP = 6, 8
 

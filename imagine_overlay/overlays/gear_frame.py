@@ -1,5 +1,6 @@
 """The equipment durability overlay: one line like the game's own ("Equipment Durability (80%)");
-its ▾ opens every item with a durability, worst first, as "name  current / maximum".
+its + opens every item with a durability, worst first, as "name  current / maximum" (– while
+open: the same buttons as the quest tracker and the Dungeon Guide).
 
 Once a piece's durability falls to its threshold (gear.warn_at: set in the Repair tab), the line
 turns into a blinking warning, "Warning: Grid Top at 7 / 30", and the piece shows in red. The
@@ -31,7 +32,7 @@ class GearFrame(Floating):
         self.ammo = []               # bullets and the like that expire (listed apart, by days left)
         self.waiting = True          # the first read hasn't come back yet
         self.read_at = 0.0
-        # the ▾ at the left of the line opens and closes the list of pieces (a quick panel, like
+        # the + at the left of the line opens and closes the list of pieces (a quick panel, like
         # the ⚙'s; a click into the game closes it too): a button drawn in the line (buttons.py)
 
     def enabled(self):
@@ -55,7 +56,8 @@ class GearFrame(Floating):
         self.zones["arrow"] = (x, y, x + GEAR, y + GEAR)
         low = GR.low(self.items, self.settings()) and not self.blink_off()
         c.create_rectangle(x, y, x + GEAR - 1, y + GEAR - 1, fill=LOW_BG if low else COLORS["bg"], outline="")
-        c.create_text(x + GEAR // 2, y + GEAR // 2, text="▾", font=("Segoe UI Symbol", 11),
+        c.create_text(x + GEAR // 2, y + GEAR // 2, text="–" if self.overlay.panel_is("gear_list") else "+",
+                      font=("Segoe UI", 11, "bold"),
                       fill=T.ACCENT_HI if self.button_colors("arrow", "gear_list") else "#c9a24a")
 
     def pressed(self, name):

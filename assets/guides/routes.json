@@ -1,0 +1,284 @@
+{
+ "dungeons": [
+  {
+   "dungeon": "Nakano Underground Ruins (Gold)",
+   "pictures": [
+    {
+     "file": "nakano_gold_01.png",
+     "caption": "Normal run: the ways to lower the blocks (for the siders)",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_02.png",
+     "caption": "Normal run, 1 – 1st floor: each sider's 8 groups of mobs",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (picture shared by Ink, from jimmuy's guide)"
+    },
+    {
+     "file": "nakano_gold_03.png",
+     "caption": "Normal run, 2 – 2nd floor: the 3 switches that charge Fuhito's Branch",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_04.png",
+     "caption": "Normal run, 3 – 1st floor's 2nd passage",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_05.png",
+     "caption": "Normal run, 4 – 3rd floor: clear the last room before the teleporter",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_06.png",
+     "caption": "Normal run, 5 – 1st floor's 3rd passage: kill the green areas",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_07.png",
+     "caption": "Normal run, 6 – 4th floor (the charge floor)",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_08.png",
+     "caption": "Normal run, 7 – 1st floor's 4th passage, then north to the 5th floor",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_09.png",
+     "caption": "Moonstone run: both switches, then the central area",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (method from jimmuy's guide)"
+    },
+    {
+     "file": "nakano_gold_10.png",
+     "caption": "Fast half skips, 1 – 1st floor's 1st passage",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (fast half skips: jimkana aka gegrirr)"
+    },
+    {
+     "file": "nakano_gold_11.png",
+     "caption": "Fast half skips, 2 – 3rd floor's 1st passage",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (fast half skips: jimkana aka gegrirr)"
+    },
+    {
+     "file": "nakano_gold_12.png",
+     "caption": "Fast half skips, 3 – the west and east teleporters",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (fast half skips: jimkana aka gegrirr)"
+    },
+    {
+     "file": "nakano_gold_13.png",
+     "caption": "Fast half skips, 4 – the charge floor",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (fast half skips: jimkana aka gegrirr)"
+    },
+    {
+     "file": "nakano_gold_14.png",
+     "caption": "Fast half skips, 5 – 1st floor's 3rd passage",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka (fast half skips: jimkana aka gegrirr)"
+    },
+    {
+     "file": "nakano_gold_15.png",
+     "caption": "5th floor: the switches, then the boss room",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_16.png",
+     "caption": "5th floor: its switches charge Fuhito's Branch too",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_17.png",
+     "caption": "Boss room: True Xuan Wu",
+     "by": "The Ultimate Nakano Ruins Gold Guide by FireVodka"
+    },
+    {
+     "file": "nakano_gold_18.png",
+     "caption": "The 4 blocks",
+     "by": "A player's picture (author not named)"
+    }
+   ]
+  },
+  {
+   "dungeon": "Nakano Underground Ruins (Silver)",
+   "pictures": [
+    {
+     "file": "nakano_silver_01.png",
+     "caption": "Normal map, floor 1",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_02.png",
+     "caption": "Normal map, floor 2",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_03.png",
+     "caption": "Normal map, floor 3",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_04.png",
+     "caption": "Normal map, floor 4",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_05.png",
+     "caption": "Alternate map, floor 1",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_06.png",
+     "caption": "Alternate map, floor 2",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_07.png",
+     "caption": "Alternate map, floor 3",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_08.png",
+     "caption": "Alternate map, floor 3: if you fell off the wrong edge",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_09.png",
+     "caption": "Alternate map, floor 3: running solo",
+     "by": "A player's picture (author not named)"
+    },
+    {
+     "file": "nakano_silver_10.png",
+     "caption": "Alternate map, floor 4",
+     "by": "A player's picture (author not named)"
+    }
+   ]
+  },
+  {
+   "dungeon": "Shinagawa Catacombs (Gold)",
+   "pictures": [
+    {
+     "file": "shinagawa_gold_01.png",
+     "caption": "Entrance floor",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_02.png",
+     "caption": "Map layout 1",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_03.png",
+     "caption": "Map layout 2",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_04.png",
+     "caption": "SAM floor",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_05.png",
+     "caption": "Map layout 3",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_06.png",
+     "caption": "Map layout 4",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    },
+    {
+     "file": "shinagawa_gold_07.png",
+     "caption": "SAM floor, part 2",
+     "by": "Shinagawa Catacombs Samael Guide by Kye"
+    }
+   ]
+  },
+  {
+   "dungeon": "Kagurazaka Zhu Que Cavern (Gold)",
+   "pictures": [
+    {
+     "file": "zhuque_gold_01.png",
+     "caption": "True run: the teleporter and its floors",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Gold) (author not named)"
+    },
+    {
+     "file": "zhuque_gold_02.png",
+     "caption": "False run: floors 3 and 4",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Gold) (author not named)"
+    },
+    {
+     "file": "zhuque_gold_03.png",
+     "caption": "The waves: clear the rooms 2x, 1x, 1x",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Gold) (author not named)"
+    },
+    {
+     "file": "zhuque_gold_04.png",
+     "caption": "Boss room: Susano-o",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Gold) (author not named)"
+    },
+    {
+     "file": "zhuque_gold_05.png",
+     "caption": "Map 1",
+     "by": "Zhu Que Gold maps (author not named)"
+    },
+    {
+     "file": "zhuque_gold_06.png",
+     "caption": "Map 2",
+     "by": "Zhu Que Gold maps (author not named)"
+    },
+    {
+     "file": "zhuque_gold_07.png",
+     "caption": "Map 3",
+     "by": "Zhu Que Gold maps (author not named)"
+    }
+   ]
+  },
+  {
+   "dungeon": "Kagurazaka Zhu Que Cavern (Bronze)",
+   "pictures": [
+    {
+     "file": "zhuque_bronze_01.png",
+     "caption": "1st floor",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Bronze) (author not named)"
+    },
+    {
+     "file": "zhuque_bronze_02.png",
+     "caption": "2nd floor (it has 2 layouts)",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Bronze) (author not named)"
+    },
+    {
+     "file": "zhuque_bronze_03.png",
+     "caption": "Boss room",
+     "by": "A handy guide to Kagurazaka Suzaku Zhu Que Cavern (Bronze) (author not named)"
+    }
+   ]
+  },
+  {
+   "dungeon": "Old Ichigaya Camp (Gold)",
+   "pictures": [
+    {
+     "file": "ichigaya_gold_01.png",
+     "caption": "4-Kings: the buttons, the HDDs and the elevator",
+     "by": "Ichi Gold 4-Kings, a lazy and simple guide by Zeratica"
+    }
+   ]
+  },
+  {
+   "dungeon": "Diaspora Suginami",
+   "pictures": [
+    {
+     "file": "diaspora_suginami_01.png",
+     "caption": "Quick guide: the towers A to E",
+     "by": "Suginami Diaspora Quick Guide by Darkpawra"
+    }
+   ]
+  },
+  {
+   "dungeon": "Ueno Mirage (Gold)",
+   "pictures": [
+    {
+     "file": "ueno_gold_01.png",
+     "caption": "False run pictograph guide",
+     "by": "A player's picture (author not named)"
+    }
+   ]
+  }
+ ]
+}

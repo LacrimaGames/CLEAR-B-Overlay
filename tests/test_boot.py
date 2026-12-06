@@ -97,7 +97,8 @@ class Message(unittest.TestCase):
         s.show()
         root.update()
         texts = [s.canvas.itemcget(i, "text") for i in s.canvas.find_all() if s.canvas.type(i) == "text"]
-        self.assertTrue(any(t.startswith("Booting CLEAR-B and loading overlays") for t in texts))
+        self.assertIn("CLEAR-B", texts)
+        self.assertTrue(any(t.startswith("Starting Up") for t in texts))
         self.assertTrue(s.visible)
         s.hide()
         self.assertFalse(s.visible)
@@ -126,10 +127,31 @@ class Message(unittest.TestCase):
         self.assertIn(SP.DEPOSITORY_SUB, texts)
         self.assertEqual(len(images), 1)
         self.assertGreaterEqual(int(s.canvas.cget("height")), 61)    # (the picture fits)
+        self.assertLessEqual(int(s.canvas.cget("height")), SP.SIZE)    # (in the round badge)
         s.waiting_for_depository(False)
         texts, images = drawn()
-        self.assertIn(SP.SUB, texts)
+        self.assertTrue(any(t.startswith(SP.SUB) for t in texts))
         self.assertEqual(images, [])
+
+    def test_a_round_badge_at_the_bottom_right_of_the_game(self):
+        import tkinter as tk
+        from imagine_overlay.overlays import splash as SP
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        real = SP.client_origin_and_size
+        SP.client_origin_and_size = lambda hwnd: (-4000, -4000, 1000, 800)     # off screen
+        self.addCleanup(setattr, SP, "client_origin_and_size", real)
+        s = SP.Splash(types.SimpleNamespace(root=root), types.SimpleNamespace(hwnd=0))
+        self.addCleanup(s.close)
+        s.show()
+        root.update()
+        x, y = s.top.winfo_x(), s.top.winfo_y()
+        self.assertEqual((x, y), (-4000 + 1000 - SP.SIZE - SP.CORNER_GAP, -4000 + 800 - SP.SIZE - SP.CORNER_GAP))
+        self.assertEqual((int(s.canvas.cget("width")), int(s.canvas.cget("height"))), (SP.SIZE, SP.SIZE))
+        kinds = [s.canvas.type(i) for i in s.canvas.find_all()]
+        self.assertIn("oval", kinds)
+        self.assertIn("arc", kinds)                                           # (the turning ring)
 
 
 if __name__ == "__main__":

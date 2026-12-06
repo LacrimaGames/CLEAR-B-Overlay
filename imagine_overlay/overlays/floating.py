@@ -15,7 +15,7 @@ import time
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import client_origin_and_size, hide_overlay, move_window, overlay_style, show_overlay
+from ..winutil import client_origin_and_size, hide_overlay, move_window, show_overlay
 from ..buffs.presets import BUNDLES, pick
 from . import placing as PL
 from .buttons import HasButtons
@@ -31,7 +31,9 @@ COLORS = {"bg": "#0b1118", "border": "#2a3a48", "head": "#7f93a3", "text": "#f2f
           "shadow": "#000000", "ok": "#5fb0e0", "glow": "#ff4b3e", "off": "#3a4550", "unlocked": "#5fb0e0",
           "hp": "#2a8a4c", "hp_low": "#b8352c", "mp": "#3f7fd0", "bar_bg": "#1a222a", "mine": "#c9a0ff",
           "debuff": "#c0392b", "reflect": "#ff5a4e", "weak": "#5fd08a",
-          "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0"}
+          "reflect_bg": "#b8261d", "drain_bg": "#7a2fb0",
+          # the Dungeon Guide's affinities: weak (above), resists, null, reflects and absorbs
+          "resist": "#e8d44d", "null": "#f0a040", "absorb": "#ff7066"}
 HEAD = {"family": "Segoe UI"}     # the headings' font family (look.py: a Dashboard theme's, or this)
 BADGES = {"on": False}            # colour-blind mode (look.py): a letter tag on every icon
 
@@ -291,8 +293,16 @@ class Floating(HasButtons):
 
     # ------------------------------------------------------------ placing
 
+    def saved_position(self):
+        """Its kept [dx, dy] (a teleport group's is in its group: hotbar.GroupBar)."""
+        return self.settings()[self.position_key]
+
+    def keep_position(self, offset):
+        self.settings()[self.position_key] = offset
+
     def _offset(self):
-        return PL.sane(self.settings()[self.position_key]) or self.default
+        saved = self.saved_position() if hasattr(self, "saved_position") else self.settings()[self.position_key]
+        return PL.sane(saved) or self.default
 
     below = 0                  # pixels drawn below its usual size for now (it grows downward, keeping its place)
 
@@ -332,8 +342,12 @@ class Floating(HasButtons):
             return
         ox, oy, cw, ch = game
         x, y = self.dragged_to
-        self.settings()[self.position_key] = PL.anchored_offset(
+        offset = PL.anchored_offset(
             self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
+        if hasattr(self, "keep_position"):
+            self.keep_position(offset)
+        else:
+            self.settings()[self.position_key] = offset
         self.app.save_settings()
 
     # ------------------------------------------------------------ its buttons (buttons.py)
@@ -403,13 +417,20 @@ class Floating(HasButtons):
             self.hits = [(x0, y0 + HEAD_H, x1, y1 + HEAD_H, *rest) for x0, y0, x1, y1, *rest in self.hits]
             c.create_rectangle(0, 0, w - 1, HEAD_H, fill=COLORS["bg"],
                                outline=COLORS["unlocked"] if unlocked else COLORS["border"])
-            name = self.title.split(": ")[-1].upper() + ("  ·  drag" if unlocked else "")
-            c.create_text(6, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), w - GEAR - 14), anchor="w",
-                          fill=COLORS["head"], font=self.head_font())
+            self.paint_head(c, w, unlocked)
         self.zones = {}
         self.paint_buttons(c, w)
         c.finish()
         return w, h
+
+    def head_name(self):
+        return self.title.split(": ")[-1].upper()
+
+    def paint_head(self, c, w, unlocked, left=6):
+        """The header's name (from `left`), cut to fit before the ⚙."""
+        name = self.head_name() + ("  ·  drag" if unlocked else "")
+        c.create_text(left, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), w - GEAR - 8 - left), anchor="w",
+                      fill=COLORS["head"], font=self.head_font())
 
     # ------------------------------------------------------------ tooltips
 
