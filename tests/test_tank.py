@@ -84,6 +84,73 @@ class Disassembling(unittest.TestCase):
         self.assertIsNone(search.find())
 
 
+class WindowSearch(unittest.TestCase):
+    """A game window the game hasn't made yet (never opened): all controls (0.2-0.4 s on a real
+    client) aren't searched again every few seconds; new controls are still looked at, so the
+    window is found soon after the game makes it."""
+
+    CLS = 0x1234567
+
+    def setUp(self):
+        import types
+        from imagine_overlay import safety as S
+        self.controls = {1: "bar", 2: "inventory", 5: "chat"}
+        self.shown = set()
+        self.listings = 0
+        reads = types.SimpleNamespace(find_control=lambda n: self.controls.get(n),
+                                      shown=lambda c: c in self.shown)
+        client = types.SimpleNamespace(reads=reads)
+        w = TK.GameWindow(client)
+        w.window_class = self.CLS
+        w._describe = lambda c: f"{c} (class {self.CLS:#x})" if c.startswith("tank") else f"{c} (class 0x1)"
+        self.w = w
+        real = S.controls
+
+        def counted(g):
+            self.listings += 1
+            return iter(sorted(self.controls.items()))
+        S.controls = counted
+        self.addCleanup(setattr, S, "controls", real)
+        self.clock = [1000.0]
+        real_now = TK.time.monotonic
+        TK.time.monotonic = lambda: self.clock[0]
+        self.addCleanup(setattr, TK.time, "monotonic", real_now)
+
+    def tick(self, seconds):
+        self.clock[0] += seconds
+        return self.w.window()
+
+    def test_not_searched_through_every_few_seconds(self):
+        self.assertIsNone(self.w.window())
+        self.assertEqual(self.listings, 1)
+        for _ in range(9):                                     # 27 s
+            self.assertIsNone(self.tick(TK.LOOK_AGAIN))
+        self.assertEqual(self.listings, 1)
+        self.tick(TK.NOT_FOUND_AGAIN)
+        self.assertEqual(self.listings, 2)
+
+    def test_a_window_made_later_is_found_within_seconds(self):
+        self.assertIsNone(self.w.window())
+        self.controls[6] = "tank window"                       # opened: the game makes it
+        self.shown.add("tank window")
+        self.assertIsNone(self.tick(1))                        # (looked at again after LOOK_AGAIN)
+        self.assertEqual(self.tick(TK.LOOK_AGAIN), "tank window")
+        self.assertEqual(self.listings, 1)
+
+    def test_a_window_made_under_an_old_number_is_found_by_the_next_search(self):
+        self.assertIsNone(self.w.window())
+        self.controls[3] = "tank window"                       # (a number freed earlier)
+        self.shown.add("tank window")
+        self.assertEqual(self.tick(TK.NOT_FOUND_AGAIN), "tank window")
+
+    def test_nothing_listed_yet_is_tried_again_soon(self):
+        self.controls.clear()                                  # (the game still loading)
+        self.assertIsNone(self.w.window())
+        self.controls[6] = "tank window"
+        self.shown.add("tank window")
+        self.assertEqual(self.tick(TK.LOOK_AGAIN), "tank window")
+
+
 class Pages(unittest.TestCase):
     def test_by_item_number_ten_to_a_page(self):
         names = {38172: "Yagiya's Report", 38002: "White String", 21983: "Frenzied Program"}

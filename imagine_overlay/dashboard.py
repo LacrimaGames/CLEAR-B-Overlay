@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from . import layouts as LY
 from . import portrait
 from . import theme as T
+from . import winutil as WU
 from .buffs import presets as P
 from .buffs import status as B
 from .buffs.bar import in_list, on_bar
@@ -87,6 +88,9 @@ PORTRAIT_H = 246                     # rows of the picture shown (head to about 
 BEHIND = ("guardian", "close_up", "back", "spirit")   # layouts with the demon behind the picture
 KEEP = 3                             # layouts' Tk images kept (the one drawn, "Beside you", one more)
 LOAD_EACH, LOAD_EVERY = 4, 15        # frames turned into Tk images at a time, and milliseconds between
+BACK_FPS = 10                        # the demon's frames a second while another window has the focus
+VIEW_CHECK = 0.5                     # seconds between two looks at whether the demon can be seen
+HIDDEN_WAIT = 500                    # ms between those looks while it can't (nothing drawn meanwhile)
 PAD = 18
 
 
@@ -113,6 +117,8 @@ class Dashboard:
         self.demon_item = None            # its image on the canvas, while drawn
         self.demon_i = 0                  # the frame shown
         self.demon_job = None             # the next frame's after()
+        self.demon_t0 = time.monotonic()  # when its loop started (the frame shown follows the clock)
+        self.view, self.view_at = "front", 0.0   # whether the demon can be seen (_view), and when looked
         self.layout_tk = {}               # key -> {"player", "frames", "fps", "glow", "glow_pad"} (None: couldn't)
         self.preparing = set()            # the keys of the layouts being made in a thread
         self.loading = None               # {"key", "pngs", "ready"}: the frames being turned into Tk images
@@ -327,23 +333,68 @@ class Dashboard:
             except tk.TclError:
                 pass
 
-    def _animate(self):
+    def _animate(self, view="front"):
         if self.demon_job is None and self.demon:
-            self.demon_job = self.canvas.after(int(1000 / self.demon[2]), self._step)
+            fps = self.demon[2] if view == "front" else min(self.demon[2], BACK_FPS)
+            self.demon_job = self.canvas.after(int(1000 / fps), self._step)
+
+    def _view(self):
+        """"front": the Dashboard has the focus; "back": it can be seen, another window has the
+        focus (on a second monitor, say): the demon at BACK_FPS; "hidden": minimized, or the
+        demon covered by other windows (the game in front of it): no frames drawn at all. Looked
+        at every VIEW_CHECK seconds."""
+        now = time.monotonic()
+        if now - self.view_at < VIEW_CHECK:
+            return self.view
+        self.view_at = now
+        try:
+            top = WU.toplevel_hwnd(self.canvas.winfo_toplevel())
+            if not WU.on_screen(top):
+                view = "hidden"
+            elif WU.in_front(top):
+                view = "front"
+            else:
+                view = "hidden" if WU.covered_share(self._demon_area(), WU.windows_above(top, os.getpid()),
+                                                    grid=(8, 6)) >= 1.0 else "back"
+        except Exception as e:                    # (can't tell: drawn as before)
+            log.debug("dashboard: can't tell whether the demon is seen: %s", e)
+            view = "front"
+        self.view = view
+        return view
+
+    def _demon_area(self):
+        """The demon's (x, y, width, height) on the screen, the part the page shows (it scrolls)."""
+        c = self.canvas
+        x0, y0, x1, y1 = c.bbox(self.demon_item)
+        cx, cy = c.winfo_rootx(), c.winfo_rooty()
+        fx, fy = self.frame.winfo_rootx(), self.frame.winfo_rooty()
+        l, t = max(cx + x0, fx), max(cy + y0, fy)
+        r = min(cx + x1, fx + self.frame.winfo_width())
+        b = min(cy + y1, fy + self.frame.winfo_height())
+        return l, t, max(0, r - l), max(0, b - t)
 
     def _step(self):
-        """The demon's next frame, while it is drawn and the page is shown (refresh starts it again)."""
+        """The demon's next frame, while it is drawn and the page is shown (refresh starts it
+        again). The frame follows the clock, so the loop runs at its speed at fewer frames a
+        second too; none are drawn while it can't be seen."""
         self.demon_job = None
         if not self.demon or self.demon_item is None:
             return
         try:
             if not self.frame.winfo_ismapped():
                 return
-            self.demon_i = (self.demon_i + 1) % len(self.demon[1])
-            self.canvas.itemconfigure(self.demon_item, image=self.demon[1][self.demon_i])
+            view = self._view()
+            if view == "hidden":
+                self.demon_job = self.canvas.after(HIDDEN_WAIT, self._step)
+                return
+            frames = self.demon[1]
+            i = int((time.monotonic() - self.demon_t0) * self.demon[2]) % len(frames)
+            if i != self.demon_i:
+                self.demon_i = i
+                self.canvas.itemconfigure(self.demon_item, image=frames[i])
         except tk.TclError:
             return
-        self._animate()
+        self._animate(view)
 
     def _head(self, t, text):
         return text.upper() if t.upper else text
@@ -502,7 +553,7 @@ class Dashboard:
             key = self._layout_key(lay, t, d)
             if not self.demon or self.demon[0] != key:
                 self.demon = (key, frames, ready["fps"])
-                self.demon_i = 0
+                self.demon_i, self.demon_t0 = 0, time.monotonic()
         dw, dh = (frames[0].width(), frames[0].height()) if frames else (0, 0)
         spot = LY.place(lay, w, PAD + 8, pw, ph, dw, dh)
         self.demon_item = None

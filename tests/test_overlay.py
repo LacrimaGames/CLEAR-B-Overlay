@@ -947,6 +947,8 @@ class Dashboard(unittest.TestCase):
         self.assertEqual((images[0].width(), images[0].height()), (4, 134))   # (400 high: a third)
         board.demon = ("key", images, 12)
         board.demon_item = board.canvas.create_image(0, 0, image=images[0])
+        board.demon_t0 = __import__("time").monotonic() - 0.1                               # (a tenth of a second in)
+        board._view = lambda: "front"                                         # (the Dashboard in front)
         board._step()
         self.assertEqual(board.demon_i, 1)
         self.assertIsNotNone(board.demon_job)                                 # (next frame booked)

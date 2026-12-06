@@ -212,6 +212,87 @@ class DashboardLayout(unittest.TestCase):
             board.canvas.after_cancel(board.demon_job)
 
 
+class DemonFrames(unittest.TestCase):
+    """The demon on the Dashboard's banner: all its frames while the Dashboard has the focus, fewer
+    while another window has it (a second monitor), none while it can't be seen (minimized, or
+    the game in front of it); at its speed either way (2026-12-06: the loop kept drawing at 30
+    frames a second behind the game, about half the app's CPU)."""
+
+    class Canvas:
+        def __init__(self):
+            self.after_calls, self.shown = [], []
+
+        def after(self, ms, fn):
+            self.after_calls.append(ms)
+            return "job"
+
+        def itemconfigure(self, item, image):
+            self.shown.append(image)
+
+        def winfo_toplevel(self):
+            return None
+
+    def board(self, view, fps=30, frames=30):
+        from imagine_overlay import dashboard as DB
+        b = DB.Dashboard.__new__(DB.Dashboard)
+        b.canvas = self.Canvas()
+        b.frame = types.SimpleNamespace(winfo_ismapped=lambda: True)
+        b.demon, b.demon_item, b.demon_i, b.demon_job = ("k", list(range(frames)), fps), 1, 0, None
+        b.demon_t0, b.view, b.view_at = time.monotonic(), "front", 0.0
+        b._view = lambda: view
+        return b
+
+    def test_in_front_every_frame(self):
+        b = self.board("front")
+        b._step()
+        self.assertEqual(b.canvas.after_calls, [int(1000 / 30)])
+
+    def test_behind_another_focused_window_fewer_frames_at_the_same_speed(self):
+        from imagine_overlay import dashboard as DB
+        b = self.board("back")
+        b.demon_t0 = time.monotonic() - 0.5                  # half a second into the loop
+        b._step()
+        self.assertEqual(b.canvas.after_calls, [int(1000 / DB.BACK_FPS)])
+        self.assertIn(b.canvas.shown[-1], (15, 16))           # (the frame the clock is at, not the next one)
+
+    def test_unseen_draws_nothing_and_looks_again_later(self):
+        from imagine_overlay import dashboard as DB
+        b = self.board("hidden")
+        b.demon_t0 = time.monotonic() - 0.5
+        b._step()
+        self.assertEqual(b.canvas.shown, [])
+        self.assertEqual(b.canvas.after_calls, [DB.HIDDEN_WAIT])
+
+    def test_what_can_be_seen(self):
+        from imagine_overlay import dashboard as DB, winutil as WU
+        b = self.board("front")
+        del b._view
+        b._demon_area = lambda: (100, 100, 200, 200)
+        state = {"shown": True, "front": False, "above": []}
+        fakes = {"toplevel_hwnd": lambda top: 5, "on_screen": lambda h: state["shown"],
+                 "in_front": lambda h: state["front"], "windows_above": lambda h, pid: state["above"]}
+        for name, fake in fakes.items():
+            real = getattr(WU, name)
+            setattr(WU, name, fake)
+            self.addCleanup(setattr, WU, name, real)
+
+        def look():
+            b.view_at = 0.0
+            return b._view()
+        self.assertEqual(look(), "back")                                      # seen, not focused
+        state["above"] = [(0, 0, 250, 250)]                                   # half covered: still seen
+        self.assertEqual(look(), "back")
+        state["above"] = [(0, 0, 1920, 1080)]                                 # the game over all of it
+        self.assertEqual(look(), "hidden")
+        state["front"] = True
+        self.assertEqual(look(), "front")
+        state["shown"] = False                                                # minimized
+        self.assertEqual(look(), "hidden")
+        state["shown"], state["front"], state["above"] = True, False, []
+        b.view_at = time.monotonic()                                          # (looked just now: not again)
+        self.assertEqual(b._view(), "hidden")
+
+
 class Client:
     pid, name, hwnd = 5, "Hero", 1
 

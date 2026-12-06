@@ -84,6 +84,8 @@ class Bag:
         self.casting = 0
         self.clicked_casting = 0       # double clicks while a cast was still under way
         self.leaving = None            # (slot, when): a late stack, once its cast is over
+        self.fail_every = 0            # every n-th read of the bag fails (the game changed it mid-read)
+        self.reads_made = 0
 
     def phase(self):
         """Your character's action phase: 7 as the cast begins, 2 while casting, then idle (0)."""
@@ -95,6 +97,9 @@ class Bag:
         return 0
 
     def inventory(self):
+        self.reads_made += 1
+        if self.fail_every and self.reads_made % self.fail_every == 0:
+            raise RuntimeError("no two reads in a row agreed in 5")
         if self.leaving and self.leaving[1] is not None and time.monotonic() >= self.leaving[1]:
             self.slots.pop(self.leaving[0], None)
             self.leaving = None
@@ -185,14 +190,16 @@ class StoreLoop(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def run_store(self, slots, items, full=(), stop=lambda: False, paced=False, ignore_once=(), gap=0,
-                  silent=(), late=(), store_wait=0.05, full_grace=0.05):
+                  silent=(), late=(), store_wait=0.05, full_grace=0.05, fail_every=0, bag_unreadable=5.0):
         bag = Bag(slots, full, ignore_once, silent, late)
+        bag.fail_every = fail_every
         g = self.S.TankGame(FakeGame(bag))
         g.allow_items(TI.storable())
         said = []
         result = self.TS.store(g, items, lambda n, total, name: said.append((n, total, name)), stop,
                                store_wait=store_wait, gap=gap, phase=bag.phase if paced else None,
-                               cast_start_wait=0.05, idle_wait=0.5, full_grace=full_grace)
+                               cast_start_wait=0.05, idle_wait=0.5, full_grace=full_grace,
+                               bag_unreadable=bag_unreadable)
         return result, bag, said
 
     def test_every_stack_of_the_ticked_items(self):
@@ -251,6 +258,23 @@ class StoreLoop(unittest.TestCase):
         (done, skipped), bag, _ = self.run_store({0: (DIAMOND, 3), 2: (PEARL, 1)}, [DIAMOND, PEARL],
                                                  paced=True, late={DIAMOND}, full_grace=0.3)
         self.assertEqual((done, skipped, bag.clicked, bag.slots), (2, [], [0, 2], {}))
+
+    def test_a_bag_read_failing_now_and_then_doesnt_stop_it(self):
+        """(Seen 2026-12-06, twice: one read of the bag that didn't settle crashed the whole run.)"""
+        for every in (2, 3, 5):
+            (done, skipped), bag, _ = self.run_store({0: (DIAMOND, 3), 2: (PEARL, 1), 5: (DIAMOND, 1)},
+                                                     [DIAMOND, PEARL], paced=True, fail_every=every,
+                                                     store_wait=1, full_grace=0.3)
+            self.assertEqual((done, skipped, bag.slots), (3, [], {}), every)
+            self.assertEqual(sorted(bag.clicked), [0, 2, 5], every)      # (no stack double-clicked twice)
+
+    def test_a_bag_that_cant_be_read_stops_it_cleanly(self):
+        started = time.monotonic()
+        with self.assertRaises(self.S.Stop) as stopped:
+            self.run_store({0: (DIAMOND, 3)}, [DIAMOND], fail_every=1, bag_unreadable=0.2)
+        self.assertNotIsInstance(stopped.exception, self.TS.Cancelled)
+        self.assertIn("can't be read", str(stopped.exception))
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_nothing_to_store(self):
         (done, skipped), bag, _ = self.run_store({8: (HEALING, 4)}, [DIAMOND])

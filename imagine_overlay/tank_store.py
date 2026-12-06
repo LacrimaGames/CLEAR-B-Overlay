@@ -37,6 +37,7 @@ FULL_GRACE = 0.3             # seconds a stack may still leave the bag after its
 GAP = 0.3                    # seconds between one stack gone and the next, without a readable action
 CAST_START_WAIT = 1.0        # seconds for the store cast to start after a double click (else once more)
 IDLE_WAIT = 1.5              # seconds for the cast to end once the stack is gone (then on anyway)
+BAG_UNREADABLE = 5.0         # seconds the bag may fail to read (the game changing it mid-read) before it stops
 IDLE = 0                     # the action's phase while your character does nothing
 POLL = 0.02
 VK_ESCAPE = 0x1B
@@ -105,13 +106,37 @@ def action_phase(g):
 
 def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None,
           store_wait=STORE_WAIT, gap=GAP, phase=None, cast_start_wait=CAST_START_WAIT, idle_wait=IDLE_WAIT,
-          full_grace=FULL_GRACE):
+          full_grace=FULL_GRACE, bag_unreadable=BAG_UNREADABLE):
     """Store every stack in the bag of the items `items` (in that order) with the TankGame `g`;
     return (stacks stored, [names of the items skipped]). `progress(done, total, name)` before
     each stack. Cancelled if `stop()`. `phase()`: your character's action phase (action_phase),
-    for the pace; None: a fixed `gap` between stacks."""
-    def bag():
-        return {s: v for s, v in (g.reads.inventory() or {}).items() if isinstance(s, int) and 0 <= s < S.BAG_SLOTS}
+    for the pace; None: a fixed `gap` between stacks.
+
+    A read of the bag that fails (the game changed it while it was read: no two reads agreed) is
+    tried again; while waiting on a stack the last good read stands in meanwhile. Only a bag that
+    can't be read for `bag_unreadable` seconds stops the run (S.Stop), never one failed read."""
+    last = {"bag": None, "failing": None}
+
+    def bag(fresh=False):
+        """The bag's slots {slot: (item, count)}. `fresh`: a read made now (the stack to
+        double-click next is picked from it), never the last good one."""
+        while True:
+            try:
+                now = {s: v for s, v in (g.reads.inventory() or {}).items()
+                       if isinstance(s, int) and 0 <= s < S.BAG_SLOTS}
+            except Exception as e:
+                t = time.monotonic()
+                if last["failing"] is None:
+                    last["failing"] = t
+                    log.debug("the bag didn't read (%s): trying again", e)
+                if t - last["failing"] >= bag_unreadable:
+                    raise S.Stop(f"your bag can't be read ({e})") from e
+                if not fresh and last["bag"] is not None:
+                    return last["bag"]
+                time.sleep(POLL)
+                continue
+            last["bag"], last["failing"] = now, None
+            return now
 
     def idle():
         return phase() in (IDLE, None)
@@ -134,7 +159,7 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
         wait(lambda: gone() or over(), store_wait)
         return gone() or wait(gone, full_grace)
 
-    total = sum(1 for item, n in bag().values() if item in items and n > 0)
+    total = sum(1 for item, n in bag(fresh=True).values() if item in items and n > 0)
     done, skipped = 0, []
     if not total:
         return done, skipped
@@ -144,7 +169,7 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
         while True:
             if stop():
                 raise Cancelled("stopped (Escape)")
-            slot = next((s for s, (it, n) in sorted(bag().items()) if it == item and n > 0), None)
+            slot = next((s for s, (it, n) in sorted(bag(fresh=True).items()) if it == item and n > 0), None)
             if slot is None:
                 break
             if progress:

@@ -3,6 +3,29 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.18.1
+
+- **Less CPU**: the app looked through all of the game's windows every 3 seconds for each game
+  window you hadn't opened yet (the Material Tank, Disassembly, the bazaar's and the depository's),
+  0.2 to 0.4 seconds a time. Now every 30 seconds, with the newest ones still checked every 3
+  seconds, so a window you open is found as quickly as before. Measured: about 40% of one CPU
+  core down to 25%.
+- **Dashboard**: your demon plays at full speed while the Dashboard has the focus, at 10 frames a
+  second (at the same speed, a little less smooth) while another window has it, on a second
+  monitor say, and not at all while it can't be seen (minimized, or behind the game).
+- **The loading message** is a round badge now, *CLEAR-B Starting Up...* with a ring turning
+  around it, at the bottom right of the game window instead of in its middle.
+- Fixed: **Store in tank** stopped with "see overlay.log" when one read of your bag came out
+  wrong while the game changed it (in a fight, say). Such a read is made again now; only a bag
+  that can't be read for 5 seconds stops it, with *your bag can't be read*.
+- Fixed: after re-entering the game, **switch skills** could take a small look-alike of the skill
+  table and lose it again, over and over (no switches shown, and the log filled up); it also
+  slowed down the other searches. A table has to be the real size now, a remembered place that
+  moves is forgotten, and it is logged at most once a minute.
+- Fixed: **Quick equip** said *the Item Depository List's Close button isn't there* when the button
+  showed a moment late, and *box ... didn't open* when the game took more than 3 seconds; it waits
+  up to 1.5 and 5 seconds now.
+
 ## 1.18.0
 
 - **Dungeon Guide** (Tools, Dungeon Guide; on at first, for all characters): when you enter a

@@ -767,6 +767,9 @@ BOX_BUTTON_CLASS = 0x174C20C        # its buttons along the bottom: Open (Close 
                                     # row's box is open), Rent (Extend: both cost), Search, Close All
 LIST_BUTTONS = ("Open", "Close", "Close All")   # the only ones ever clicked (by their exact caption)
 OPEN_WAIT = 1.0                     # seconds for the list's left button to say Open (not greyed out)
+LIST_BUTTON_WAIT = 1.5              # seconds for the list's Close button to show (2026-12-06: not there yet
+                                    # right after the list and its boxes were placed)
+BOX_OPEN_WAIT = 5.0                 # seconds for a box's window to open after Open (the game lagging)
 BOX_CELLS, CELL_SIZE_AT_100 = 50, 37
 CELL_SLOT_AT = 0x150                 # a box cell's own slot number (u32)
 # A depository window's title bar (a box's, the list's: 39 high at 100 %, its icon on the left, a
@@ -991,7 +994,7 @@ class TankGame(ReadOnlyGame):
         """Store the stack in bag slot `slot`, which must hold an item the tank takes right now."""
         if not isinstance(slot, int) or not 0 <= slot < BAG_SLOTS:
             raise Forbidden(f"slot {slot} isn't a bag slot; not storing it")
-        held = self._game.reads.inventory().get(slot)
+        held = _read_settled(self._game.reads.inventory).get(slot)
         allowed = getattr(self, "_allowed", frozenset())
         if not held or held[0] not in allowed or held[1] <= 0:
             raise Forbidden(f"bag slot {slot} holds {held}, not an item the Material Tank takes; not using it")
@@ -1000,6 +1003,22 @@ class TankGame(ReadOnlyGame):
             return self._game._double_click_item(slot)
         finally:
             _resync()                    # (the game input moved it: the player's moves are told apart)
+
+
+def _read_settled(read, seconds=2.0):
+    """`read()` made now; one that fails (the game changed what it reads mid-read: no two reads
+    agreed) is made again, for up to `seconds`, then Stop. Never an older read: the check before
+    an action always looks at the game as it is."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return read() or {}
+        except Stop:
+            raise
+        except Exception as e:
+            if time.monotonic() >= end:
+                raise Stop(f"your bag can't be read ({e}): not storing") from e
+            time.sleep(0.02)
 
 
 def equip_input(g, box_item, notify=None):
@@ -1169,7 +1188,7 @@ class EquipInput:
         if index is not None and len(rows) == DEPOSITORY_BOXES and 0 <= index < len(rows):
             name = self._row_name(rows[index]) or name
             self.open_box_at(index)
-            end = time.monotonic() + 3
+            end = time.monotonic() + BOX_OPEN_WAIT
             while time.monotonic() < end:
                 w = self.box_window(name)
                 if w:
@@ -1195,7 +1214,7 @@ class EquipInput:
         if button is None:
             raise Stop("the Item Depository List's Open button isn't there: open the box yourself, and equip again")
         self._click(button)
-        end = time.monotonic() + 3
+        end = time.monotonic() + BOX_OPEN_WAIT
         while time.monotonic() < end:
             w = self.box_window(name)
             if w:
@@ -1271,7 +1290,11 @@ class EquipInput:
         if not lists:
             raise Stop("the Item Depository List isn't open: a box can't be closed from it")
         self._clear_list(lists[0])
+        end = time.monotonic() + LIST_BUTTON_WAIT
         button = self._list_button(lists[0], "Close")
+        while button is None and time.monotonic() < end:
+            time.sleep(0.05)
+            button = self._list_button(lists[0], "Close")
         if button is None:
             raise Stop("the Item Depository List's Close button isn't there")
         self._click(button)
