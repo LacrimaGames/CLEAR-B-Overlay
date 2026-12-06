@@ -9,6 +9,11 @@ Everything in 1.18.1, with 1.16.0-wine.1's Wine changes: in Wine mode the overla
 see-through instead of being taken off the screen (now also the Digitalize info panel and the
 Take picture button), and overlay.log notes each time one hides or shows.
 
+For the Gear Swapper freezing the game and the app under Wine: in Wine mode overlay.log now
+notes each start step of a swap (reading the gear, opening the game session, bringing the game
+to the front, running), and while a swap runs, every 5 seconds, where it is in the code and
+where the app's main loop is. Nothing changes in how a swap works.
+
 ## 1.18.1
 
 - **Less CPU**: the app looked through all of the game's windows every 3 seconds for each game

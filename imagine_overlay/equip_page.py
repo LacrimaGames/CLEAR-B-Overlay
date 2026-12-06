@@ -14,6 +14,7 @@ from tkinter import ttk
 
 from . import ready as R
 from . import depot_memory as DM, enchants, equip as E, safety as S, theme as T
+from .hang_watch import step as wine_step, watch as wine_watch
 from .gear import _known_names
 
 log = logging.getLogger("equip")
@@ -489,6 +490,7 @@ class GearPage:
                           (self.app.teleports.busy(), "A warp is under way")):
             if busy:
                 return say(why, True)
+        wine_step(log, "quick equip: reading the gear")
         try:
             worn, bag, boxes, posted = self._read(client)
         except Exception as e:
@@ -556,10 +558,13 @@ class GearPage:
                         return next((item for s_, item, _ in got[box] if s_ == slot), None)
                 return None
             try:
+                wine_step(log, "quick equip: opening the game session")
                 with S.EquipGame(G.Game(pid)) as g:
+                    wine_step(log, "quick equip: begin command")
                     g.begin_command()
                     # (the inventory is opened by the run, once out of the depository: while
                     # it is open, its own Inventory window shows instead)
+                    wine_step(log, "quick equip: bringing the game to the front")
                     inp = S.equip_input(g, box_item)
                     def worn_read():
                         # (nothing was worn: the list is found once the first piece is on)
@@ -571,6 +576,7 @@ class GearPage:
                                 return {}
                             worn_reader.head = heads["head"]
                         return E.walk_worn(own, heads["head"]) or {}
+                    wine_step(log, "quick equip: running")
                     report = E.run(g, inp, planned, worn_read,
                                    lambda: E.read_bag(own_reads, own), names,
                                    progress=lambda text: q.put(("say", text)),
@@ -588,7 +594,9 @@ class GearPage:
             q.put(("done", report))
 
         self._say("Equipping, hands off…")
-        threading.Thread(target=work, name="quick equip", daemon=True).start()
+        swap = threading.Thread(target=work, name="quick equip", daemon=True)
+        swap.start()
+        wine_watch(swap, "quick equip")
 
     # ------------------------------------------------------------ the depository setup
 
