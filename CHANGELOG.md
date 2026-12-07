@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.20.0
+
+- **Callouts** (Tools), like Cactbot in FFXIV: a sound and a big banner over the game when an
+  enemy begins a dangerous cast, when an enemy you wait for appears, or while you stand too close
+  to one. It comes with Inside Abaddon's, from recorded runs: **Sol Niger** (Alciel: HP to 1
+  within 120, a 4.4 second cast nothing stops), **Black Sun** (Alciel; knockback stops it),
+  **Mamudoon** (Baphomet), **Evil Judgement** (Beelzebub), **Piercing Megidolaon** (Alciel), when
+  **Alciel**, **Belphegor**, **Baphomet**, **Beelzebub** or **Mot** appears, and **Too close to
+  Abaddon** (within 120, where its 0.5 second 侵蝕の大口 can take all your HP). A cast's banner
+  counts down to when it lands and says how far you are from the caster (*IN RANGE: 85 away* in
+  red, *safe* in green). Add your own: a skill by its number or name (and, if you want, only one
+  enemy's), an enemy by name, a distance; **Seen lately** lists the casts the enemies around you
+  began, with their numbers, to make one from. Their sounds play even while the app's sounds are
+  muted (a switch of their own). Abaddon's flies are left out. Reading only.
+- **Focus target**, like FFXIV's: **Ctrl+T** keeps your target in a frame of its own (its name,
+  HP, effects and cast bar, in the target frame's style) while you target something else; again,
+  or its ×, clears it. Greyed out while it's out of reach; it goes away when it dies. It only
+  shows the enemy: it can't target it for you. Overlays tab, Target frame: **Enable focus
+  target**; its ⚙ has its sizes. Ctrl+T is given to settings from before, unless it's taken.
+
 ## 1.19.0
 
 - **UI Fixer** (Tools): a client crash can reset your Item Depository boxes' names and window

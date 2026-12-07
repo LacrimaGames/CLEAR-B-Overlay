@@ -33,13 +33,33 @@ ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H"
            ("unlock", "Unlock / lock the overlays", (MOD_CONTROL, 0x55, "Ctrl+U")),
            ("window", "Show / hide the app's window", None),
            ("kits", "Restore durability with Repair kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
-           ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F"))] + \
+           ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F")),
+           ("focus", "Focus target: your target / clear it", (MOD_CONTROL, 0x54, "Ctrl+T"))] + \
           [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
            for i in range(1, 13)] +           [(f"gearset{i}", f"Equip gear set {i}", None) for i in range(1, 9)]
 NAMES = {action: name for action, name, _ in ACTIONS}
 # the keys given at first before 1.13.0 (Shift+): still saved as they were, they become the new ones
 OLD_DEFAULTS = {action: [MOD_SHIFT, key[1], key[2].replace("Ctrl+", "Shift+")]
                 for action, _, key in ACTIONS if key}
+
+
+# The actions that had a key at first before 1.20.0. A newer one's key is given once to settings
+# from before it (offer_new), unless that combination is taken by then.
+OFFERED_BEFORE = ["overlays", "mute", "unlock", "kits", "hp_focus"] + [f"teleport{i}" for i in range(1, 13)]
+
+
+def offer_new(keys, offered):
+    """(keys, offered): `keys` with the first key of each action not in `offered` yet (unless its
+    combination is used already), and `offered` with every action that has a first key."""
+    keys, offered = dict(keys), list(offered)
+    for action, _, key in ACTIONS:
+        if not key or action in offered:
+            continue
+        offered.append(action)
+        used = {(k[0], k[1]) for k in keys.values()}
+        if action not in keys and (key[0], key[1]) not in used:
+            keys[action] = list(key)
+    return keys, offered
 
 
 def defaults():

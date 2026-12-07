@@ -4,6 +4,8 @@ scheme (whose default alert sounds can be very quiet, or turned off).
   low    two rising tones: a watched buff is about to run out
   ended  three falling tones: a watched buff has ended
   failed two low falling tones: a teleport couldn't happen
+  alarm  five fast high tones: a dangerous cast has begun (callouts.py)
+  spawn  three rising tones: an enemy you wait for has appeared (callouts.py)
 """
 import logging
 import math
@@ -20,6 +22,8 @@ NOTES = {            # (frequency in Hz, length in seconds) per note
     "low": [(880, 0.11), (1175, 0.16)],
     "ended": [(988, 0.12), (784, 0.12), (587, 0.22)],
     "failed": [(330, 0.14), (220, 0.30)],
+    "alarm": [(1319, 0.09), (988, 0.09), (1319, 0.09), (988, 0.09), (1319, 0.2)],
+    "spawn": [(659, 0.11), (880, 0.11), (1319, 0.24)],
 }
 FOLDER = os.path.join(DATA_DIR, "sounds")
 
@@ -97,7 +101,8 @@ def countdown(left):
 # its name ("SystemAsterisk", "Notification.Reminder"...).
 WINDOWS = {"on": False, "low": "SystemAsterisk", "ended": "SystemExclamation"}
 MUTED = {"on": False}      # "Mute all of the app's sounds" (Buffs tab, Sounds; the mute hotkey)
-WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand"}
+WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand",
+                  "alarm": "SystemHand", "spawn": "SystemExclamation"}
 _listed = []
 _found = []            # [whether the system listed any sounds of its own] (Wine on Linux: none)
 
@@ -163,10 +168,11 @@ def play_windows(event):
         log.warning("can't play Windows' %s sound: %s", event, e)
 
 
-def play(kind, custom=""):
-    """Play `kind` ("low", "ended" or "failed") without waiting for it to finish: the user's own `custom`
-    .wav file if one is set and still there, else the built-in chime."""
-    if MUTED["on"]:
+def play(kind, custom="", even_muted=False):
+    """Play `kind` ("low", "ended", "failed", "alarm" or "spawn") without waiting for it to finish: the user's own `custom`
+    .wav file if one is set and still there, else the built-in chime. `even_muted`: also while the
+    app's sounds are muted (the callouts: they have a switch of their own)."""
+    if MUTED["on"] and not even_muted:
         return
     if not (custom and not _remote(custom) and os.path.isfile(custom)) and WINDOWS["on"] and \
             system_sounds_available():

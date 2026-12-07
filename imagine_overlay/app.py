@@ -65,6 +65,8 @@ from . import zones as ZN
 from .guides import data as GD, tracker as GT
 from .guides.page import GuidesPage
 from .ui_fixer_page import UiFixerPage
+from .callouts_page import CalloutsPage
+from . import callouts as CO
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -108,6 +110,11 @@ GLOBAL_DEFAULTS = {
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
     "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
     "muted": False,                    # all of the app's sounds off (Sounds; the mute hotkey)
+    "hotkeys_offered": list(HK.OFFERED_BEFORE),   # the actions whose first key was given (HK.offer_new)
+    "callouts_on": True,               # Tools, Callouts: a sound and a banner for dangerous casts (callouts.py)
+    "callout_sounds": True,            # ... their sounds (played even while the app's sounds are muted)
+    "callouts": CO.default_rules(),    # ... which casts and enemies: [{"on", "when", "what", "label", ...}]
+    "callouts_given": list(CO.GIVEN_BEFORE),   # ... the built-in ones given (CO.give_new)
     "wine_mode_off": False,            # Wine mode turned off (Overlays, General; only shown through Wine)
     "windows_sounds": False,           # the system's own sounds instead of the app's chimes (Buffs tab, Sounds)
     "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
@@ -170,6 +177,9 @@ CHARACTER_DEFAULTS = {
     "target_names": False,     # the target frame's effects with their names, one per line
     "target_debuffs": True,    # the target frame shows debuffs (off: only its other effects)
     "target_style": "slim",    # the target frame's look: "slim", "cast" (on top) or "minimal"
+    # the focus target (Ctrl+T; overlays/focus.py): in the target frame's style, sizes of its own
+    "focus_enabled": True, "focus_position": [], "focus_width": 260, "focus_icon": 20, "focus_text": 9,
+    "callout_position": [], "callout_text": 16,     # the callouts' banner (overlays/callout_banner.py)
     "cooldown_enabled": True,  # the rotation bar's skill row: the tracked skills' cooldowns (cooldowns.py)
     "repair_button": True,     # the Repair All button in repair windows (Repair tab)
     "buff_sounds": {},         # {"status ID": a .wav, or "" for the chime}: counts down its last 5 seconds
@@ -219,6 +229,17 @@ GEAR_WARN_LIMITS = {"gear_warn_small": 15, "gear_warn_medium": 200, "gear_warn_u
 OLD_SMALL_WARN = "gear_warn_low"
 
 
+def focus_cast(ov):
+    """The focus target's cast (overlays/focus.py), as the target's: one small read."""
+    focus = getattr(ov, "focus", None)
+    if focus is None or getattr(focus, "eid", None) is None or focus.unit is None or not focus.enabled():
+        return
+    had = focus.cast is not None
+    focus.update_cast()
+    if focus.cast is not None or had:
+        focus.show(fresh=False)
+
+
 def small_warn_from_share(share):
     """The durability that the old share (%) meant for a maximum of 15 (40 % is 6)."""
     return max(1, min(15, round(15 * share / 100)))
@@ -241,6 +262,7 @@ def next_poll(took):
     often then."""
     return min(POLL_MOST_MS, max(REFRESH.get("poll_ms"), int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
+CALLOUT_MS = 200         # how often the enemies around you are looked at for the callouts (callouts.py)
 CAST_MS = 33             # how often the target's cast is looked at (one small read; Normal: refresh.py)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
@@ -304,6 +326,10 @@ def _clean(key, value):
         return min(GEAR_WARN_LIMITS[key], value)
     if key == "hotkeys":
         return HK.clean(value)
+    if key == "callouts":
+        return CO.clean(value)
+    if key in ("hotkeys_offered", "callouts_given"):
+        return list(dict.fromkeys(v for v in value if isinstance(v, str)))
     if key == "teleport_places":
         return list(dict.fromkeys(v for v in value if isinstance(v, str) and " / " in v))
     if key == "teleport_key":
@@ -357,6 +383,9 @@ def load_settings():
     if not isinstance(saved, dict):
         saved = {}
     settings = _checked(saved, GLOBAL_DEFAULTS)
+    settings["hotkeys"], settings["hotkeys_offered"] = HK.offer_new(settings["hotkeys"],
+                                                                    settings["hotkeys_offered"])
+    settings["callouts"], settings["callouts_given"] = CO.give_new(settings["callouts"], settings["callouts_given"])
     if "characters" not in saved:                   # the old, shared format
         settings["new_character"] = _checked(saved, CHARACTER_DEFAULTS)
         settings["characters"] = {}
@@ -578,6 +607,7 @@ class App:
         self.durations = B.Durations()
         self.affinities = AF.Table()             # enemies' affinities, from the game's demon data
         self.casts = types.SimpleNamespace(book=EC.SkillBook(), learned=EC.Learned())   # enemy casts
+        self.callouts = CO.Callouts()            # Tools, Callouts: the enemies' casts and arrivals watched
         self.cooldowns = CD.Learned()            # skills' full cooldowns (the rotation bar's skill row)
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
@@ -776,6 +806,8 @@ class App:
         self.pages["guides"] = self.guides_page.frame
         self.ui_fixer = UiFixerPage(self, main)
         self.pages["fixer"] = self.ui_fixer.frame
+        self.callouts_page = CalloutsPage(self, main)
+        self.pages["callouts"] = self.callouts_page.frame
         self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
@@ -1079,7 +1111,7 @@ class App:
                 ("settings", "Settings"))
     TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
                  ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"),
-                 ("guides", "Dungeon Guide"), ("fixer", "UI Fixer"))
+                 ("guides", "Dungeon Guide"), ("callouts", "Callouts"), ("fixer", "UI Fixer"))
     TOOLS = tuple(k for k, _ in TOOL_TABS)
 
     def reload_guides(self):
@@ -1523,7 +1555,9 @@ class App:
           ("target_affinities", "check", "Enable Reflect, Drain and Weakness display"),
           ("target_casts", "check", "Enable enemy's casting bar"),
           ("", "header", INACTIVE),
-          ("off_target", "mode", "Enemy (de)buffs that are inactive")]),
+          ("off_target", "mode", "Enemy (de)buffs that are inactive"),
+          ("", "header", "Focus target"),
+          ("focus_enabled", "check", "Enable focus target (Ctrl+T keeps your target in a frame of its own)")]),
         ("Party frames", "Your party members' HP and the buffs you keep up on them.",
          [("party_enabled", "check", "Enable party overlay"),
           ("party_demons", "check", "Display their demons"),
@@ -2025,9 +2059,12 @@ class App:
             for client in list(self.clients.values()):
                 ov = client.buffs
                 frame = getattr(ov, "target", None)
-                if frame is None or not client.name or not self.allowed(client.name) or not frame.enabled():
+                if frame is None or not client.name or not self.allowed(client.name):
                     continue
                 if not ov.game_shown() or ov.talking or ov.mixing() or self.overlays_hidden():
+                    continue
+                focus_cast(ov)
+                if not frame.enabled():
                     continue
                 if look_for_target:
                     try:
@@ -2050,6 +2087,51 @@ class App:
         finally:
             if not self.closing:
                 self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
+
+    def _callout_tick(self):
+        """Every CALLOUT_MS: the enemies around each active client, for the callouts (callouts.py;
+        reading only). A new one: its sound, and its banner over the game."""
+        if self.closing:
+            return
+        try:
+            rules = self.settings.get("callouts") or []
+            if self.settings.get("callouts_on", True) and any(r["on"] for r in rules):
+                clients = [c for c in list(self.clients.values())
+                           if c.name and self.allowed(c.name) and c.buffs is not None and c.game is not None]
+                if clients:
+                    for alert in self.callouts.look(clients, rules, self.casts.book, self.casts.learned):
+                        log.info("callout: %s (%s)", alert.title, alert.line)
+                        self.fire_callout(alert)
+                    if self.callouts.cost > 0.05:
+                        log.debug("callouts: a look took %.0f ms", self.callouts.cost * 1000)
+        except Exception:
+            log.exception("callouts failed")
+        finally:
+            if not self.closing:
+                self.root.after(CALLOUT_MS, self._callout_tick)
+
+    def fire_callout(self, alert):
+        """A callout: its sound, and its banner on each active client's overlays (shown where the
+        game is in front and the overlays show). Whether a banner shows now."""
+        rule = alert.rule
+        if (rule.get("sound") or rule.get("file")) and self.settings.get("callout_sounds", True):
+            sounds.play(rule.get("sound") or "alarm", rule.get("file") or "", even_muted=True)
+        shown = False
+        for client in list(self.clients.values()):
+            ov = client.buffs
+            banner = getattr(ov, "callouts", None)
+            if banner is None or not client.name or not self.allowed(client.name):
+                continue
+            if alert.kind == "near" and alert.client is not None and alert.client is not client:
+                continue                         # (you're close to it there, not here)
+            banner.add(alert)
+            try:
+                if ov.game_shown() and not ov.talking and not self.overlays_hidden():
+                    banner.show()
+                    shown = shown or banner.visible
+            except Exception as e:
+                log.debug("callout banner: %s", e)
+        return shown
 
     def watch_clicks(self):
         """A click anywhere outside an overlay's gear or quick settings closes the quick settings,
@@ -2682,6 +2764,9 @@ class App:
             client.buffs.set_unlocked(not client.buffs.unlocked)
         elif action == "kits":
             self.start_kits(client, from_list=True)
+        elif action == "focus" and client.buffs:
+            name = client.buffs.focus.toggle()
+            log.info("%s: focus target %s", client.label(), name or "cleared")
         elif action == "hp_focus":
             s = self.char_settings(client.name)
             s["party_focus_hp"] = not s.get("party_focus_hp", False)
@@ -3053,6 +3138,7 @@ class App:
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
         self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
+        self.root.after(CALLOUT_MS, self._callout_tick)
         self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.
