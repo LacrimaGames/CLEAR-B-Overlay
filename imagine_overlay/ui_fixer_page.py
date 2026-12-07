@@ -1,0 +1,202 @@
+"""Tools, UI Fixer: ten rows, one per Item Depository box (top to bottom), each a name and an
+R, G, B color; Read from the game fills them in, Fix names and colors puts them back in the game
+(ui_fixer.py). Per character."""
+import logging
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from . import ready as RD, safety as S, theme as T, ui_fixer as UF
+
+log = logging.getLogger("ui fixer")
+POLL_MS = 150
+
+
+class UiFixerPage:
+    def __init__(self, app, parent):
+        self.app = app
+        self.q = queue.Queue()
+        self.running = None              # the client a fix runs on
+        self.stopping = threading.Event()
+        self.frame, inner = T.scrolled(parent)
+        inner.columnconfigure(0, weight=1)
+        body = app._section(inner, "Item Depository names and colors",
+                            "A client crash can reset your depository boxes' names and window colors. Write "
+                            "them here once (Box 1 is the top row of the Item Depository List), or open the "
+                            "list and press Read from the game. Then, after a reset: open the Item Depository "
+                            "List and press Fix names and colors. It opens each box with a name here, its "
+                            "Settings window, changes the name and color where they differ, and saves. A box "
+                            "without a name here is skipped; empty R, G, B leave its color as it is. Hands "
+                            "off the mouse meanwhile. It never touches an item. For this character.")
+        grid = tk.Frame(body, bg=T.CARD)
+        grid.grid(row=2, column=0, sticky="w", pady=(4, 0))
+        for col, text in ((1, "Name"), (3, "R"), (4, "G"), (5, "B")):
+            T.label(grid, text, fg=T.MUTED).grid(row=0, column=col, sticky="w", padx=(0, 6))
+        self.v_names, self.v_rgb, self.swatches = [], [], []
+        for i in range(UF.BOXES):
+            T.label(grid, f"Box {i + 1}", fg=T.MUTED).grid(row=i + 1, column=0, sticky="w", padx=(0, 10), pady=2)
+            name = tk.StringVar()
+            e = ttk.Entry(grid, textvariable=name, width=28)
+            e.grid(row=i + 1, column=1, sticky="w", padx=(0, 8), pady=2)
+            e.bind("<FocusOut>", lambda _: self.save())
+            swatch = tk.Label(grid, text="", width=2, bg=T.CARD, relief="solid", bd=1)
+            swatch.grid(row=i + 1, column=2, padx=(0, 8))
+            rgb = []
+            for c in range(3):
+                v = tk.StringVar()
+                e = ttk.Entry(grid, textvariable=v, width=4, justify="right")
+                e.grid(row=i + 1, column=3 + c, sticky="w", padx=(0, 6), pady=2)
+                e.bind("<FocusOut>", lambda _: self.save())
+                v.trace_add("write", lambda *_, k=i: self._show_swatch(k))
+                rgb.append(v)
+            self.v_names.append(name)
+            self.v_rgb.append(rgb)
+            self.swatches.append(swatch)
+        buttons = tk.Frame(body, bg=T.CARD)
+        buttons.grid(row=3, column=0, sticky="w", pady=(10, 0))
+        self.read_button = ttk.Button(buttons, text="Read from the game", style="Small.TButton", command=self.read)
+        self.read_button.pack(side="left", padx=(0, 6))
+        self.fix_button = ttk.Button(buttons, text="Fix names and colors", style="Accent.TButton", command=self.fix)
+        self.fix_button.pack(side="left")
+        self.status = T.paragraph(body, "", fg=T.MUTED)
+        self.status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        body.columnconfigure(0, weight=1)
+        self.load()
+        self.frame.after(POLL_MS, self.poll)
+
+    # ------------------------------------------------------------ the rows
+
+    def char(self):
+        name = getattr(self.app, "current", None)
+        return self.app.char_settings(name) if name and hasattr(self.app, "char_settings") else None
+
+    def client(self):
+        return next((c for c in list(self.app.clients.values()) if c.name and c.name == self.app.current), None)
+
+    def load(self):
+        """The character shown: its rows."""
+        self.show(UF.clean((self.char() or {}).get("ui_fixer_boxes")))
+
+    def show(self, rows):
+        for i, row in enumerate(rows):
+            self.v_names[i].set(row["name"])
+            for c in range(3):
+                self.v_rgb[i][c].set("" if row["color"] is None else str(row["color"][c]))
+
+    def rows(self):
+        """The rows as written ([{"name", "color"}]), and what's wrong with them ([] if nothing)."""
+        rows, wrong = [], []
+        for i in range(UF.BOXES):
+            name = self.v_names[i].get().strip()
+            texts = [v.get().strip() for v in self.v_rgb[i]]
+            color = None
+            if any(texts):
+                color = UF.clean_color(texts) if all(t.isdigit() for t in texts) else None
+                if color is None:
+                    wrong.append(f"Box {i + 1}: R, G and B are each 0 to 255 (or all empty)")
+            why = UF.name_problem(name) if name else None
+            if why:
+                wrong.append(f"Box {i + 1}: {why}")
+            rows.append({"name": name, "color": color})
+        return rows, wrong
+
+    def _show_swatch(self, i):
+        color = UF.clean_color([v.get().strip() for v in self.v_rgb[i]])
+        self.swatches[i].configure(bg="#%02x%02x%02x" % tuple(color) if color else T.CARD)
+
+    def save(self):
+        s = self.char()
+        if s is None:
+            return
+        rows, _ = self.rows()
+        if s.get("ui_fixer_boxes") != rows:
+            s["ui_fixer_boxes"] = rows
+            self.app.save_settings()
+
+    def say(self, text, color=None):
+        self.status.configure(text=text, fg=color or T.MUTED)
+
+    # ------------------------------------------------------------ the buttons
+
+    def read(self):
+        client = self.client()
+        why = RD.logged_in(client)
+        if why:
+            return self.say(why + ".", T.RED)
+        pid = client.pid
+
+        def work():
+            from .bundle import game as G
+            try:
+                with S.FixerGame(G.Game(pid)) as g:
+                    self.q.put(("read", UF.read_game(S.FixerReader(g))))
+            except Exception as e:
+                log.exception("UI Fixer: reading failed")
+                self.q.put(("said", (f"Couldn't read the game: {e}", True)))
+        self.say("Reading…")
+        threading.Thread(target=work, name="ui fixer read", daemon=True).start()
+
+    def fix(self):
+        if self.running is not None:
+            self.stopping.set()
+            return self.say("Stopping after this step…")
+        client = self.client()
+        why = RD.logged_in(client) or RD.busy(self.app, "fixer")
+        if why:
+            return self.say(why + ".", T.RED)
+        rows, wrong = self.rows()
+        if wrong:
+            return self.say(". ".join(wrong) + ".", T.RED)
+        if not any(r["name"] for r in rows):
+            return self.say("Give at least one box a name first (or press Read from the game).", T.RED)
+        self.save()
+        self.running, self.stopping = client, threading.Event()
+        stop, pid = self.stopping, client.pid
+        self.fix_button.configure(text="Stop")
+        log.info("%s: UI Fixer: fixing the depository boxes", client.label())
+
+        def progress(text):
+            self.q.put(("said", (text, False)))
+
+        def work():
+            from .bundle import game as G
+            try:
+                with S.FixerGame(G.Game(pid)) as g:
+                    g.begin_command()
+                    inp = S.fixer_input(g, progress)
+                    inp.notify, inp.stop = progress, stop.is_set
+                    report = UF.fix(inp, rows, progress, stop.is_set)
+            except S.Stop as e:
+                log.warning("UI Fixer: %s", e)
+                report = [(None, str(e))]
+            except Exception as e:
+                log.exception("UI Fixer stopped")
+                report = [(None, str(e))]
+            self.q.put(("done", report))
+        self.say("Fixing, hands off the mouse…")
+        threading.Thread(target=work, name="ui fixer", daemon=True).start()
+
+    def poll(self):
+        try:
+            while True:
+                kind, data = self.q.get_nowait()
+                if kind == "said":
+                    self.say(data[0], T.RED if data[1] else None)
+                elif kind == "read":
+                    names, shown = data
+                    if not names and shown is None:
+                        self.say("Open the Item Depository List (or a box's Settings window) first.", T.RED)
+                        continue
+                    rows, note = UF.merge_read(self.rows()[0], names, shown)
+                    self.show(rows)
+                    self.save()
+                    self.say(note[:1].upper() + note[1:] + ".", T.GREEN)
+                elif kind == "done":
+                    self.running = None
+                    self.fix_button.configure(text="Fix names and colors")
+                    text, failed = UF.summary(data)
+                    self.say(text, T.RED if failed else T.GREEN)
+        except queue.Empty:
+            pass
+        self.frame.after(POLL_MS, self.poll)

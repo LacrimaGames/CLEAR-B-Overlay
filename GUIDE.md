@@ -12,7 +12,7 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [Choose buffs](#choose-buffs)
   - [Tools tab](#tools-tab): [Repair](#repair), [Auto Mixing](#auto-mixing), [Teleporter](#teleporter),
     [Gear Swapper](#gear-swapper), [Bazaar Checker](#bazaar-checker),
-    [Material Tank Lookup](#material-tank-lookup), [Dungeon Guide](#dungeon-guide)
+    [Material Tank Lookup](#material-tank-lookup), [Dungeon Guide](#dungeon-guide), [UI Fixer](#ui-fixer)
   - [Hotkeys tab](#hotkeys-tab)
   - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
@@ -356,7 +356,7 @@ Click a column in a buff's row:
 ### Tools tab
 
 A row of tools, each with its own page: **Repair**, **Auto Mixing**, **Teleporter**, **Gear
-Swapper**, **Bazaar Checker**, **Material Tank Lookup** and **Dungeon Guide**. The Tools tab
+Swapper**, **Bazaar Checker**, **Material Tank Lookup**, **Dungeon Guide** and **UI Fixer**. The Tools tab
 opens on the one you used last.
 
 ### Repair
@@ -713,6 +713,23 @@ scripts, not NewMoon's live server, so the game may differ here and there.
   starts folded to its header (**+** opens it, **–** folds it again); its ⚙ has its width, text
   size and the switch to turn it off. Taller than the game window, it scrolls (the mouse wheel,
   or the bar on its right).
+
+### UI Fixer
+
+Your Item Depository boxes' names and window colors, put back after a client crash reset them
+(for the character shown).
+
+- **Box 1** to **Box 10**: Box 1 is the top row of the Item Depository List. Each has a name and
+  an R, G, B color (0 to 255; the square shows it). A box without a name is skipped; empty R, G,
+  B leave its color as it is.
+- **Read from the game** (the Item Depository List open): the boxes' names from the list. With a
+  box's Settings window open too, that box's color.
+- **Fix names and colors** (the Item Depository List open): each box with a name here is opened,
+  then its **Settings** window; the name (Ctrl+A, then typed) and the color (a click on each
+  slider) are changed where they differ, and **Save** is pressed. Hands off the mouse meanwhile
+  (moving it pauses the clicks; while it types, it stops that box). **Stop** ends it after the
+  current step. It never clicks Reset or Take Out and never touches an item. A color within 1 of
+  yours counts as right: the game's sliders have 181 steps for 256 values.
 
 ### Hotkeys tab
 

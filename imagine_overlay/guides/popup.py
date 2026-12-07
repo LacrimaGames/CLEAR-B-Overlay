@@ -190,7 +190,11 @@ class GuidePopup(Panel):
         names = getattr(app, "zone_names", None)
         name = self.full_name(zone, names.of(client.pid, zone) if names is not None else None)
         hidden = set(app.settings.get("guide_hidden") or ())
-        said = tracker.feed(client.pid, zone, name, getattr(app, "guides", None) or {}, now, hidden)
+        others = ()
+        if name and (Z.area(zone) or 0) >= Z.DUNGEON_FROM and hasattr(names, "others"):
+            rooms = getattr(app, "dungeon_rooms", None)       # (its map's other rooms, with the difficulty)
+            others = [Z.full_name(zone, o, rooms.get(zone) if rooms is not None else None) for o in names.others(zone)]
+        said = tracker.feed(client.pid, zone, name, getattr(app, "guides", None) or {}, now, hidden, others)
         if said:
             _, what, floor = said
             self.open(what, floor)

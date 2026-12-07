@@ -44,6 +44,12 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 inventory window (the game must say the pointer is over the box's cell, and not
                 over the inventory, before it), and the button is let go over the bag cell, or
                 back over the box cell. No clicks in the inventory window, no keys.
+  FixerGame     the UI Fixer's Game: reading, and getting ready for input (begin_command).
+  FixerInput    the UI Fixer's mouse and keys: a box opened and closed as quick equip does, its
+                window's Settings button, and in the Settings window its name box, its three
+                color sliders (a click on each), Save and Close (never Reset, never Take Out).
+                Keys only while the game says the name box has the text cursor: Ctrl+A,
+                the name's letters, Shift, End, Backspace. No item is ever touched.
   TankGame      Store in tank's Game: reading, opening the inventory, and double-clicking (storing)
                 a bag slot, only one that holds an item the Material Tank takes (tank_items.py),
                 never a repair kit or an Ariadne's Thread. No Input: no other click, drag or key.
@@ -1885,3 +1891,384 @@ class EquipInput:
                 return True
             time.sleep(0.1)
         return False
+
+
+# ---------------------------------------------------------------- UI Fixer: the boxes' names and colors
+
+# A box window's bottom row: Take Out | Settings | Close (BOX_BUTTON_CLASS). Settings opens the
+# box's Depository Window Settings: its Depository Name box, the Window Color's R, G and B sliders
+# (top to bottom), and Save | Reset | Close. (Read 2026-12-07.)
+SETTINGS_WINDOW_CLASS = 0x173DB8C
+SETTINGS_TITLE = "Depository Window Settings"
+NAME_BOX_CLASS = 0x174FF9C
+NAME_TEXT_AT = 0x138                    # the name box's text (as a label's: +0x1C, u32 length, UTF-16)
+NAME_FOCUSED_AT = 0x2C8                 # 1 while the name box has the text cursor (2026-12-07: 0, 1 after
+                                        # a click in it, 0 again after a click on the window's title)
+SLIDER_CLASS, SLIDER_KNOB_CLASS = 0x175199C, 0x1709CFC
+SLIDER_AT = 0x148                       # a slider's value, 0.0 to 1.0 (float)
+BOX_SETTINGS_BUTTON = "Settings"        # the only box window button ever clicked (never Take Out)
+SETTINGS_BUTTONS = ("Save", "Close")    # the only Settings window buttons ever clicked (never Reset)
+NAME_MOST = 32                          # letters a name may have
+SETTINGS_WAIT = 3.0                     # seconds for the Settings window to open or close
+TYPE_GAP = 0.025                        # seconds between keys
+SAVE_CLOSES = 0.4                       # seconds a Save may take to close the Settings window by itself
+SCAN_GAP = 0.6                          # seconds between full looks for a Settings window not seen yet
+SLIDER_TRIES = 4                        # clicks on one slider to land on its value
+COLOR_SLACK = 1                         # a slider this close is on its value (180 pixels for 256 values)
+# The keys typing may press, and only while the name box has the text cursor: Ctrl+A to pick the
+# old name (typing replaces it), the letters of the name, Shift for capitals, End and Backspace to
+# clear it where Ctrl+A didn't. Never Enter, Escape or any other.
+VK_SHIFT, VK_END, VK_BACK, VK_CONTROL, VK_A = 0x10, 0x23, 0x08, 0x11, 0x41
+TYPING_VK = frozenset({VK_END, VK_BACK, 0x20, *range(0x30, 0x3A), *range(0x41, 0x5B), *range(0xBA, 0xC1),
+                       *range(0xDB, 0xE0), 0xE2})     # (space, digits, letters, the punctuation keys)
+
+
+class FixerGame(ReadOnlyGame):
+    """The UI Fixer's Game: reading, and getting ready for input (its clicks and keys are
+    FixerInput's): never the inventory, never an item."""
+
+    def __getattr__(self, name):
+        _check_name(name, GAME_READS | {"begin_command", "_input"}, "Game (UI Fixer)")
+        return getattr(self._game, name)
+
+
+def fixer_input(g, notify=None):
+    """The UI Fixer's mouse and keys for the FixerGame `g`, the game in front."""
+    if type(g) is not FixerGame:
+        raise Forbidden("the UI Fixer's input needs the UI Fixer's Game")
+    game = object.__getattribute__(g, "_game")
+    notify = notify or (lambda *a, **k: logging.getLogger("ui fixer").info(" ".join(map(str, a))))
+    inp = FixerInput(g, game._input or I.Input(game.m, notify=notify), lambda box, slot: None)
+    inp.bring_to_front()
+    return inp
+
+
+def _key(vk, up):
+    scan = ctypes.windll.user32.MapVirtualKeyW(vk, 0)
+    flags = 0x0008 | (0x0001 if vk in EXTENDED_VK else 0) | (0x0002 if up else 0)
+    event = _KeyEvent(type=1)
+    event.ki = _KeyInput(0, scan, flags, 0, 0)
+    ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_KeyEvent))
+
+
+def _unicode_key(ch):
+    """A letter no key makes on this keyboard layout (★, say): typed as itself (KEYEVENTF_UNICODE)."""
+    for up in (0, 0x0002):
+        event = _KeyEvent(type=1)
+        event.ki = _KeyInput(0, ord(ch), 0x0004 | up, 0, 0)
+        ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_KeyEvent))
+        time.sleep(0.02)
+
+
+class FixerInput(EquipInput):
+    """The UI Fixer's mouse and keys: the Gear Swapper's way to open a box (its row in the Item
+    Depository List, then Open) and close it (the list's Close); then in the box's window only its
+    Settings button; in the Settings window only its name box, its three color sliders, and Save
+    and Close. Keys only into the name box, only while the game says it has the text cursor:
+    Ctrl+A, the name's letters, Shift, End, Backspace. Never an item: no box cell, nothing in an inventory
+    window, no drag of anything but a depository window's title bar (moved clear, as for a swap)."""
+
+    def allow_items(self, items):
+        raise Forbidden("the UI Fixer moves no items")
+
+    def swap_in(self, *a, **k):
+        raise Forbidden("the UI Fixer moves no items")
+
+    def take_out(self, *a, **k):
+        raise Forbidden("the UI Fixer moves no items")
+
+    def close_all(self):
+        raise Forbidden("the UI Fixer never presses Close All: it closes the Item Depository List too")
+
+    def close_depository(self):
+        raise Forbidden("the UI Fixer keeps the Item Depository List open")
+
+    def close_boxes(self):
+        """Every open box's window closed by its own × (the Item Depository List stays open);
+        True once none shows. (One full look through the game's windows, for boxes opened before.)"""
+        for window in self._open_boxes(fresh=True):
+            self._close_window(window)
+        return not self._open_boxes(fresh=True)
+
+    def _open_boxes(self, fresh=False):
+        """The open boxes' windows, from the last look through the game's windows (SCAN_FOR): the
+        UI Fixer opens one box at a time and closes it itself, so no fresh look each time (half a
+        second each)."""
+        inventories = self._inventories()
+        return [w for w in self._shown_windows(BOX_WINDOW_CLASS, fresh=fresh) if w not in inventories]
+
+    def box_window(self, name):
+        """The shown window of the box named `name`, or None: from the last look through the
+        game's windows, and a fresh look at most every SCAN_GAP seconds (not each check)."""
+        if name in ("", "Inventory"):
+            raise Forbidden(f"{name!r} is not a depository box's name")
+        w = next((w for w in self._shown_windows(BOX_WINDOW_CLASS) if name in self._titles(w)), None)
+        if w is not None or time.monotonic() - self.__dict__.get("_fresh_at", 0.0) < SCAN_GAP:
+            return w
+        self.__dict__["_fresh_at"] = time.monotonic()
+        return next((w for w in self._shown_windows(BOX_WINDOW_CLASS, fresh=True) if name in self._titles(w)), None)
+
+    def close_box_window(self, window):
+        """The box's window closed by its own × (the list stays open, as it is); True once it's gone."""
+        self._close_window(window)
+        return self._g.reads.shown(window) is not True
+
+    # ------------------------------------------------------------ the windows
+
+    def _text(self, control, at):
+        try:
+            text = self._g.m.ptr(self._g.m.ptr(control + at) + 0x1C)
+            size = self._g.m.u32(text)
+            if 0 <= size <= 64:
+                return self._g.m.read(text + 4, 2 * size).decode("utf-16-le", "replace") if size else ""
+        except Exception:
+            pass
+        return None
+
+    def _parts(self, window, cls, depth=3):
+        """`window`'s shown controls of class `cls`, `depth` levels down at most, top to bottom."""
+        found, level = [], [window]
+        for _ in range(depth):
+            level = [k for o in level for k in (self._g.reads.children(o) or ())]
+            found += [k for k in level if _is(self._gui, k, cls) and self._g.reads.shown(k) is True]
+        return sorted(found, key=lambda k: self._gui.geometry(k)[0][1])
+
+    def _button(self, window, caption, allowed):
+        if caption not in allowed:
+            raise Forbidden(f"the {caption!r} button is never clicked")
+        return next((b for b in self._parts(window, BOX_BUTTON_CLASS) if self._caption(b) == caption), None)
+
+    def _is_settings(self, w):
+        return bool(w) and self._g.reads.shown(w) is True and _is(self._gui, w, SETTINGS_WINDOW_CLASS) and \
+            any(self._titles_of(k) == [SETTINGS_TITLE] for k in self._g.reads.children(w) or ())
+
+    def settings_window(self, look=True):
+        """The shown Depository Window Settings, or None. The game keeps the same window for every
+        box: the one seen before is checked first; all the game's windows are looked through
+        (half a second) only if it isn't shown, and with `look` off not at all."""
+        known = self.__dict__.get("_settings_seen")
+        if self._is_settings(known):
+            return known
+        if not look:
+            return None
+        for w in self._shown_windows(SETTINGS_WINDOW_CLASS):
+            if self._is_settings(w):
+                self.__dict__["_settings_seen"] = w
+                return w
+        return None
+
+    def _name_box(self, window):
+        boxes = self._parts(window, NAME_BOX_CLASS)
+        if len(boxes) != 1:
+            raise Stop("the Settings window's name box isn't there")
+        return boxes[0]
+
+    def _sliders(self, window):
+        sliders = self._parts(window, SLIDER_CLASS, depth=1)
+        if len(sliders) != 3:
+            raise Stop(f"the Settings window shows {len(sliders)} color sliders, not 3")
+        return sliders
+
+    def read_settings(self, window):
+        """(name, [r, g, b]) the Settings window `window` shows now (each 0 to 255)."""
+        import struct
+        name = self._text(self._name_box(window), NAME_TEXT_AT)
+        if name is None:
+            raise Stop("the Settings window's name can't be read")
+        rgb = [round(255 * min(1.0, max(0.0, struct.unpack("<f", self._g.m.read(s + SLIDER_AT, 4))[0])))
+               for s in self._sliders(window)]
+        return name, rgb
+
+    def open_settings(self, box_window):
+        """One click on the box window's Settings button; the Settings window, once it shows."""
+        if box_window in self._inventories() or "Inventory" in self._titles(box_window):
+            raise Forbidden("that is an inventory window: not clicking in it")
+        button = self._button(box_window, BOX_SETTINGS_BUTTON, (BOX_SETTINGS_BUTTON,))
+        if button is None:
+            raise Stop("the box's window has no Settings button")
+        self.arrange(box_window)
+        self._click(button)
+        end = time.monotonic() + SETTINGS_WAIT
+        looked = time.monotonic()
+        while time.monotonic() < end:
+            full = time.monotonic() - looked >= SCAN_GAP
+            w = self.settings_window(look=full)
+            if full:
+                looked = time.monotonic()
+            if w is not None:
+                return w
+            time.sleep(0.05)
+        raise Stop("the box's Settings window didn't open")
+
+    def press_settings_button(self, window, caption):
+        """One click on the Settings window's Save or Close (never Reset)."""
+        button = self._button(window, caption, SETTINGS_BUTTONS)
+        if button is None:
+            raise Stop(f"the Settings window's {caption} button isn't there")
+        self._click(button)
+
+    def close_settings(self, window):
+        """The Settings window closed: by itself (a Save with a new name closes it, 2026-12-07:
+        its buttons go first), else by its Close button. True once it's gone."""
+        start = time.monotonic()
+        pressed = False
+        while time.monotonic() - start < SETTINGS_WAIT:
+            if self._g.reads.shown(window) is not True:
+                return True
+            if not pressed and time.monotonic() - start >= SAVE_CLOSES:
+                button = self._button(window, "Close", SETTINGS_BUTTONS)
+                if button is not None:
+                    self._click(button)
+                    pressed = True
+            time.sleep(0.05)
+        return False
+
+    # ------------------------------------------------------------ the name
+
+    def _focused(self, box):
+        try:
+            return self._g.m.u32(box + NAME_FOCUSED_AT) == 1 and self._g.reads.shown(box) is True
+        except Exception:
+            return False
+
+    def _ready_to_type(self, box):
+        if user_active():
+            raise Stop("you moved the mouse while it typed: the name wasn't changed")
+        if not self._focused(box):
+            raise Stop("the name box lost the text cursor: the name wasn't changed")
+
+    def _press(self, box, vk, shift=False):
+        """One key, only while the name box has the text cursor and the player isn't using the
+        mouse; Stop otherwise (no key goes to the game)."""
+        if vk not in TYPING_VK:
+            raise Forbidden(f"key {vk:#x} is never pressed")
+        self._ready_to_type(box)
+        if shift:
+            _key(VK_SHIFT, False)
+        try:
+            _key(vk, False)
+            time.sleep(0.02)
+            _key(vk, True)
+        finally:
+            if shift:
+                _key(VK_SHIFT, True)
+        time.sleep(TYPE_GAP)
+
+    def _type_letter(self, box, ch):
+        if not ch.isprintable() or ch in "\r\n\t":
+            raise Forbidden(f"{ch!r} is never typed")
+        code = ctypes.windll.user32.VkKeyScanW(ord(ch))
+        if code == -1 or code & 0xFF00 & ~0x0100:        # (no key, or one needing Ctrl or Alt)
+            self._ready_to_type(box)
+            _unicode_key(ch)
+            time.sleep(TYPE_GAP)
+        else:
+            self._press(box, code & 0xFF, shift=bool(code & 0x0100))
+
+    def set_name(self, window, name):
+        """The Settings window's name box cleared and `name` typed into it (not saved yet); Stop if
+        the box then doesn't say exactly `name`."""
+        if not name or len(name) > NAME_MOST or not name.isprintable():
+            raise Forbidden(f"{name!r} isn't a name to type")
+        box = self._name_box(window)
+        self._click(box)
+        end = time.monotonic() + HOVER_WAIT
+        while not self._focused(box):
+            if time.monotonic() > end:
+                raise Stop("the name box didn't take the text cursor: the name wasn't changed")
+            time.sleep(0.05)
+        self._select_all(box)                    # (the old name picked: typing replaces it)
+        for ch in name:
+            self._type_letter(box, ch)
+        if self._typed(box, name):
+            return
+        # Ctrl+A didn't pick it all: cleared letter by letter, and typed again
+        self._press(box, VK_END)
+        for _ in range(len(self._text(box, NAME_TEXT_AT) or "") + 2):
+            self._press(box, VK_BACK)
+        if self._text(box, NAME_TEXT_AT):
+            raise Stop("the name box didn't clear: the name wasn't changed")
+        for ch in name:
+            self._type_letter(box, ch)
+        if not self._typed(box, name):
+            got = self._text(box, NAME_TEXT_AT)
+            raise Stop(f"the game took {got!r}, not {name!r} (too long for it?): not saved")
+
+    def _typed(self, box, name, seconds=0.5):
+        end = time.monotonic() + seconds
+        while self._text(box, NAME_TEXT_AT) != name:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.03)
+        return True
+
+    def _select_all(self, box):
+        """Ctrl+A in the name box (only while it has the text cursor): its whole name picked."""
+        self.hands_off()                         # (the player's hand off the mouse first)
+        self._ready_to_type(box)
+        _key(VK_CONTROL, False)
+        try:
+            _key(VK_A, False)
+            time.sleep(0.02)
+            _key(VK_A, True)
+        finally:
+            _key(VK_CONTROL, True)
+        time.sleep(TYPE_GAP)
+
+    # ------------------------------------------------------------ the colors
+
+    def set_color(self, window, rgb):
+        """The Settings window's R, G and B sliders each clicked where its value is (not saved
+        yet; each within COLOR_SLACK); the [r, g, b] they then show."""
+        import struct
+        sliders = self._sliders(window)
+        for slider, value in zip(sliders, rgb):
+            value = max(0, min(255, int(value)))
+            (x, y, w, h), _ = self._gui.geometry(slider)
+            knobs = self._parts(slider, SLIDER_KNOB_CLASS, depth=1)
+            knob = self._gui.geometry(knobs[0])[0][2] if knobs else 11
+            span = max(1, w - knob)
+            nudge = 0
+            for _ in range(SLIDER_TRIES):
+                now = round(255 * struct.unpack("<f", self._g.m.read(slider + SLIDER_AT, 4))[0])
+                if abs(now - value) <= COLOR_SLACK:
+                    break
+                px = x + knob / 2 + span * value / 255 + nudge
+                px = max(x + 1, min(x + w - 2, px))
+                py = y + h / 2
+                if not _inside_rect((x, y, w, h), px, py):
+                    raise Forbidden("that point isn't on the slider: not clicking")
+                if not self._glide_point(px, py):
+                    raise Stop("the pointer didn't get onto the color slider")
+                if self._in_inventory() or self._gui.window_at_cursor() != window:
+                    raise Forbidden("the pointer isn't on the Settings window: not clicking")
+                self._pinned_click(1)
+                time.sleep(0.15)
+                after = round(255 * struct.unpack("<f", self._g.m.read(slider + SLIDER_AT, 4))[0])
+                nudge += (value - after) * span / 255 if after != value else 0
+        return self.read_settings(window)[1]
+
+
+class FixerReader(FixerInput):
+    """The UI Fixer's reading only (Read from the game): the list's names, the Settings window
+    and what it shows. No pointer move, no click, no key."""
+
+    def __init__(self, g):
+        if type(g) is not FixerGame:
+            raise Forbidden("the UI Fixer's reading needs the UI Fixer's Game")
+        self._g, self._inp, self._box_item = g, None, (lambda box, slot: None)
+        self._gui = I.Gui(g.m)
+        self._allowed, self._hwnd, self.list_needed = frozenset(), None, False
+        self.notify, self.stop, self._scan = None, (lambda: False), (0.0, {})
+
+    def __getattr__(self, name):
+        raise Forbidden(f"the UI Fixer's reading can't {name}")
+
+    def _no(self, *a, **k):
+        raise Forbidden("the UI Fixer's reading doesn't move the pointer, click or press keys")
+
+    _click = _pinned_click = _move_to = _glide = _glide_point = _drag_window = _press = _type_letter = _no
+    _select_all = _no
+    open_settings = set_name = set_color = press_settings_button = close_settings = _no
+    open_box = open_box_at = close_open_box = close_all = close_depository = close_boxes = arrange = _no
+    close_box_window = _no

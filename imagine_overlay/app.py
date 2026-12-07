@@ -64,6 +64,7 @@ from .teleport.page import TeleportPage
 from . import zones as ZN
 from .guides import data as GD, tracker as GT
 from .guides.page import GuidesPage
+from .ui_fixer_page import UiFixerPage
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -197,6 +198,9 @@ CHARACTER_DEFAULTS = {
     # the quest tracker over the game (quest_panel.py): on, the quests hidden from it, its place
     "quest_tracker": True, "quests_hidden": [], "quest_position": [],
     "quest_width": 300, "quest_text": 9,
+    # Tools, UI Fixer: the Item Depository boxes' names and window colors, top to bottom
+    # ([{"name": "", "color": [r, g, b] or None}] x 10; ui_fixer.py)
+    "ui_fixer_boxes": [],
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -770,6 +774,8 @@ class App:
         self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
         self.guides_page = GuidesPage(self, main)
         self.pages["guides"] = self.guides_page.frame
+        self.ui_fixer = UiFixerPage(self, main)
+        self.pages["fixer"] = self.ui_fixer.frame
         self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
@@ -1073,7 +1079,7 @@ class App:
                 ("settings", "Settings"))
     TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
                  ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"),
-                 ("guides", "Dungeon Guide"))
+                 ("guides", "Dungeon Guide"), ("fixer", "UI Fixer"))
     TOOLS = tuple(k for k, _ in TOOL_TABS)
 
     def reload_guides(self):
@@ -1164,6 +1170,9 @@ class App:
         guides_page = getattr(self, "guides_page", None)
         if guides_page is not None:
             guides_page.load()
+        ui_fixer = getattr(self, "ui_fixer", None)
+        if ui_fixer is not None:
+            ui_fixer.load()
         self._refresh_view()
         self._layout()
 

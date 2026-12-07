@@ -20,6 +20,7 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [Teleport hotbar](#teleport-hotbar)
 - [Dungeon Guide and quest tracker](#dungeon-guide-and-quest-tracker)
 - [Digitalize info](#digitalize-info)
+- [UI Fixer](#ui-fixer)
 - [Settings and themes](#settings-and-themes)
 
 ## Dashboard
@@ -246,6 +247,13 @@ family, alignment and level, your level in its family, whether you can digitaliz
 what's missing, and how long it would last, with your assists, your gear's Digitalize Duration
 (read from what you wear) and your Beef Bowl.
 
+## UI Fixer
+
+A client crash can reset your Item Depository boxes' names and window colors. Tools, UI Fixer
+keeps each box's name and R, G, B color; **Fix names and colors** puts them back (open the Item
+Depository List first): each box is opened, its Settings window too, the name and color are
+changed where they differ, and saved. **Read from the game** fills the names in from the list.
+
 ## Settings and themes
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
@@ -308,7 +316,8 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
-- **Repair All**, **Auto mixing** and the **teleport hotbar** are the only things that act in the game: they click the game's own buttons with
+- **Repair All**, **Auto mixing**, the **teleport hotbar**, the **Gear Swapper**, **Store in Tank** and the
+  **UI Fixer** are the only things that act in the game: they click the game's own buttons with
   the real mouse, like you would, and stop if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
@@ -320,8 +329,10 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
   (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
   mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
-  names the place picked, and the one key you set for the Ariadne skill. The tests check that no other way
-  exists.
+  names the place picked, and the one key you set for the Ariadne skill; for the UI Fixer, a box's
+  Settings button, its Settings window's name box, color sliders, Save and Close (never Reset or
+  Take Out), and keys only into that name box while it has the text cursor. The tests check that
+  no other way exists.
 - **Two active characters.** Only two characters may be logged in at once: three clients or
   characters at the same time is against the community guidelines and may lead to bans. So the app
   keeps up to four characters, and you choose which two are active; the others are locked (no

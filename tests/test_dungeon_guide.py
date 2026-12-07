@@ -155,6 +155,8 @@ FIXTURE = {
                                                        {"i": 704, "rate": 1}]},
                       {"m": "2-20", "drops": [{"i": 703, "rate": 5}]}, {"m": "2-20"}, {"m": "3-1", "own": True}],
              "bossChest": [{"i": 701, "rate": 100, "max": 2}, {"i": 9, "rate": 2.5}]},
+            {"name": "???", "kind": "Dungeon", "levels": "75–90", "areas": 7, "mobs": []},     # (Mound of Masakado)
+            {"name": "End of Days - Ichigaya", "kind": "Dungeon", "levels": "90–98", "areas": 12, "mobs": []},
             {"name": "Shinjuku", "kind": "Town", "mobs": []},
             {"name": "Nakano Forest", "kind": "Field", "mobs": [{"m": "2-20"}]}],
         "mobs": {"1-35": {"name": "Hathor", "level": 35, "hp": 5000, "icon": "icon_D9_hathor",
@@ -254,8 +256,8 @@ class Tracking(BabelData):
         self.t = TR.Tracker()
         self.gs = {"dark babel": guide()}
 
-    def feed(self, client, zone, name=None, now=0.0, hidden=()):
-        said = self.t.feed(client, zone, name, self.gs, now, hidden)
+    def feed(self, client, zone, name=None, now=0.0, hidden=(), others=()):
+        said = self.t.feed(client, zone, name, self.gs, now, hidden, others)
         if not said:
             return said
         what = said[1]
@@ -295,6 +297,35 @@ class Tracking(BabelData):
         self.t.forget(1)
         self.assertIsNone(self.feed(2, MALICE, now=4))
         self.assertEqual(self.feed(2, 1060301, now=5), ("Dark Babel", 2))     # (the run is its now)
+
+    def test_rooms_whose_name_the_game_hides(self):
+        """Satan's room ("???") is End of Days - Ichigaya's, by its map's other rooms, not BABEL's
+        "???" (Mound of Masakado); Masakado straight after is a run of its own, and its last room
+        ("Masakado") is Masakado's too."""
+        end = ["End of Days - Ichigaya", "???"]
+        self.assertEqual(self.feed(1, 1260101, "End of Days - Ichigaya", now=1, others=["???"]),
+                         ("End of Days - Ichigaya", 0))
+        self.assertIsNone(self.feed(1, 1260108, "???", now=2, others=end))          # (Satan: the same run)
+        self.t = TR.Tracker()
+        self.assertEqual(self.feed(1, 1260108, "???", now=1, others=end), ("End of Days - Ichigaya", 0))
+        self.assertEqual(self.feed(1, 1131301, "???", now=60, others=["???", "Masakado"]), ("???", 0))
+        self.assertIsNone(self.feed(1, 1131307, "Masakado", now=90, others=["???"]))   # (its last room: the same run)
+        self.t = TR.Tracker()
+        self.assertEqual(self.feed(1, 1131307, "Masakado", now=1, others=["???"]), ("???", 0))
+        self.assertIsNone(self.feed(1, 700101, "Nakano Forest", now=3, others=["???"]))   # (a field stays one)
+        self.t = TR.Tracker()
+        self.assertEqual(self.feed(1, 1131301, "???", now=1), ("???", 0))     # (its map not known yet: as before)
+
+    def test_the_other_rooms_on_a_map(self):
+        from imagine_overlay import zones as Z
+        names = Z.Names(os.path.join(self.folder, "none.json"))
+        names.names = {1260101: "End of Days - Ichigaya", 1260104: "End of Days - Ichigaya", 1260108: "???",
+                       1260109: "???", 1131301: "???", 1260201: "Elsewhere"}
+        self.assertEqual(names.others(1260108), ["End of Days - Ichigaya", "???"])
+        self.assertEqual(names.others(1131301), [])
+        self.assertEqual(names.others(None), [])
+        self.assertTrue(Z.hidden_name("???") and Z.hidden_name("? ?"))
+        self.assertFalse(Z.hidden_name("") or Z.hidden_name(None) or Z.hidden_name("Masakado"))
 
     def test_hidden(self):
         self.assertIsNone(self.feed(1, MALICE, now=1, hidden={"dark babel"}))
@@ -644,6 +675,19 @@ class Popup(BabelData):
         self.assertEqual((p.name(), p.mode), ("Celu Tower (Bronze)", "open"))
         p.app.settings["dungeon_guide"] = False
         self.assertFalse(p.enabled())
+
+    def test_satans_room_is_end_of_days(self):
+        """Satan's room, named "???" like Mound of Masakado's, shows End of Days - Ichigaya's guide."""
+        from imagine_overlay import zones as Z
+        p = self.p
+        p.app.guide_tracker, p.app.guides = TR.Tracker(), {}
+        names = Z.Names(os.path.join(self.folder, "none.json"))
+        names.names = {1260101: "End of Days - Ichigaya", 1260108: "???"}
+        p.app.zone_names = names
+        p.overlay.client.reads = types.SimpleNamespace(zone=lambda: 1260108)
+        p.overlay.client.mem = None
+        p.look()
+        self.assertEqual((p.name(), p.mode), ("End of Days - Ichigaya", "open"))
 
     def test_the_difficulty_from_what_the_game_said(self):
         """The room table says "Celu Tower"; the chat's 'You have entered' line has "(Bronze)",

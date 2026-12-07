@@ -3,13 +3,13 @@
 without a full stop; None means ready.
 
 Only one of the app's runs at a time (each clicks in the game): Repair All or the repair kits,
-Auto Mixing, a warp, a gear swap, Store in Tank.
+Auto Mixing, a warp, a gear swap, Store in Tank, the UI Fixer.
 """
 
 
 def busy(app, me=None):
     """Why another of the app's runs stops one of kind `me` ("repair", "mixing", "teleport",
-    "gear", "store") now, or None."""
+    "gear", "store", "fixer") now, or None."""
     if me != "repair" and getattr(app, "busy", None) is not None:
         return f"Wait for the repair on {app.busy.label()} to finish"
     mixer = getattr(app, "mixer", None)
@@ -23,6 +23,9 @@ def busy(app, me=None):
         return "Wait for the gear swap to finish"
     if me != "store" and getattr(app, "storing", None) is not None:
         return "Wait for Store in Tank to finish"
+    fixer = getattr(app, "ui_fixer", None)
+    if me != "fixer" and fixer is not None and getattr(fixer, "running", None) is not None:
+        return "Wait for the UI Fixer to finish"
     return None
 
 

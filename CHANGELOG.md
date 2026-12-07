@@ -3,6 +3,19 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.19.0
+
+- **UI Fixer** (Tools): a client crash can reset your Item Depository boxes' names and window
+  colors. Write each box's name and R, G, B color once (or press **Read from the game** with the
+  Item Depository List open), and after a reset press **Fix names and colors**: it opens each
+  box, its Settings window, changes the name and color where they differ, and saves. Boxes
+  without a name there are skipped. It only clicks Settings, Save and Close (never Reset or Take
+  Out), types only into the name box while it has the text cursor, and never touches an item.
+- Fixed: the **Dungeon Guide** showed Mound of Masakado in Satan's room of End of Days -
+  Ichigaya (the game names both rooms "???"), and the real Masakado afterwards didn't show at all
+  (it counted as the same run). A hidden room now goes by its map's other rooms; Masakado's last
+  room gets its guide too.
+
 ## 1.18.1
 
 - **Less CPU**: the app looked through all of the game's windows every 3 seconds for each game
