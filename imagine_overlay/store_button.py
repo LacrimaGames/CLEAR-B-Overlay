@@ -334,15 +334,15 @@ class StoreButton:
             send(("done", f"Stopped (Escape) after {done['n']} stack{'s' if done['n'] != 1 else ''}"))
         except S.Stop as e:
             log.error("%s: Store in tank stopped: %s", self.client.label(), e)
-            send(("done", f"Stopped: {e}"))
+            send(("done", f"Stopped: {e}", str(e)))          # (and what went wrong: a popup)
         except Exception as e:
             why = RB.why_stopped(e)
             if why:
                 log.error("%s: Store in tank stopped: %s (%s: %s)", self.client.label(), why[1], type(e).__name__, e)
-                send(("done", why[0]))
+                send(("done", why[0], why[1]))
             else:
                 log.exception("%s: Store in tank crashed", self.client.label())
-                send(("done", "Stopped, see overlay.log"))
+                send(("done", "Stopped, see overlay.log", f"{type(e).__name__}: {e}"))
 
     def _drain(self):
         while not self.events.empty():
@@ -355,6 +355,8 @@ class StoreButton:
                 self.read_at = 0.0
                 self.say(data[0], result=True)
                 self.draw()
+                if len(data) > 1 and getattr(self.app, "problems", None) is not None:
+                    self.app.problems.show("store", self.client, [data[1]])
 
 
 class StoreList:

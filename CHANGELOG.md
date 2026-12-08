@@ -34,8 +34,19 @@ publicly released yet, and anything may still change.
   its own Inventory) or the Material Tank, a small label beside the window: the median of the
   item you point at and what your stack is worth.
 
+- **What went wrong, and how to fix it**: when the Gear Swapper, Depository Setup, Repair All,
+  the repair kits, Auto Mixing, adding a recipe, the Teleporter, Store in Tank or the UI Fixer
+  stops, an orange popup over the game says what went wrong in plain words and the one thing to do
+  about it (*"Drag that box (or your inventory) a little so the box's title bar is free"*), once
+  per run. It stays above the game until OK; Settings, When a feature stops turns these off (they
+  say where, until you tick Don't show again). Popups over the game (this one, the red one, the
+  repair kits question, the Store in Tank list) no longer slip behind the game when you click it.
+
 ### Fixed
 
+- **Gear Swapper: a box window partly under the inventory** is moved by the free part of its title
+  bar: the whole bar is tried, middle first (it tried 5 fixed places, and stopped with "title bar
+  is covered" when those were under the inventory). Never a press inside the inventory.
 - **Callouts' distances** (*IN RANGE: 85 away*, the "too close" callouts): measured on the ground
   both ways now. They took the height for one of the ground's directions, so they counted only
   east to west.

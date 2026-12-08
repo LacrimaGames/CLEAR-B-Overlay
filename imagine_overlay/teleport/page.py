@@ -682,6 +682,13 @@ class TeleportPage:
         log.info("%s: teleport refused: %s", client.label(), why)
         sounds.play("failed")
         self.tell(client, f"Failed: {why}", True)
+        self._problem(client, why)
+
+    def _problem(self, client, why):
+        """What went wrong and how to fix it, in a popup over the game."""
+        problems = getattr(self.app, "problems", None)
+        if problems is not None:
+            problems.show("teleport", client, [why])
 
     def tell(self, client, text, failed=False):
         if client.name == self.app.current:
@@ -769,6 +776,7 @@ class TeleportPage:
         else:
             sounds.play("failed")
             self.tell(client, f"Failed: {data}", True)
+            self._problem(client, data)
 
     def poll(self):
         try:

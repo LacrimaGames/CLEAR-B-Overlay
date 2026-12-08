@@ -408,7 +408,13 @@ class MixerPage:
             self.bar.set(done / total, f"{recipe}: mix {done:,} of {total:,}")
 
     def on_done(self, done, why):
+        client = self.running
         self.running = self.stop = None
+        if done is None or isinstance(why, core.Stopped):          # (not the normal end)
+            problems = getattr(self.app, "problems", None)
+            if problems is not None:
+                problems.show("mixing", client, [why],
+                              f"{done:,} mix{'es' if done != 1 else ''} done before it stopped." if done else "")
         self.stop_button.configure(state="disabled")
         self.close_bar()
         if done is None:
@@ -709,5 +715,7 @@ class LearnWindow(tk.Toplevel):
                 self.ok.configure(state="normal")
             else:
                 self.page.write(f"The test mix didn't work: {data}")
+            if kind != "ok" and getattr(self.page.app, "problems", None) is not None:
+                self.page.app.problems.show("recipe", self.client, [data])
 
         self.page.frame.after(100, wait)

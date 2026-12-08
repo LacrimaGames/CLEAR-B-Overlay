@@ -1037,6 +1037,7 @@ CELL_SLOT_AT = 0x150                 # a box cell's own slot number (u32)
 TITLE_BAR_AT_100, TITLE_CLEAR_LEFT, SMALL_BUTTON_AT_100 = 39, 50, 12
 TITLE_PARTS = (0x1705014, 0x16EC0E0)     # its label, and the bar's own pieces
 SPOT_STEP = 12                           # pixels between the places looked at for a moved window
+TITLE_TRIES = 6                          # places on a title bar the pointer goes to before giving up
 
 
 class NoRoom(Stop):
@@ -1901,15 +1902,19 @@ class EquipInput:
         return False
 
     def _title_spots(self, window):
-        """Points on `window`'s title bar to take it by: its middle part, clear of the icon on
-        its left (a control of the item cells' class) and the small buttons on its right."""
+        """Points on `window`'s title bar to take it by, clear of the icon on its left (a control
+        of the item cells' class) and the small buttons on its right: along its whole length, every
+        SPOT_STEP pixels, the middle first (a bar partly under another window: its free part)."""
         (x, y, w, h), _ = self._gui.geometry(window)
         small = [self._gui.geometry(k)[0] for k in self._g.reads.children(window) or ()]
         small = [g for g in small if 0 < g[2] == g[3] < 30 and g[1] - y < 10 and g[0] - x > w / 2]
         scale = min(g[2] for g in small) / SMALL_BUTTON_AT_100 if small else 1.0
         left, right = x + TITLE_CLEAR_LEFT * scale, (min(g[0] for g in small) if small else x + w - 40 * scale) - 6
         py = y + TITLE_BAR_AT_100 * scale / 2
-        return [(left + (right - left) * f, py) for f in (0.5, 0.3, 0.7, 0.15, 0.85)]
+        middle = (left + right) / 2
+        count = max(1, int(-(-(right - left) // SPOT_STEP)) + 1)     # (none more than SPOT_STEP apart)
+        xs = [left + i * (right - left) / max(1, count - 1) for i in range(count)] if count > 1 else [middle]
+        return [(px, py) for px in sorted(xs, key=lambda px: abs(px - middle))]
 
     def _on_title(self, window):
         """Whether the game reports the pointer on `window`'s title bar: the window under it is
@@ -1931,10 +1936,14 @@ class EquipInput:
         if window in self._inventories():
             raise Forbidden("that is an inventory window: not taking it by its title bar")
         (x0, y0, _, _), _ = self._gui.geometry(window)
+        tries = 0
         for px, py in self._title_spots(window):
             if any(self._g.reads.shown(inv) is True and _inside_rect(self._gui.geometry(inv)[0], px, py)
                    for inv in self._inventories()):
                 continue                       # (never a press over an inventory window)
+            if tries >= TITLE_TRIES:
+                raise Stop("a window's title bar is covered: move the depository's windows apart, and equip again")
+            tries += 1
             if self._glide_point(px, py) and self._on_title(window):
                 break
         else:

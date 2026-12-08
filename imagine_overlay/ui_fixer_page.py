@@ -193,10 +193,17 @@ class UiFixerPage:
                     self.save()
                     self.say(note[:1].upper() + note[1:] + ".", T.GREEN)
                 elif kind == "done":
-                    self.running = None
+                    client, self.running = self.running, None
                     self.fix_button.configure(text="Fix names and colors")
                     text, failed = UF.summary(data)
                     self.say(text, T.RED if failed else T.GREEN)
+                    # (what went wrong and how to fix it, over the game: each box's reason, and the
+                    # run's own stop; none when you stopped it)
+                    reasons = [why if i is None else f"box {i + 1}: {why}" for i, why in data
+                               if why and not why.endswith("fixed") and why != "already right"
+                               and why != "stopped"]
+                    if reasons and getattr(self.app, "problems", None) is not None:
+                        self.app.problems.show("fixer", client, reasons)
         except queue.Empty:
             pass
         self.frame.after(POLL_MS, self.poll)

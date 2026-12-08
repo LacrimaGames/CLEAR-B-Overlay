@@ -23,6 +23,11 @@ log = logging.getLogger("mixer")
 Stop = S.Stop
 
 
+class Stopped(str):
+    """run()'s "why it stopped" when a Stop ended it (not the normal end: an ingredient ran out,
+    the mixes done, stopped by you): the page shows what went wrong and how to fix it."""
+
+
 class RanOut(Stop):
     """An ingredient ran out: the normal end of a run."""
 
@@ -694,7 +699,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
     except RanOut as e:                 # the normal end
         why = str(e)
     except Stop as e:
-        why = str(e)
+        why = Stopped(str(e))
         log.warning("stopped: %s", why)
     log.info("%d mixes; %s", done, why)
     return done, why

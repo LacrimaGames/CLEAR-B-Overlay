@@ -681,6 +681,21 @@ class GearPage:
         if self.notify:
             self.notify(status, bool(failed))
             self.notify = None
+        self._problems("setup", client, None, [(None, why) for _, why in failed])
+
+    def _problems(self, feature, client, name, report):
+        """A popup over the game for what a run couldn't do (each reason once, with its fix);
+        none for pieces you cancelled."""
+        reasons = [why for _, why in report if why and why != "cancelled"]
+        if not reasons:
+            return
+        detail = ""
+        if feature == "gear":
+            tried = [p for p, why in report if getattr(p, "status", None) != E.WORN]
+            detail = f"{name or 'The set'}: {len(reasons)} of {len(tried) or len(reasons)} pieces not put on."
+        problems = getattr(self.app, "problems", None)
+        if problems is not None:
+            problems.show(feature, client, reasons, detail)
 
     def cancel(self):
         """Cancel the run under way: it stops before its next step (a drag under way still lets go
@@ -714,6 +729,7 @@ class GearPage:
                         status = result(name or "The set", data[0])
                         self.notify(status, status.kind == E.FAILED)
                         self.notify = None
+                    self._problems("gear", client, name, data[0])
         except queue.Empty:
             pass
         if self.app.tab == "gear":

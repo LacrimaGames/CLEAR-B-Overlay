@@ -59,6 +59,8 @@ from .picture_button import PictureButton
 from .store_button import StoreButton
 from .bazaar import DepositoryCheck, PriceCheck
 from .hover_prices import HoverPrice, StallPrices
+from . import problems as PROBLEMS
+from .problems import Problems
 from .equip_page import GearPage
 from .mixer.page import MixerPage
 from .teleport.page import TeleportPage
@@ -96,6 +98,8 @@ GLOBAL_DEFAULTS = {
     "digi_info": True,                 # pointing at a demon in the game's Digitalize window: its family, your level (digitalize.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
+    "problem_popups": True,            # a feature that stops: why, and how to fix it, in a popup (problems.py)
+    "problem_popups_told": False,      # ... the first one said where to turn them off
     "refresh_speed": "normal",         # how often the overlays follow the game: slow, normal, fast (refresh.py)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
@@ -675,7 +679,8 @@ class App:
         self.hotkeys_live = None                  # whether they're registered now (a game window in front)
         self.hotkeys_refused = []                 # the combinations Windows refused, the last time
         sounds.MUTED["on"] = bool(self.settings.get("muted", False))
-        self.item_guard = ItemGuard(self)        # the game asking to throw an item away stops everything (item_guard.py)
+        self.item_guard = ItemGuard(self)
+        self.problems = Problems(self)       # a stopped feature: what went wrong, how to fix it        # the game asking to throw an item away stops everything (item_guard.py)
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
@@ -1044,6 +1049,14 @@ class App:
         ttk.Checkbutton(body, text="Check for updates at start", style="Card.TCheckbutton",
                         variable=self.v_updates, command=self._save_app_options).grid(row=3, column=0, sticky="w",
                                                                                       pady=2)
+        body.columnconfigure(0, weight=1)
+        body = self._section(content, PROBLEMS.SETTING_SECTION, "When the Gear Swapper, Repair All, Auto Mixing, a "
+                                                         "warp, Store in Tank or the UI Fixer stops before it's "
+                                                         "done. It always says why in its own place in the app.")
+        self.v_problem_popups = tk.BooleanVar(value=self.settings.get("problem_popups", True))
+        ttk.Checkbutton(body, text=PROBLEMS.SETTING_TEXT, style="Card.TCheckbutton", variable=self.v_problem_popups,
+                        command=lambda: self._toggle_app_option("problem_popups", self.v_problem_popups)).grid(
+            row=2, column=0, sticky="w", pady=2)
         body.columnconfigure(0, weight=1)
         body = self._section(content, "Dashboard", "How the Dashboard tab looks, and, if you like, the "
                                                    "overlays in the game.")
@@ -3102,15 +3115,15 @@ class App:
             send("kits_done", used, why)
         except RB.Stop as e:
             log.error("%s: repair kits stopped: %s", client.label(), e)
-            send("fail", str(e))
+            send("kits_fail", str(e))
         except Exception as e:
             why = RB.why_stopped(e)
             if why:
                 log.error("%s: repair kits stopped: %s (%s: %s)", client.label(), why[1], type(e).__name__, e)
-                send("fail", why[1], why[0])
+                send("kits_fail", why[1], why[0])
             else:
                 log.exception("%s: repair kits crashed", client.label())
-                send("fail", f"{type(e).__name__}: {e}")
+                send("kits_fail", f"{type(e).__name__}: {e}")
 
     def _ask_kits_when_closed(self, client, held, since):
         """Ask about the kits once the repair window is closed (by the run or by the user)."""
@@ -3192,6 +3205,8 @@ class App:
             self._kits_said(client, data[1] if len(data) > 1 else "Stopped, see overlay.log", result=True)
         else:                                    # "fail": (full reason[, short one for the button])
             client.repair.say(data[1] if len(data) > 1 else "Stopped, see overlay.log", result=True)
+        if kind in ("fail", "kits_fail"):        # (and what to do about it, over the game)
+            self.problems.show("kits" if kind == "kits_fail" else "repair", client, [data[0]])
         for c in self.clients.values():
             c.repair.draw()
 

@@ -963,6 +963,21 @@ list, with the buffs that are just "on" still last; the rotation bar; the party 
 your partner each have your own order. The teleport hotbar's sets its picture size and how many
 per row; the gear sets bar's sets its icon size. A click anywhere else closes the quick settings.
 
+### When a feature stops
+
+When the Gear Swapper, Depository Setup, Repair All, the repair kits, Auto Mixing (and adding a
+recipe), the Teleporter, Store in Tank or the UI Fixer stops before it's done, it says so in its
+usual place (under its button, its page, the gear sets bar) and in an orange popup over that
+game window: **what went wrong**, in plain words, and **how to fix it** (*"Drag that box (or your
+inventory) a little so the box's title bar is free, then click the set again."*), with the
+app's own technical line under it, small, for a Debug report. One popup per run: pieces that
+failed for the same reason show it once. It stays above the game until you press OK (or Enter,
+or Escape). No popup when you stopped it yourself (Stop, Escape, the same set clicked again) or
+when a run simply ended (out of ingredients). To check the app for the reason instead, turn
+them off in **Settings, When a feature stops** (*Show a warning over the game: why a function
+failed, and how to fix it*; on at first): the popups say so too, until you tick their **Don't show
+again**.
+
 ### If the game ever asks to discard an item
 
 The app never drops an item: it never presses Drop and never lets go of an item outside a
