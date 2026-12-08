@@ -348,6 +348,90 @@ class OnlyWhileTheAppActs(Base):
         self.assertTrue(S.items_at_risk())
 
 
+class TrippedInARun(Base):
+    """A run's own look trips the guard knowing only its process: the app names the character,
+    and moves the pointer off that game window even with one of its own windows in front."""
+
+    def test_named_and_the_pointer_moved_off_that_game(self):
+        from imagine_overlay import item_guard as IG
+        client = types.SimpleNamespace(pid=7, hwnd=0x1234, label=lambda: "Hero")
+        guard = IG.ItemGuard.__new__(IG.ItemGuard)
+        guard.app = types.SimpleNamespace(clients={7: client})
+        moved = []
+
+        class Now:                                    # (the pointer's thread, run at once)
+            def __init__(self, target, args=(), **k):
+                self.go = lambda: target(*args)
+
+            def start(self):
+                self.go()
+        with mock.patch.object(IG.threading, "Thread", Now),                 mock.patch.object(IG.ItemGuard, "_pointer_away", staticmethod(moved.append)),                 mock.patch.object(IG.ctypes.windll.user32, "GetForegroundWindow", lambda: 0x9999):
+            S.on_trip(guard._tripped)
+            g = FakeGame()
+            g.add_question(15, QUESTION)
+            g.pid = 7
+            with self.assertRaises(S.ItemsAtRisk):
+                S.LossWatch(g, g, gui=object(), pid=7).check()
+        self.assertEqual(moved, [0x1234])
+        self.assertEqual(S.loss_seen()[0], "Hero")
+
+    def test_every_run_ends_as_on_any_other_stop(self):
+        from imagine_overlay.repair import bot as RB
+        from imagine_overlay.mixer import core
+        # (each run's own "except Stop" ends it and clears its running state: repair, kits, the
+        # mixer, Store in Tank, the UI Fixer; the gear swap and warps end on any exception)
+        self.assertTrue(issubclass(S.ItemsAtRisk, RB.Stop))
+        self.assertTrue(issubclass(S.ItemsAtRisk, core.Stop))
+        self.assertTrue(issubclass(S.ItemsAtRisk, S.Stop))
+        S.trip(QUESTION, "Hero")
+        app = types.SimpleNamespace(busy=None, mixer=None, teleports=None, gear=None, storing=None, ui_fixer=None)
+        self.assertEqual(ready.busy(app), S.LOSS_STOPPED)               # (greyed out until OK)
+        S.release()
+        self.assertIsNone(ready.busy(app))                              # (and back after OK)
+
+
+class StaysOverTheGame(unittest.TestCase):
+    """The red window (and the app's other popups over the game) stays topmost while open: a click
+    into the game, the question's No, doesn't hide it."""
+
+    def test_topmost_again_after_bring_to_fronts_300_ms_and_kept(self):
+        from imagine_overlay import winutil as WU
+        later, kept = [], []
+
+        class Top:
+            exists = True
+            topmost = None
+
+            def winfo_exists(self):
+                return self.exists
+
+            def attributes(self, name, value):
+                self.topmost = value
+
+            def after(self, ms, fn):
+                later.append((ms, fn))
+        top = Top()
+
+        def front(t):                                 # (as bring_to_front: topmost, off 300 ms later)
+            t.attributes("-topmost", True)
+            t.after(300, lambda: t.attributes("-topmost", False))
+        with mock.patch.object(WU, "bring_to_front", front), mock.patch.object(WU, "keep_on_top", kept.append):
+            WU.stay_on_top(top)
+            for _ in range(4):                        # (Tk's timers, in their order)
+                later.sort(key=lambda x: x[0])
+                ms, fn = later.pop(0)
+                later[:] = [(m - ms, f) for m, f in later]
+                fn()
+            self.assertTrue(top.topmost)
+            self.assertGreaterEqual(len(kept), 2)
+            top.exists = False                        # (closed: no more)
+            pending, later[:] = [f for _, f in later], []
+            self.assertTrue(pending)
+            for fn in pending:
+                fn()
+        self.assertEqual(later, [])
+
+
 class OkButton(Base):
     def test_ok_only_once_the_question_is_gone(self):
         from imagine_overlay import item_guard as IG

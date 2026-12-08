@@ -18,7 +18,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import popups, theme as T
-from .winutil import bring_to_front
+from .winutil import stay_on_top
 
 log = logging.getLogger("overlay")
 
@@ -131,7 +131,7 @@ class SlotsWindow:
         y = top.winfo_screenheight() // 2 - top.winfo_reqheight() // 2
         top.geometry(f"+{x}+{y}")
         popups.dress(top, app)
-        bring_to_front(top)
+        stay_on_top(top)
 
     def fill(self):
         app = self.app

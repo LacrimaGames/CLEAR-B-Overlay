@@ -28,7 +28,7 @@ from tkinter import ttk
 from . import popups, ready, safety as S, theme as T
 from .bundle import input_ as I, memory as M, reads as RD
 from .buffs import sounds
-from .winutil import bring_to_front
+from .winutil import stay_on_top
 
 log = logging.getLogger("item guard")
 
@@ -119,11 +119,22 @@ class ItemGuard:
 
     def _tripped(self, pid, where, text):
         """(any thread: the guard's, or a run's) The pointer away, in a thread of its own: a run's
-        drag lets go (in the run's thread) before it moves."""
-        front = ctypes.windll.user32.GetForegroundWindow()
-        games = {getattr(c, "hwnd", None) for c in list(self.app.clients.values())}
-        if front and front in games:
-            threading.Thread(target=self._pointer_away, args=(front,), daemon=True,
+        drag lets go (in the run's thread) before it moves. Off the game window the question is
+        in (known from its process; the window in front may be one of the app's, the gear sets
+        bar clicked say), else off the game window in front."""
+        clients = list(self.app.clients.values())
+        client = next((c for c in clients if pid is not None and getattr(c, "pid", None) == pid), None)
+        if client is not None and not where:
+            try:
+                S.name_trip(client.label())
+            except Exception:
+                pass
+        hwnd = getattr(client, "hwnd", None)
+        if not hwnd:
+            front = ctypes.windll.user32.GetForegroundWindow()
+            hwnd = front if front and front in {getattr(c, "hwnd", None) for c in clients} else None
+        if hwnd:
+            threading.Thread(target=self._pointer_away, args=(hwnd,), daemon=True,
                              name="item-loss guard: pointer").start()
 
     @staticmethod
@@ -199,7 +210,7 @@ class ItemGuard:
             x, y = (rect.left + rect.right) // 2, rect.top + 60     # (top of the game: not over its question)
         win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
         popups.dress(win, app)
-        bring_to_front(win)
+        stay_on_top(win)                          # (over the game: answering its question there doesn't hide it)
 
     def ok(self):
         """OK: the features work again, once no game asks to throw an item away any more."""

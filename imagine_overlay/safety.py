@@ -170,6 +170,14 @@ def trip(text, where="", pid=None):
             log.exception("the item-loss guard's listener failed")
 
 
+def name_trip(where):
+    """Which character's game the question that stopped everything is in (a run's own look
+    knows only its process: the app names it)."""
+    with _LOSS_LOCK:
+        if _LOSS["tripped"].is_set() and not _LOSS["where"]:
+            _LOSS["where"] = where
+
+
 def release():
     """The player pressed OK, and no discard question is open any more (the app checks first)."""
     with _LOSS_LOCK:
@@ -272,7 +280,9 @@ def _watch_for(game, gui=None):
         m, reads = game.m, game.reads
     except Exception:
         m = reads = None
-    return LossWatch(m, reads, gui)
+    # (its client's process: the app tells from it which character it was, and moves the pointer
+    # off that game window)
+    return LossWatch(m, reads, gui, pid=getattr(m, "pid", None))
 
 
 class _Gated:

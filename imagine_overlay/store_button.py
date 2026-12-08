@@ -19,7 +19,7 @@ from tkinter import ttk
 from . import popups, ready as R, safety as S, tank_store as TS, theme as T
 from .repair import bot as RB
 from .overlays import floating as F
-from .winutil import bring_to_front, client_origin_and_size, force_foreground, in_front, overlay_style
+from .winutil import client_origin_and_size, stay_on_top, force_foreground, in_front, overlay_style
 
 log = logging.getLogger("tank_store")
 
@@ -414,7 +414,7 @@ class StoreList:
         x = max(0, min(x, win.winfo_screenwidth() - win.winfo_reqwidth()))
         win.geometry(f"+{x}+{y}")
         popups.dress(win, app)
-        bring_to_front(win)
+        stay_on_top(win)
 
     def ticked(self):
         return [item for item, var in self.vars if var.get()]

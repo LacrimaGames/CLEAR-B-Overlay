@@ -221,6 +221,28 @@ def keep_on_top(toplevel):
     user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
 
 
+KEEP_ON_TOP_MS = 1000           # how often a popup that stays on top is put back there
+
+
+def stay_on_top(toplevel):
+    """bring_to_front, and then keep a popup above the game for as long as it is open: topmost
+    (bring_to_front's lasts only 300 ms, so a click into the game, its own question's No say,
+    hid the popup behind it), put back on top every KEEP_ON_TOP_MS without taking the focus (a
+    game made active can cover it, and through Wine it can lose its place)."""
+    bring_to_front(toplevel)
+
+    def keep():
+        try:
+            if not toplevel.winfo_exists():
+                return
+            toplevel.attributes("-topmost", True)
+            keep_on_top(toplevel)
+            toplevel.after(KEEP_ON_TOP_MS, keep)
+        except Exception:
+            pass                                 # (closed meanwhile)
+    toplevel.after(400, keep)                    # (after bring_to_front's own 300 ms)
+
+
 def overlay_style(toplevel, click_through=False):
     """Make a Tk toplevel an overlay: always on top, no taskbar entry, and never taking focus
     from the game. Normally it takes mouse clicks, so they never reach the game (where a click

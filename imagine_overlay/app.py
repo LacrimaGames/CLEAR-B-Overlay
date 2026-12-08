@@ -74,7 +74,7 @@ from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
 from .tray import Tray, show_running_copy
-from .winutil import (WINE, bring_to_front, game_window, in_front, process_path, single_instance,
+from .winutil import (WINE, bring_to_front, game_window, stay_on_top, in_front, process_path, single_instance,
                       wine_version)
 
 
@@ -3159,7 +3159,7 @@ class App:
             x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
         win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{y - win.winfo_reqheight() // 2}")
         popups.dress(win, self)
-        bring_to_front(win)
+        stay_on_top(win)
         win.update_idletasks()
         # The mouse goes to the popup, just above its buttons (not on one), so answering it
         # doesn't mean hunting for it. This moves the cursor only; nothing is clicked.
