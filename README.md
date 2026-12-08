@@ -14,7 +14,8 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [Dashboard](#dashboard)
 - [Buffs](#buffs)
 - [Overlays](#overlays): [buff list](#buff-list), [rotation bar](#rotation-bar),
-  [target frame](#target-frame), [party frames](#party-frames)
+  [target frame](#target-frame), [party frames](#party-frames),
+  [death recap and bag space](#death-recap-and-bag-space)
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
 - [Teleport hotbar](#teleport-hotbar)
@@ -74,6 +75,11 @@ The first tab inside the Overlays tab.
   | <img src="docs/images/bazaar-checker-listings.png" width="330" alt="An item's prices and what's on sale now"> | <img src="docs/images/bazaar-checker-map.png" width="330" alt="A stall on the map of Home III, with you on it"> |
   |:---:|:---:|
   | An item's prices, and what's on sale now | Where a stall is, and the way there |
+- **Prices where you point**: beside another player's bazaar stall, the prices of the listing
+  you point at (what this stall asks, the median, the cheapest in another stall and where, with
+  **Find stall with best price** to see that stall on the map). In your bag, the depository or
+  the Material Tank, a small label beside the window: the median of the item you point at and
+  what your stack is worth.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -131,6 +137,9 @@ strongest weaknesses with the damage they take (green outline). Three **styles**
 **Minimal** (a red edge while a cast is aimed at you). **Show (de)buff names** lists the effects
 one per line.
 
+**Show your distance to the target**: *↔ 38* by its HP percent, green within a range you set and
+red past it (the focus target's too).
+
 **Enable enemy's casting bar**: *▶ Bufudyne (Ice ×150) → you* over a bar that fills until the
 skill lands, with about how much it did to you before and the seconds left. The cast is looked
 at about 30 times a second, so even a short one shows from its start.
@@ -149,6 +158,14 @@ skill queued, too): the app clicks nothing. Untick it for the party frames' own 
 and MP bars. **Highlight debuffs on party members** adds every debuff they carry, in a row of
 its own (on by default for the support classes). **Enable HP Focus** puts each member's HP in
 big numbers over their row in the game's list.
+
+### Death recap and bag space
+
+- **Death recap**: when you die, a box over the game says what hit you in your last 15
+  seconds: who and which skill (with its element), the damage, your HP after each hit, heals in
+  green, and how far you were from what killed you. Only your own deaths.
+- **Bag space**: a small badge, *Bag 41 / 50  9 free*, orange with a chime when a few slots are
+  left, red and blinking when the bag is full.
 
 ## Repair
 
@@ -346,6 +363,14 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   Settings button, its Settings window's name box, color sliders, Save and Close (never Reset or
   Take Out), and keys only into that name box while it has the text cursor. The tests check that
   no other way exists.
+- **If the game ever asks to discard an item while the app is doing something**, on any
+  client, everything the app does in the games stops at once: no click, key or wheel turn of the app's goes out, the mouse pointer
+  moves off the question, an alarm plays and a red window says *Discard confirmation window
+  detected. To protect your items, every function has been stopped.* The app never answers the
+  question; answer it in the game, then press OK in that window. Every action checks for the
+  question right before it reaches the game (`safety.py`), and the app also looks about four
+  times a second while a feature runs and for 5 seconds after its last action. A question you
+  open yourself while the app is idle is left to you.
 - **Two active characters.** Only two characters may be logged in at once: three clients or
   characters at the same time is against the community guidelines and may lead to bans. So the app
   keeps up to four characters, and you choose which two are active; the others are locked (no
@@ -353,7 +378,8 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   warning ([guide](GUIDE.md#character-slots)).
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
-  SHA-256). Settings, learned durations, what enemy skills did to you, your own teleport
+  SHA-256), and, while a price panel shows, the bazaar prices from new-moon-bazaars.link (only
+  when they changed). Settings, learned durations, what enemy skills did to you, your own teleport
   pictures, and the log stay in `%LOCALAPPDATA%\CLEAR-B Overlay`.
 
 ## Development

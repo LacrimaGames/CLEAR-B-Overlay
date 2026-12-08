@@ -3,6 +3,43 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## Unreleased
+
+- **Your items are protected even more**: should the game ever ask whether to discard an item
+  (its *"... has been selected for disposal. Are you sure you want to discard this?"*) while the
+  app is doing something, on any client, everything the app does in the games stops at once (a repair, Auto Mixing, a warp, a
+  gear swap, Store in Tank, the UI Fixer): no click, key or wheel turn of the app's goes out, the
+  mouse pointer moves off the question to the top-left corner of the game window (once no button
+  is held), an alarm plays, and a red window says *Discard confirmation window detected. To
+  protect your items, every function has been stopped.* The app never answers it: answer it in
+  the game, then press OK. Every action checks for it right before it reaches the game (well
+  under a millisecond), and the app looks about four times a second while a feature runs and for
+  5 seconds after its last action. A question you open yourself while the app is idle is yours:
+  nothing happens.
+- **Death recap** (Overlays, General), like WoW's: when you die, what hit you in your last 15
+  seconds: who and which skill (with its element), the damage, your HP after each hit, heals in
+  green, and how far you were from what killed you. It goes when you're revived.
+- **Bag space** (Overlays, General): a small badge, *Bag 41 / 50  9 free*: orange with a chime at
+  5 free slots or fewer, red and blinking when the bag is full.
+- **Distance to your target** (Overlays, Target frame): *↔ 38* by its HP percent, green within a
+  range you set, red past it. The focus target shows it too.
+- **Prices on another player's stall** (Tools, Bazaar Checker): on the stall's left, the prices
+  of the listing you point at: what this stall asks, the median, the cheapest in another stall (this one's own
+  listings never count) and where. **Find stall with best price** shows that stall on the map.
+- **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices where you
+  point): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
+  last 7 days it now gets one from those (the site's recent sales, downloaded with the prices and
+  only when they changed).
+- **Prices where you point** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
+  its own Inventory) or the Material Tank, a small label beside the window: the median of the
+  item you point at and what your stack is worth.
+
+### Fixed
+
+- **Callouts' distances** (*IN RANGE: 85 away*, the "too close" callouts): measured on the ground
+  both ways now. They took the height for one of the ground's directions, so they counted only
+  east to west.
+
 ## 1.20.0
 
 - **Callouts** (Tools), like Cactbot in FFXIV: a sound and a big banner over the game when an

@@ -10,6 +10,9 @@ Auto Mixing, a warp, a gear swap, Store in Tank, the UI Fixer.
 def busy(app, me=None):
     """Why another of the app's runs stops one of kind `me` ("repair", "mixing", "teleport",
     "gear", "store", "fixer") now, or None."""
+    from . import safety
+    if safety.items_at_risk():
+        return safety.LOSS_STOPPED
     if me != "repair" and getattr(app, "busy", None) is not None:
         return f"Wait for the repair on {app.busy.label()} to finish"
     mixer = getattr(app, "mixer", None)

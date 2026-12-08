@@ -30,6 +30,8 @@ from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.focus import FocusFrame
 from ..overlays.callout_banner import CalloutBanner
+from ..overlays.recap import RecapFrame
+from ..overlays.bag_badge import BagBadge
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..guides.popup import GuidePopup
@@ -199,6 +201,8 @@ class BuffOverlay(HasButtons):
         self.target = TargetFrame(self)
         self.focus = FocusFrame(self)            # the focus target (Ctrl+T; overlays/focus.py)
         self.callouts = CalloutBanner(self)      # the callouts' banner (callouts.py)
+        self.recap = RecapFrame(self)            # the death recap (death_recap.py)
+        self.bag = BagBadge(self)                # the bag space badge (overlays/bag_badge.py)
         self.party = PartyFrames(self)
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
@@ -207,7 +211,7 @@ class BuffOverlay(HasButtons):
         self.quest_panel = QuestPanel(self)
         self.digi_info = DigiInfo(self)          # the box on the game's Digitalize window (digitalize.py)
         self.fixed = (self.bar, self.target, self.focus, self.callouts, self.party, self.durability, self.hotbar,
-                      self.gear_sets, self.dungeon_guide, self.quest_panel)
+                      self.gear_sets, self.dungeon_guide, self.quest_panel, self.recap, self.bag)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -790,7 +794,8 @@ class BuffOverlay(HasButtons):
             self._hide_list()
         self.bar.show_rows(self.bar_rows)
         self.target.show()
-        for part in (getattr(self, "focus", None), getattr(self, "callouts", None)):
+        for part in (getattr(self, "focus", None), getattr(self, "callouts", None), getattr(self, "recap", None),
+                     getattr(self, "bag", None)):
             if part is not None:
                 part.show()
         self.party.show()
@@ -1002,6 +1007,8 @@ SIZES = {
     "gear_sets": [("gear_sets_icon", "Icons", 24, 96, 4)],
     "quests": [("quest_width", "Width", 220, 600, 10), ("quest_text", "Text", 7, 14, 1)],
     "guide": [("guide_width", "Width", 240, 700, 10), ("guide_text", "Text", 7, 14, 1)],
+    "recap": [("recap_width", "Width", 300, 700, 10), ("recap_text", "Text", 7, 16, 1)],
+    "bag": [("bag_text", "Text", 7, 20, 1), ("bag_warn", "Orange at free slots", 0, 30, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Enable my partner's buffs display"),
@@ -1010,7 +1017,8 @@ SWITCHES = {
     "target": [("target_enabled", "Enable target overlay"), ("target_names", "Show (de)buff names"),
                ("target_debuffs", "Show debuffs"),
                ("target_affinities", "Reflect, Drain and Weakness display"),
-               ("target_casts", "Enable enemy's casting bar")],
+               ("target_casts", "Enable enemy's casting bar"),
+               ("target_distance", "Show your distance to the target")],
     "focus": [("focus_enabled", "Enable focus target")],
     "callouts": [("callouts_on", "Callouts: a sound and this banner")],
     "party": [("party_enabled", "Enable party overlay"),
@@ -1023,6 +1031,8 @@ SWITCHES = {
     "gear_sets": [("gear_sets_enabled", "Show the gear sets bar")],
     "quests": [("quest_tracker", "Show the quest tracker")],
     "guide": [("dungeon_guide", "Show the Dungeon Guide when entering a dungeon")],
+    "recap": [("recap_enabled", "Show a death recap when you die")],
+    "bag": [("bag_enabled", "Show the bag space"), ("bag_sound", "A chime when the bag gets low")],
 }
 # Switches that are for every character (the app's settings, not the character's).
 GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on"}
@@ -1030,7 +1040,7 @@ TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", 
           "focus": "Focus target", "callouts": "Callouts",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
           "teleport": "Teleport hotbar", "gear_sets": "Gear sets", "quests": "Quest tracker",
-          "guide": "Dungeon Guide"}
+          "guide": "Dungeon Guide", "recap": "Death recap", "bag": "Bag space"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
@@ -1042,6 +1052,8 @@ HINTS = {
     "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
     "quests": "Hidden quests, and the switch to turn it on again: Tools, Dungeon Guide.",
     "guide": "For every character. Your own guides, and the dungeons you hid: Tools, Dungeon Guide.",
+    "recap": "What hit you in your last 15 seconds. It goes when you're revived, or with its \u00d7.",
+    "bag": "Your bag's size is read while the inventory window is open.",
     "gear_sets": "While this is open, a click on a set on the bar picks it to change here. Every piece, and "
                  "where it is: Tools, Gear Swapper.",
 }

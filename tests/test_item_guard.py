@@ -1,0 +1,367 @@
+"""The item-loss guard (safety.py, item_guard.py): a discard question open in a game stops
+everything the app does in the games, until it is gone and the player pressed OK."""
+import ctypes
+import struct
+import threading
+import types
+import unittest
+from unittest import mock
+
+from imagine_overlay import ready, safety as S
+
+QUESTION = "Valuable Card has been selected for disposal. Are you sure you want to discard this?"
+WARP = "You are warping to [Shinjuku] Babel, using an Ariadne's Thread. Is this okay?"
+
+
+class FakeGame:
+    """A client's memory with some controls: {number: address}, each with a class (its vtable),
+    shown or not, children, and text boxes' texts."""
+
+    def __init__(self):
+        self.controls, self.words, self.kids, self.shown_ = {}, {}, {}, {}
+        self.next = 0x1000
+
+    def _new(self, cls):
+        self.next += 0x1000
+        self.words[self.next] = cls
+        return self.next
+
+    def add_question(self, number, text, shown=True):
+        popup = self._new(S.QUESTION_CLASS)
+        self.controls[number] = popup
+        self.shown_[popup] = shown
+        parts = []
+        for t in (text, "Yes", "No"):
+            part = self._new(S.QUESTION_PART_CLASS)
+            holder, string = self.next + 0x100, self.next + 0x200
+            self.words[part + S.QUESTION_TEXT_AT] = holder
+            self.words[holder + 0x1C] = string
+            self.words[string] = len(t)
+            self.words[("text", string + 4)] = t.encode("utf-16-le")
+            parts.append(part)
+        self.kids[popup] = parts
+        return popup
+
+    def add_window(self, number):
+        self.controls[number] = self._new(0x1234)
+
+    # memory
+    def u32(self, a):
+        return self.words.get(a, 0)
+
+    ptr = u32
+
+    def read(self, a, n):
+        return self.words[("text", a)][:n]
+
+    # reads
+    def control_count(self):
+        return max(self.controls, default=0)
+
+    def find_control(self, n):
+        return self.controls.get(n)
+
+    def shown(self, c):
+        return self.shown_.get(c, False)
+
+    def children(self, c):
+        return self.kids.get(c, [])
+
+
+def watch(game):
+    return S.LossWatch(game, game, gui=object())
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        S._LOSS["listeners"] = []
+        S._LOSS["acted"] = None
+        S.release()
+        patcher = mock.patch.object(S, "describe", lambda gui, c: f"{c:#x} (class ...)")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        S._LOSS["listeners"] = []
+        S._LOSS["acted"] = None
+        S.release()
+
+
+class Spotting(Base):
+    def test_finds_the_open_discard_question(self):
+        g = FakeGame()
+        for n in range(1, 40):
+            g.add_window(n)
+        g.add_question(15, QUESTION)
+        self.assertEqual(watch(g).question(), f"{QUESTION} Yes No")
+
+    def test_a_hidden_one_or_another_question_is_not_it(self):
+        g = FakeGame()
+        g.add_question(15, QUESTION, shown=False)
+        g.add_question(16, WARP)
+        self.assertIsNone(watch(g).question())
+
+    def test_a_popup_made_later_is_found(self):
+        g = FakeGame()
+        g.add_window(1)
+        w = watch(g)
+        self.assertIsNone(w.question())
+        g.add_question(2, QUESTION)               # (the count of controls changed: looked through again)
+        self.assertIsNotNone(w.question())
+
+    def test_the_same_popup_shown_again_is_found_at_once(self):
+        g = FakeGame()
+        popup = g.add_question(5, QUESTION, shown=False)
+        w = watch(g)
+        self.assertIsNone(w.question())
+        g.shown_[popup] = True
+        self.assertIsNotNone(w.question())
+
+    def test_a_failed_read_is_no_question_and_no_crash(self):
+        broken = types.SimpleNamespace(control_count=lambda: 1 / 0)
+        self.assertIsNone(S.LossWatch(broken, broken).question())
+
+    def test_the_look_is_quick(self):
+        import time
+        g = FakeGame()
+        for n in range(1, 200):
+            g.add_window(n)
+        w = watch(g)
+        w.question()
+        t = time.perf_counter()
+        for _ in range(100):
+            w.question()
+        self.assertLess((time.perf_counter() - t) / 100, 0.002)
+
+
+class Tripping(Base):
+    def test_trip_stops_and_release_frees(self):
+        heard = []
+        S.on_trip(lambda pid, where, text: heard.append((pid, where, text)))
+        self.assertFalse(S.items_at_risk())
+        S._guard()
+        S.trip(QUESTION, "Hero", 42)
+        S.trip("again", "Other", 7)              # (once: the first one is kept)
+        self.assertTrue(S.items_at_risk())
+        self.assertEqual(S.loss_seen(), ("Hero", QUESTION))
+        self.assertEqual(heard, [(42, "Hero", QUESTION)])
+        with self.assertRaises(S.ItemsAtRisk) as e:
+            S._guard()
+        self.assertEqual(str(e.exception), S.LOSS_MESSAGE)
+        self.assertIsInstance(e.exception, S.Forbidden)
+        S.release()
+        S._guard()
+        self.assertIsNone(S.loss_seen())
+
+    def test_the_message(self):
+        self.assertEqual(S.LOSS_MESSAGE, "Discard confirmation window detected. To protect your items, "
+                                         "every function has been stopped.")
+
+    def test_check_trips_on_the_question(self):
+        g = FakeGame()
+        g.add_question(3, QUESTION)
+        w = watch(g)
+        w.where, w.pid = "Hero", 9
+        with self.assertRaises(S.ItemsAtRisk):
+            w.check()
+        self.assertEqual(S.loss_seen()[0], "Hero")
+
+    def test_ready_says_why(self):
+        app = types.SimpleNamespace()
+        self.assertIsNone(ready.busy(app))
+        S.trip(QUESTION)
+        self.assertIn("discard question", ready.busy(app))
+        self.assertIn("discard question", ready.busy(app, "gear"))
+
+
+class EveryActionStops(Base):
+    """While it is tripped, nothing reaches the game: the bundle's Input, the Games' actions and
+    the keys, wheel turns and presses sent by safety.py; a let-go always does."""
+
+    def test_the_input_refuses_every_action(self):
+        calls = []
+
+        class Inp:
+            def __getattr__(self, name):
+                return lambda *a, **k: calls.append(name) or name
+
+        gated = S._gate(types.SimpleNamespace(), Inp())
+        self.assertEqual(gated.click_control(1, what="x"), "click_control")
+        S.trip(QUESTION)
+        for name in ("click_control", "click_burst", "click_at", "hover_control", "press_key",
+                     "hold_key", "bring_to_front", "click_world"):
+            with self.assertRaises(S.ItemsAtRisk, msg=name):
+                getattr(gated, name)()
+        self.assertEqual(gated.in_front(), "in_front")        # (a read)
+        self.assertEqual(calls, ["click_control", "in_front"])
+
+    def test_the_input_looks_before_each_action(self):
+        g = FakeGame()
+        calls = []
+        inp = types.SimpleNamespace(click_control=lambda *a, **k: calls.append("click"))
+        gated = S._Gated(inp, watch(g))
+        gated.click_control(1)
+        g.add_question(4, QUESTION)                # opened between two clicks
+        with self.assertRaises(S.ItemsAtRisk):
+            gated.click_control(1)
+        self.assertEqual(calls, ["click"])
+        self.assertTrue(S.items_at_risk())
+
+    def test_every_input_wrapper_is_gated(self):
+        g = types.SimpleNamespace(m=None, reads=None)
+        inp = types.SimpleNamespace(click_control=lambda *a, **k: None)
+        gui = object()
+        for made in (S.SafeInput(g, inp), S.MixInput(g, inp, gui), S.TeleportInput(g, inp, gui),
+                     S.EquipInput(g, inp, lambda b, s: None, gui), S.FixerInput(g, inp, lambda b, s: None, gui)):
+            self.assertIsInstance(made._inp, S._Gated, type(made).__name__)
+
+    def test_the_games_actions_refused(self):
+        called = []
+
+        class Game:
+            m = reads = None
+
+            def __getattr__(self, name):
+                return lambda *a, **k: called.append(name) or name
+
+        S.trip(QUESTION)
+        for cls, names in ((S.SafeGame, ("open_inventory", "begin_command", "_double_click_item")),
+                           (S.MixGame, ("open_inventory", "talk_to_taurine_vendor")),
+                           (S.TeleportGame, ("open_inventory", "_double_click_item")),
+                           (S.EquipGame, ("open_inventory", "begin_command", "_double_click_item")),
+                           (S.TankGame, ("open_inventory", "_double_click_item")),
+                           (S.FixerGame, ("begin_command", "_input"))):
+            g = cls(Game())
+            for name in names:
+                with self.assertRaises(S.ItemsAtRisk, msg=f"{cls.__name__}.{name}"):
+                    attr = getattr(g, name)
+                    attr(1) if name.startswith("_double") else attr()
+        self.assertEqual(called, [])
+        self.assertEqual(S.ReadOnlyGame(Game()).character_effects(), "character_effects")   # reads go on
+
+    def test_presses_refused_let_goes_never(self):
+        sent = []
+        with mock.patch.object(ctypes.windll.user32, "SendInput", lambda *a: sent.append(a) or 1), \
+                mock.patch.object(S.time, "sleep", lambda s: None):
+            S.trip(QUESTION)
+            for press in (lambda: S._left_button(True), lambda: S._key(0x41, False), lambda: S._press_vk(0x41),
+                          lambda: S._wheel_turn(True), lambda: S._unicode_key("x")):
+                with self.assertRaises(S.ItemsAtRisk):
+                    press()
+            self.assertEqual(sent, [])
+            S._left_button(False)                    # a held button is always let go
+            S._key(0x11, True)                       # ... and a held key
+            self.assertEqual(len(sent), 2)
+
+
+class PointerAway(Base):
+    def test_not_while_a_button_is_held(self):
+        moved = []
+        with mock.patch.object(ctypes.windll.user32, "SetCursorPos", lambda x, y: moved.append((x, y))), \
+                mock.patch.object(S, "_buttons_down", lambda: [0x01]):
+            self.assertFalse(S.pointer_away(0x1234, wait=0))
+        S._PUT["held"] = True
+        try:
+            with mock.patch.object(ctypes.windll.user32, "SetCursorPos", lambda x, y: moved.append((x, y))), \
+                    mock.patch.object(S, "_buttons_down", lambda: []):
+                self.assertFalse(S.pointer_away(0x1234, wait=0))
+        finally:
+            S._PUT["held"] = False
+        self.assertEqual(moved, [])
+
+    def test_to_the_top_left_corner(self):
+        moved = []
+
+        def to_screen(hwnd, point):
+            point._obj.x, point._obj.y = 100, 200
+            return 1
+
+        u = ctypes.windll.user32
+        with mock.patch.object(u, "SetCursorPos", lambda x, y: moved.append((x, y))), \
+                mock.patch.object(u, "ClientToScreen", to_screen), mock.patch.object(u, "IsIconic", lambda h: 0), \
+                mock.patch.object(S, "_buttons_down", lambda: []):
+            self.assertTrue(S.pointer_away(0x1234, wait=0))
+        self.assertEqual(moved, [(100 + S.CORNER, 200 + S.CORNER)])
+
+    def test_a_drag_lets_go_first(self):
+        S._PUT["held"] = True
+        moved = []
+
+        def let_go():
+            S._PUT["held"] = False
+
+        timer = threading.Timer(0.1, let_go)
+        u = ctypes.windll.user32
+        with mock.patch.object(u, "SetCursorPos", lambda x, y: moved.append((x, y))), \
+                mock.patch.object(u, "ClientToScreen", lambda h, p: 1), mock.patch.object(u, "IsIconic", lambda h: 0), \
+                mock.patch.object(S, "_buttons_down", lambda: []):
+            timer.start()
+            try:
+                self.assertTrue(S.pointer_away(0x1234, wait=2))
+            finally:
+                timer.cancel()
+                S._PUT["held"] = False
+        self.assertEqual(len(moved), 1)
+
+
+class OnlyWhileTheAppActs(Base):
+    """The background look trips only while a run is going or just after the app's own action: a
+    question the player brings up by hand, with the app idle, is the player's own."""
+
+    def guard(self, busy=None):
+        from imagine_overlay import item_guard as IG
+        g = FakeGame()
+        g.add_question(15, QUESTION)
+        client = types.SimpleNamespace(pid=1, label=lambda: "Hero")
+        app = types.SimpleNamespace(clients={1: client}, busy=busy, mixer=None, teleports=None, gear=None,
+                                    storing=None, ui_fixer=None)
+        guard = IG.ItemGuard.__new__(IG.ItemGuard)
+        guard.app, guard.watches = app, {1: (g, watch(g))}
+        return guard
+
+    def test_by_hand_with_the_app_idle_nothing_happens(self):
+        self.guard().look()
+        self.assertFalse(S.items_at_risk())
+
+    def test_just_after_an_action_it_trips(self):
+        S._guard()                                    # (an action of the app passed)
+        self.assertTrue(S.acted_lately())
+        self.guard().look()
+        self.assertTrue(S.items_at_risk())
+
+    def test_long_after_an_action_nothing_happens(self):
+        S._guard()
+        S._LOSS["acted"] -= S.LOSS_AFTER + 1
+        self.assertFalse(S.acted_lately())
+        self.guard().look()
+        self.assertFalse(S.items_at_risk())
+
+    def test_while_a_run_is_going_it_trips(self):
+        self.guard(busy=types.SimpleNamespace(label=lambda: "Hero")).look()
+        self.assertTrue(S.items_at_risk())
+
+    def test_an_action_with_the_question_open_trips(self):
+        g = FakeGame()
+        g.add_question(15, QUESTION)
+        with self.assertRaises(S.ItemsAtRisk):
+            watch(g).check()                          # (by hand, but the app is about to act: it stops)
+        self.assertTrue(S.items_at_risk())
+
+
+class OkButton(Base):
+    def test_ok_only_once_the_question_is_gone(self):
+        from imagine_overlay import item_guard as IG
+        guard = IG.ItemGuard.__new__(IG.ItemGuard)
+        guard.app, guard.window, guard.note, guard.stopped, guard.watches = None, None, None, True, {}
+        S.trip(QUESTION, "Hero")
+        with mock.patch.object(IG.sounds, "play", lambda *a, **k: None):
+            guard.question_open = lambda: "Hero"
+            guard.ok()
+            self.assertTrue(S.items_at_risk())
+            guard.question_open = lambda: None
+            guard.ok()
+        self.assertFalse(S.items_at_risk())
+
+
+if __name__ == "__main__":
+    unittest.main()

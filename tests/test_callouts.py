@@ -24,8 +24,8 @@ class FakeReads:
 
     def position(self, eid):
         self.position_reads += 1
-        x, z = self.where.get(eid, (None, None))
-        return None if x is None else {"x": x, "y": 0.0, "z": z}
+        x, y = self.where.get(eid, (None, None))
+        return None if x is None else {"x": x, "y": y, "z": 10.0}      # (z: the height)
 
 
 def client(enemies, names, pid=1):
@@ -268,6 +268,14 @@ class Focus(unittest.TestCase):
             self.assertEqual(f.eid, 9)
             f.read()
         self.assertIsNone(f.eid)
+
+
+class GroundDistance(unittest.TestCase):
+    def test_x_and_y_are_the_ground_z_the_height(self):
+        from imagine_overlay import callouts as C
+        self.assertEqual(C.ground_distance({"x": 0, "y": 0, "z": 10}, {"x": 3, "y": 4, "z": 410}), 5.0)
+        self.assertEqual(C.ground_distance({"x": 0, "y": 0, "z": 10}, {"x": 0, "y": 0, "z": 410}), 0.0)
+        self.assertIsNone(C.ground_distance(None, {"x": 0, "y": 0, "z": 0}))
 
 
 if __name__ == "__main__":

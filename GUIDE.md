@@ -169,7 +169,7 @@ Which overlays show, and what each does with watched buffs that are off. Each ov
 also hides it while unlocked for dragging.
 
 The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips and
-Digitalize info, two monitors; the tab it opens on), **Buffs** (what you watch, sounds:
+Digitalize info, death recap and bag space, two monitors; the tab it opens on), **Buffs** (what you watch, sounds:
 [below](#buffs-in-the-overlays-tab)), then **Buff list**, **Rotation bar**, **Target frame** and
 **Party frames**, each with that overlay's settings and a **Preview** of it. Each overlay's settings end with **What happens to inactive buffs?**:
 Greyed out, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
@@ -240,6 +240,10 @@ run, and pointing at an icon shows its tooltip.
   clears it. Out of the client's reach it greys out (*out of reach*) and goes after 30 seconds;
   it goes 2 seconds after the enemy dies. Its ⚙ has its own width, icon and text sizes; drag it
   with the overlays unlocked. It only shows the enemy: it can't target it in the game.
+- **Target frame**: **Show your distance to the target** (on; also in its ⚙): *↔ 38* left of its HP
+  percent, in the game's own units (the ones its skills' ranges use: Sol Niger reaches 120).
+  **Distance shown red past** (0): give a range, a heal's say, and the number turns green within
+  it and red past it; at 0 it stays grey. The focus target shows it too.
 - **Target frame**: **Enable Reflect, Drain and Weakness display** (on): chips under the HP bar, from
   the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
   drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
@@ -296,6 +300,19 @@ run, and pointing at an icon shows its tooltip.
   the PC; *Fast* follows the game about twice as often as Normal (smoother cast bars, the
   overlays hide quicker when you talk to an NPC) for about twice the CPU. Whatever the speed, a
   slow PC still slows the overlays down by itself rather than stutter.
+- **Death recap and bag space** (per character):
+  - **When you die: what hit you in your last 15 seconds** (on): a red box over the game (top
+    middle, under the target frame) titled *You died to Sol Niger*: one line per hit, how long
+    before the death (*−1.6s*), who and which skill with its element (*Belphegor · Mabufudyne
+    Ice*), the damage and your HP after it; heals in green (the game doesn't say whose). Several
+    hits of one skill are one line; damage with no skill seen landing on you just before (an
+    attack, damage over time) is *Damage (source not seen)*. Under them, how far you were from
+    what killed you. It goes when you're revived, after a minute, or with its ×. Only your own
+    deaths: nobody else's numbers, nothing saved.
+  - **Show how full your bag is** (on): a small badge (bottom right), *Bag 41 / 50  9 free*.
+    Orange at **this many free slots or fewer** (5), with one chime (**A chime when the bag gets
+    low**, on), red and blinking once the bag is full. Your bag's size is read while the
+    inventory window is open (50 until then).
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -596,7 +613,10 @@ Your gear, saved as sets per character, put on with one click.
   your bazaar and those in your inventory, each with its icon and count, with a search box of its
   own: type a part of a name to see where you have it (which box, the bazaar, the inventory). Only items that can be
   traded and put in a bazaar are listed. Each item shows its price: *≈ 200k*, the median of
-  its sales, or *from 250k*, the cheapest on sale when there's no median. **Check** shows its
+  its sales, or *from 250k*, the cheapest on sale when there's no median. An item sold fewer
+  than 5 times in all has no median; from 2 unmodified sales in the last 7 days it gets a
+  *7-day median* instead (read from the site's recent sales; two sales can be far apart, so it's
+  a rough guide). **Check** shows its
   prices in the panel: the median and the middle half of the sales (all sales since
   2026-10-11, modified items left out), how many sold and how many in the last 7 days, and
   what's on sale now, cheapest per item first (the cheapest unmodified one in green): the price
@@ -627,6 +647,27 @@ Your gear, saved as sets per character, put on with one click.
   that can go in a bazaar, by the name it has in the Item Depository List (until the app has
   seen the list, they're Box 1 to Box 10), then your inventory. Amounts update on their own;
   only an item coming or going redraws the list.
+- **Another player's stall**: **Another player's stall: the prices of the item you point at,
+  beside it** (on). While you look at another player's bazaar stall in the game, a panel sits
+  on its left (where its map opens too): point at a listing and it shows what this stall asks
+  (green: more than 10 % under the usual price, red: more than 10 % over it), the bazaar median,
+  the cheapest in another stall (and in which zone and stall; this stall's own listings never
+  count), how many sold and how old the prices are, with a link to the item on
+  new-moon-bazaars.link. With fewer than 5 sold in all there is no median: the 7-day median
+  shows instead (2 or more unmodified sales in the last 7 days), else *no data*. **Find stall
+  with best price** (there only while another stall asks less; else the panel says *No other
+  stall has it cheaper*) opens the item's prices in the panel, with the map of the cheapest other
+  stall (Bazaar Checker's own: every listing has its **Map**; **← Back** returns to the stall's
+  prices). The stall's price is read off the listing; the listing's name gives the item (items
+  sharing a name with another get *no data*).
+- **Your bag, depository and Material Tank: the price of the item you point at** (on): point
+  at an item in your inventory, the depository (its boxes and its own Inventory window) or the
+  Material Tank, and a small label beside that window's top right (clear of the game's own
+  tooltip) says its median price (or the cheapest on sale) and what your stack is worth (*Your
+  12: ≈ 6,000,000*). Items the site knows nothing of get no label. A box's items show once the
+  app has found your depository in the game's memory (see the next point), and once it knows
+  the box's name (from the Item Depository List: two boxes of the same name can't be told
+  apart).
 - **The first time after the game starts**, the app needs 20 seconds or more to find your
   bazaar's and depository's items in the game's memory (in the background; the lists say
   "Looking for them" meanwhile). It remembers where while that game runs, so CLEAR-B starting
@@ -890,6 +931,10 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
 - **Focus target** (right of the target frame, once you press Ctrl+T on a target): the same for
   the enemy you keep an eye on; see [Overlays tab](#overlays-tab), Target frame.
 - **Callouts** (top middle, when one comes): see [Callouts](#callouts).
+- **Death recap** (top middle, when you die) and the **bag space** badge (bottom right): see
+  [Overlays tab](#overlays-tab), General.
+- **Prices** by another player's stall, and by an item you point at in your bag, a box or the
+  Material Tank: see [Bazaar Checker](#bazaar-checker).
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
   want, every debuff on them; or, with **Merge SMT party window with the overlay** (on by default),
   those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.
@@ -917,6 +962,29 @@ for now (*ticked off*) and their **Remind** boxes, and the party frames' ⚙ you
 list, with the buffs that are just "on" still last; the rotation bar; the party frames). You and
 your partner each have your own order. The teleport hotbar's sets its picture size and how many
 per row; the gear sets bar's sets its icon size. A click anywhere else closes the quick settings.
+
+### If the game ever asks to discard an item
+
+The app never drops an item: it never presses Drop and never lets go of an item outside a
+window. As one more safety net, it watches every game client for the game's own question
+*"... has been selected for disposal. Are you sure you want to discard this?"* while it's doing
+something: right before every click or key it sends, and about four times a second while one of
+its features runs and for 5 seconds after its last action. The moment it sees one:
+
+- everything the app does in the games stops at once: a repair, Auto Mixing, a warp, a gear swap,
+  Store in Tank, the UI Fixer. No click, key or wheel turn of the app's goes out any more;
+- the mouse pointer moves off the question, to the top-left corner of that game window (only
+  once no mouse button is held: a drag lets go first);
+- an alarm plays (even while the app is muted), and a red window says *Discard confirmation
+  window detected. To protect your items, every function has been stopped.*
+
+The app never answers the question itself: answer it in the game (**No** keeps the item). Then
+press **OK** in the red window to use the app's features again; OK does nothing while the
+question is still open. Until then the features' buttons are greyed out and their hotkeys do
+nothing. The overlays that only read the game (buffs, target frame, guides...) go on as usual.
+If you open the question yourself (the Drop button) while the app is idle, nothing happens:
+it's yours. Only should you start a feature while it is open does the app stop (its clicks
+could land on it).
 
 ## Questions
 
@@ -967,4 +1035,4 @@ send the zip from your Desktop to Lacrima on Discord (*.lacrima*).
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
 what enemy skills did to you, the log). Nothing about you is sent anywhere; the only network access is the
-update check on GitHub.
+update check on GitHub and, while a price panel shows, the bazaar prices from new-moon-bazaars.link.

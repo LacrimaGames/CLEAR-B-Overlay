@@ -56,11 +56,18 @@ So the bundle's Game and Input are never used directly. They are handed out only
 
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
+
+The item-loss guard (LossWatch, trip): should the game ever ask whether to discard an item, on
+any client, everything above stops at once and stays stopped until the question is gone and the
+player has pressed OK. Every action passes it: the Games' actions, every click and key of the
+bundle's Input (_Gated), and the keys, wheel turns and button presses sent here. Letting go of a
+button or a key is never stopped (nothing may stay held).
 """
 import ctypes
 import ctypes.wintypes as W
 import logging
 import re
+import threading
 import time
 
 from .bundle import routines, input_ as I
@@ -94,6 +101,212 @@ def _check_name(name, allowed, what):
         raise Forbidden(f"{what}.{name} is not allowed")
 
 
+# ---------------------------------------------------------------- The item-loss guard
+# The game asks before it throws an item away (the inventory's Drop, or an item let go outside a
+# window): its question popup, saying the item "has been selected for disposal. Are you sure you
+# want to discard this?", with Yes | No. This program never causes one (it never presses Drop and
+# never lets go of an item outside a window), but should one ever be open, on any client,
+# everything it does in the games stops at once (trip): no click, key press or wheel turn of its
+# own reaches a game until the question is gone and the player has pressed OK (release). It never
+# answers the question itself.
+#
+# Every action passes the guard: each of the bundle's Input's (_Gated: a look for the question
+# first, well under a millisecond from the question popups found before), the Games' actions
+# (ReadOnlyGame._pass), and the keys, wheel turns and button presses sent from here (_guard).
+# Letting go of a mouse button or a key is never stopped: nothing may stay held. The app also
+# looks about four times a second on every client (item_guard.py), in a thread of its own - but
+# only while one of its runs is going or within LOSS_AFTER seconds of its last action: a question
+# the player brings up by hand, with the app idle, is the player's own (acted_lately).
+QUESTION_CLASS = 0x174AD1C             # the game's question popup (the warp question's too)
+QUESTION_PART_CLASS = 0x174FF9C        # its text, and its Yes | No: each a text box
+QUESTION_TEXT_AT = 0x138               # a text box's text (-> +0x1C: u32 length, then UTF-16)
+LOSS_TEXT = re.compile(r"for disposal|discard", re.I)
+LOSS_TITLE = "Discard confirmation window detected"
+LOSS_MESSAGE = f"{LOSS_TITLE}. To protect your items, every function has been stopped."
+LOSS_STOPPED = "Everything is stopped: a discard question was open in the game. Press OK in its window first"
+LOSS_STILL_OPEN = "The discard question is still open in the game. Answer it there first, then press OK."
+QUESTION_RESCAN = 5.0                  # seconds between looks through all controls for new popups
+QUESTION_SPARE = 32                    # control numbers looked at past the client's count of them
+LOSS_AFTER = 5.0                       # seconds after the app's last action a question counts as its doing
+_LOSS = {"tripped": threading.Event(), "where": None, "text": None, "listeners": [], "acted": None}
+_LOSS_LOCK = threading.Lock()
+
+
+class ItemsAtRisk(Forbidden):
+    """A discard question is (or was) open in a game: nothing is done until the player says OK."""
+
+    def __init__(self, message=LOSS_MESSAGE):
+        super().__init__(message)
+
+
+def items_at_risk():
+    """Whether the guard has stopped everything (until release)."""
+    return _LOSS["tripped"].is_set()
+
+
+def loss_seen():
+    """(where, text) of the discard question that stopped everything, or None."""
+    return (_LOSS["where"], _LOSS["text"]) if items_at_risk() else None
+
+
+def on_trip(listener):
+    """listener(pid, where, text) is called (in the thread that saw the question) when it trips."""
+    _LOSS["listeners"].append(listener)
+
+
+def trip(text, where="", pid=None):
+    """A discard question is open (`where`: which character's game): everything stops."""
+    with _LOSS_LOCK:
+        if _LOSS["tripped"].is_set():
+            return
+        _LOSS.update(where=where, text=text)
+        _LOSS["tripped"].set()
+    log = logging.getLogger("safety")
+    log.critical("%s (%s: %r)", LOSS_MESSAGE, where or "a game", text)
+    for listener in list(_LOSS["listeners"]):
+        try:
+            listener(pid, where, text)
+        except Exception:
+            log.exception("the item-loss guard's listener failed")
+
+
+def release():
+    """The player pressed OK, and no discard question is open any more (the app checks first)."""
+    with _LOSS_LOCK:
+        was = _LOSS["tripped"].is_set()
+        _LOSS["tripped"].clear()
+        _LOSS.update(where=None, text=None)
+    if was:
+        logging.getLogger("safety").warning("the item-loss guard was released: actions are allowed again")
+
+
+def _guard():
+    """Before anything this program does in a game: ItemsAtRisk while the guard is tripped (else
+    the time is noted: acted_lately)."""
+    if _LOSS["tripped"].is_set():
+        raise ItemsAtRisk()
+    _LOSS["acted"] = time.monotonic()
+
+
+def acted_lately(within=LOSS_AFTER):
+    """Whether this program acted in a game (a click, key press, wheel turn...) in the last
+    `within` seconds."""
+    at = _LOSS["acted"]
+    return at is not None and time.monotonic() - at < within
+
+
+class LossWatch:
+    """Looks for an open discard question in one client, reading only. question() is quick: it
+    looks only at the question popups found before; it looks through all of the client's
+    controls again (about 20 ms) every QUESTION_RESCAN seconds, and at once when their count
+    changes (a new popup)."""
+
+    def __init__(self, m, reads, gui=None, pid=None, where=""):
+        self.m, self.reads, self.gui = m, reads, gui
+        self.pid, self.where = pid, where
+        self.popups, self.count, self.at = [], None, 0.0
+
+    def _look_all(self):
+        count = int(self.reads.control_count())
+        found = []
+        for n in range(count + QUESTION_SPARE):
+            c = self.reads.find_control(n)
+            if c and self.m.u32(c) == QUESTION_CLASS:
+                found.append(c)
+        self.popups, self.count, self.at = found, count, time.monotonic()
+
+    def _open(self, popup):
+        if self.m.u32(popup) != QUESTION_CLASS or self.reads.shown(popup) is not True:
+            return False
+        try:
+            if self.gui is None:
+                self.gui = I.Gui(self.m)
+            return "(hidden)" not in str(describe(self.gui, popup))
+        except Exception:
+            return True                        # (can't tell: open, to be safe)
+
+    def _texts(self, popup):
+        out, level = [], [popup]
+        for _ in range(3):
+            level = [k for o in level for k in (self.reads.children(o) or ())]
+            for k in level:
+                if self.m.u32(k) != QUESTION_PART_CLASS:
+                    continue
+                try:
+                    text = self.m.ptr(self.m.ptr(k + QUESTION_TEXT_AT) + 0x1C)
+                    size = self.m.u32(text)
+                    if 0 < size <= 512:
+                        out.append(self.m.read(text + 4, 2 * size).decode("utf-16-le", "replace"))
+                except Exception:
+                    continue
+        return out
+
+    def question(self):
+        """The text of the discard question open in this client, or None."""
+        try:
+            if self.count is None or time.monotonic() - self.at >= QUESTION_RESCAN \
+                    or int(self.reads.control_count()) != self.count:
+                self._look_all()
+            for popup in self.popups:
+                if self._open(popup):
+                    text = " ".join(self._texts(popup))
+                    if LOSS_TEXT.search(text):
+                        return text
+        except Exception as e:
+            logging.getLogger("safety").debug("the item-loss guard couldn't look: %s", e)
+        return None
+
+    def check(self):
+        """Before an action: ItemsAtRisk if the guard is tripped, or trips it (and raises) if the
+        discard question is open in this client now."""
+        _guard()
+        text = self.question()
+        if text:
+            trip(text, self.where, self.pid)
+            raise ItemsAtRisk()
+
+
+def _watch_for(game, gui=None):
+    """A LossWatch on `game`'s client (one that looks at nothing if it can't be read)."""
+    try:
+        m, reads = game.m, game.reads
+    except Exception:
+        m = reads = None
+    return LossWatch(m, reads, gui)
+
+
+class _Gated:
+    """The bundle's Input behind the item-loss guard: each of its actions looks for the discard
+    question first (LossWatch.check). Only in_front, a read, goes straight through."""
+
+    READS = frozenset({"in_front"})
+
+    def __init__(self, inp, watch):
+        object.__setattr__(self, "_inp", inp)
+        object.__setattr__(self, "_watch", watch)
+
+    def __getattr__(self, name):
+        attr = getattr(self._inp, name)
+        if name in self.READS or not callable(attr):
+            return attr
+        watch = self._watch
+
+        def gated(*a, **k):
+            watch.check()
+            return attr(*a, **k)
+        return gated
+
+    def __setattr__(self, name, value):
+        setattr(self._inp, name, value)
+
+
+def _gate(g, inp, gui=None):
+    """The bundle's Input `inp` for Game `g`'s client, behind the item-loss guard."""
+    if isinstance(inp, _Gated):
+        return inp
+    return _Gated(inp, _watch_for(g, gui))
+
+
 class ReadOnlyGame:
     """The bundle's Game, for reading only."""
 
@@ -102,10 +315,33 @@ class ReadOnlyGame:
 
     def __getattr__(self, name):
         _check_name(name, GAME_READS, "Game (read-only)")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def __setattr__(self, name, value):
         raise Forbidden("a read-only Game can't be changed")
+
+    def _pass(self, name):
+        """The Game's `name` (already allowed): a read as it is; an action behind the item-loss
+        guard (refused while it is tripped, and a look for the discard question before each)."""
+        attr = getattr(self._game, name)
+        if name in GAME_READS:
+            return attr
+        _guard()
+        if not callable(attr):
+            return attr
+
+        def act(*a, **k):
+            self._watch().check()
+            return attr(*a, **k)
+        return act
+
+    def _watch(self):
+        """This Game's LossWatch (made when first needed)."""
+        watch = self.__dict__.get("_loss_watch")
+        if watch is None:
+            watch = _watch_for(self._game)
+            object.__setattr__(self, "_loss_watch", watch)
+        return watch
 
     def __enter__(self):
         self._game.__enter__()
@@ -120,10 +356,11 @@ class SafeGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, GAME_READS | GAME_ACTIONS, "Game")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def _double_click_item(self, slot):
         """Use the item in `slot`, which must hold a repair kit right now."""
+        self._watch().check()            # (the item-loss guard)
         held = self._game.reads.inventory().get(slot)
         if not held or held[0] not in USABLE_ITEMS or held[1] <= 0:
             raise Forbidden(f"inventory slot {slot} holds {held}, not a repair kit; not using it")
@@ -155,7 +392,7 @@ class SafeInput:
     """The bundle's Input, for clicks on the repair and kit windows only."""
 
     def __init__(self, g, inp):
-        self._g, self._inp = g, inp
+        self._g, self._inp = g, _gate(g, inp)
 
     def __getattr__(self, name):
         _check_name(name, INPUT_ALLOWED, "Input")
@@ -268,11 +505,12 @@ class MixGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, MIX_GAME_READS, "Game (mixing)")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def talk_to_taurine_vendor(self):
         """Talk to the Taurine Drink vendor standing nearby and pick Buy. Returns when the talk
         ends (its window stays open)."""
+        self._watch().check()            # (the item-loss guard)
         npc = self._game.find_npc(TAURINE_VENDOR_NPC)
         if not npc:
             raise Stop("the Taurine Drink vendor isn't here: stand next to him")
@@ -298,6 +536,7 @@ class MixInput:
 
     def __init__(self, g, inp, gui=None):
         self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
+        self._inp = _gate(g, inp, self._gui)
         self._numbers = {}
 
     def __getattr__(self, name):
@@ -522,6 +761,7 @@ EXTENDED_VK = frozenset({0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0
 
 def _press_vk(vk):
     """One press of the key with Windows key code `vk`, by its scan code (as the game reads keys)."""
+    _guard()
     scan = ctypes.windll.user32.MapVirtualKeyW(vk, 0)        # MAPVK_VK_TO_VSC
     flags = 0x0008 | (0x0001 if vk in EXTENDED_VK else 0)   # KEYEVENTF_SCANCODE (| EXTENDEDKEY)
     for up in (0, 0x0002):                                  # down, then KEYEVENTF_KEYUP
@@ -548,6 +788,7 @@ class _Input(ctypes.Structure):
 
 def _wheel_turn(down):
     """One notch of the mouse wheel, where the pointer is (Windows' SendInput)."""
+    _guard()
     event = _Input(type=0)                                       # INPUT_MOUSE
     event.mi = _MouseInput(0, 0, (-120 if down else 120) & 0xFFFFFFFF, 0x0800, 0, 0)   # MOUSEEVENTF_WHEEL
     ctypes.windll.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_Input))
@@ -558,10 +799,11 @@ class TeleportGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, TELEPORT_GAME_READS, "Game (teleporting)")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def _double_click_item(self, slot):
         """Use the item in `slot`, which must hold an Ariadne's Thread right now."""
+        self._watch().check()            # (the item-loss guard)
         held = self._game.reads.inventory().get(slot)
         if not held or held[0] not in THREAD_ITEMS or held[1] <= 0:
             raise Forbidden(f"inventory slot {slot} holds {held}, not an Ariadne's Thread; not using it")
@@ -589,6 +831,7 @@ class TeleportInput:
 
     def __init__(self, g, inp, gui=None):
         self._g, self._inp, self._gui = g, inp, gui or I.Gui(g.m)
+        self._inp = _gate(g, inp, self._gui)
         self._question_at = None          # (popup, part, offset) its text was last found through
 
     def __getattr__(self, name):
@@ -828,7 +1071,10 @@ BUTTON_GAP = 0.15                   # between pressing and moving, and moving an
 
 
 def _left_button(down):
-    """The left mouse button, pressed or let go, where the pointer is (Windows' SendInput)."""
+    """The left mouse button, pressed or let go, where the pointer is (Windows' SendInput). A
+    press is refused while the item-loss guard is tripped; a let-go never is."""
+    if down:
+        _guard()
     _PUT["held"] = bool(down)
     event = _Input(type=0)                                               # INPUT_MOUSE
     event.mi = _MouseInput(0, 0, 0, 0x0002 if down else 0x0004, 0, 0)     # LEFTDOWN / LEFTUP
@@ -919,6 +1165,28 @@ def hands_off(notify=None, stop=lambda: False, still=USER_STILL, most=USER_WAIT_
     return True
 
 
+CORNER = 4                            # pixels in from the game window's top-left corner (pointer_away)
+
+
+def pointer_away(hwnd, wait=3.0):
+    """For the item-loss guard: the pointer off the discard question, to the top-left corner of
+    the game window `hwnd` (its picture: nothing is clicked). Never while a mouse button is held:
+    a drag of this program's lets go first (back where it pressed), and a button the player
+    holds is waited for; after `wait` seconds of that, the pointer stays where it is. Whether it
+    moved."""
+    user32 = ctypes.windll.user32
+    end = time.monotonic() + wait
+    while (_PUT["held"] or _buttons_down()) and time.monotonic() < end:
+        time.sleep(0.02)
+    if _PUT["held"] or _buttons_down() or not hwnd or user32.IsIconic(hwnd):
+        return False
+    origin = W.POINT(0, 0)
+    if not user32.ClientToScreen(hwnd, ctypes.byref(origin)):
+        return False
+    user32.SetCursorPos(origin.x + CORNER, origin.y + CORNER)
+    return True
+
+
 def _pin(x, y):
     """Hold the pointer on screen point (x, y) (Windows' ClipCursor to that one pixel): for a
     press or a let-go, so the player's own moving can't shift it meanwhile. _unpin after."""
@@ -950,7 +1218,7 @@ class EquipGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, GAME_READS | GAME_ACTIONS, "Game")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def allow_items(self, items):
         object.__setattr__(self, "_allowed", frozenset(items))
@@ -962,6 +1230,7 @@ class EquipGame(ReadOnlyGame):
         object.__setattr__(self, "stop", stop)
 
     def _double_click_item(self, slot):
+        self._watch().check()            # (the item-loss guard)
         held = self._game.reads.inventory().get(slot)
         allowed = getattr(self, "_allowed", frozenset())
         if not held or held[0] not in allowed:
@@ -985,7 +1254,7 @@ class TankGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, GAME_READS | GAME_ACTIONS, "Game (storing)")
-        return getattr(self._game, name)
+        return self._pass(name)
 
     def allow_items(self, items):
         object.__setattr__(self, "_allowed", frozenset(items) - USABLE_ITEMS - THREAD_ITEMS)
@@ -998,6 +1267,7 @@ class TankGame(ReadOnlyGame):
 
     def _double_click_item(self, slot):
         """Store the stack in bag slot `slot`, which must hold an item the tank takes right now."""
+        self._watch().check()            # (the item-loss guard)
         if not isinstance(slot, int) or not 0 <= slot < BAG_SLOTS:
             raise Forbidden(f"slot {slot} isn't a bag slot; not storing it")
         held = _read_settled(self._game.reads.inventory).get(slot)
@@ -1051,6 +1321,7 @@ class EquipInput:
     def __init__(self, g, inp, box_item, gui=None):
         self._g, self._inp, self._box_item = g, inp, box_item
         self._gui = gui or I.Gui(g.m)
+        self._inp = _gate(g, inp, self._gui)
         self._allowed = frozenset()
         self._hwnd = None                # the game's window (_glide), found when first needed
         self.list_needed = True          # the Item Depository List kept clear too (arrange)
@@ -1929,7 +2200,7 @@ class FixerGame(ReadOnlyGame):
 
     def __getattr__(self, name):
         _check_name(name, GAME_READS | {"begin_command", "_input"}, "Game (UI Fixer)")
-        return getattr(self._game, name)
+        return self._pass(name)
 
 
 def fixer_input(g, notify=None):
@@ -1944,6 +2215,8 @@ def fixer_input(g, notify=None):
 
 
 def _key(vk, up):
+    if not up:
+        _guard()                         # (a key's let-go is never refused: nothing stays held)
     scan = ctypes.windll.user32.MapVirtualKeyW(vk, 0)
     flags = 0x0008 | (0x0001 if vk in EXTENDED_VK else 0) | (0x0002 if up else 0)
     event = _KeyEvent(type=1)
@@ -1953,6 +2226,7 @@ def _key(vk, up):
 
 def _unicode_key(ch):
     """A letter no key makes on this keyboard layout (★, say): typed as itself (KEYEVENTF_UNICODE)."""
+    _guard()
     for up in (0, 0x0002):
         event = _KeyEvent(type=1)
         event.ki = _KeyInput(0, ord(ch), 0x0004 | up, 0, 0)

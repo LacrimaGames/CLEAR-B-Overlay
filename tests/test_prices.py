@@ -242,5 +242,75 @@ class Panel(unittest.TestCase):
             self.assertAlmostEqual(y0 - y * f, py, delta=3)
 
 
+def sale(item, cost, ago=86400, stack=1, **changes):
+    s = {"after": iso(NOW - ago - 900), "before": iso(NOW - ago), "market": 20408, "owner": "Someone",
+         "cost": cost, "type": item, "stackSize": stack, "tarot": 0, "soul": 0, "modSlots": [0, 0, 0, 0, 0],
+         "rentalExpiration": 0, "basicEffect": 4294967295, "specialEffect": 4294967295, "fuseBonuses": [0, 0, 0]}
+    s.update(changes)
+    return s
+
+
+class RecentSales(unittest.TestCase):
+    """The site's sales files of the last 7 days: a 7-day median from 2 unmodified sales."""
+
+    def test_only_unmodified_sales_each_per_item(self):
+        prices = P.sale_prices({"zone": 50101, "sales": [
+            sale(20000, 1000), sale(20000, 3000, stack=3), sale(20000, 9999, modSlots=[1, 0, 0, 0, 0]),
+            sale(20000, 9999, tarot=4), sale(20000, 9999, basicEffect=32670), sale(20000, 9999, fuseBonuses=[0, 2, 0]),
+            sale(30000, 50, basicEffect=0), {"broken": True}]})
+        self.assertEqual(sorted(p for p, _ in prices["20000"]), [1000.0, 1000.0])
+        self.assertEqual([p for p, _ in prices["30000"]], [50.0])
+
+    def test_the_median(self):
+        self.assertEqual(P.median([3, 1, 2]), 2.0)
+        self.assertEqual(P.median([4, 1]), 2.5)
+        self.assertIsNone(P.median([]))
+
+    def test_from_two_sales_and_only_the_last_7_days(self):
+        m = P.Market(path=os.path.join(tempfile.mkdtemp(), "p.json"), fetch=lambda etag: (None, etag))
+        m.data = data()
+        m.sold = {"50101": P.sale_prices({"sales": [sale(20000, 1000), sale(20000, 3000, ago=3 * 86400),
+                                                    sale(20000, 90000, ago=9 * 86400), sale(10041, 5)]})}
+        m._index_sold()
+        ip = P.item_prices(m.data, 20000, m.recent(20000, now=NOW))
+        self.assertEqual(sorted(ip.recent), [1000.0, 3000.0])              # (9 days ago: too old)
+        self.assertEqual(ip.recent_median(), 2000.0)
+        self.assertEqual(ip.usual(), (2000.0, "7-day median"))
+        one = P.item_prices(m.data, 20000, [1000.0])
+        self.assertIsNone(one.recent_median())                              # (one sale: not enough)
+        self.assertEqual(one.usual(), (None, None))
+        full = P.item_prices(m.data, 10041, [5.0, 5.0])
+        self.assertEqual(full.usual(), (200000.0, "median"))                # (the full median first)
+        only_recent = P.item_prices(m.data, 77777, [10.0, 30.0])
+        self.assertEqual(only_recent.usual(), (20.0, "7-day median"))
+
+    def test_fetched_with_the_etag_kept_on_failure(self):
+        folder = tempfile.mkdtemp()
+        calls = []
+        answers = {"50101": [({"sales": [sale(20000, 1000), sale(20000, 3000)]}, '"s1"'), (None, '"s1"')],
+                   "50102": [OSError("down"), ({"sales": [sale(20000, 2000)]}, '"s2"')],
+                   "50103": [(None, None), (None, None)]}
+
+        def fetch_sales(zone, etag):
+            calls.append((str(zone), etag))
+            answer = answers[str(zone)].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        m = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (data(), '"a"'), fetch_sales=fetch_sales)
+        m._check()
+        self.assertEqual(sorted(p for p, _ in m.sold_index["20000"]), [1000.0, 3000.0])
+        m._check()
+        self.assertIn(("50101", '"s1"'), calls)                             # (its ETag sent back)
+        self.assertEqual(sorted(p for p, _ in m.sold_index["20000"]), [1000.0, 2000.0, 3000.0])
+        again = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (None, etag))
+        self.assertEqual(len(again.sold_index["20000"]), 3)                 # (kept for the next start)
+        self.assertEqual(again.sold_etags["50101"], '"s1"')
+
+    def test_a_stand_in_fetch_never_reaches_the_site(self):
+        m = P.Market(path=os.path.join(tempfile.mkdtemp(), "p.json"), fetch=lambda etag: (None, etag))
+        self.assertIsNone(m._fetch_sales)
+
+
 if __name__ == "__main__":
     unittest.main()

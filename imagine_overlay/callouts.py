@@ -160,10 +160,12 @@ def name_matches(rule, enemy):
 
 
 def ground_distance(a, b):
-    """The distance between two positions ({"x", "y", "z"}) on the ground, or None."""
+    """The distance between two positions ({"x", "y", "z"}) on the ground, or None: x and y are
+    the ground (as the zone maps' stalls), z the height (10 almost everywhere, more up a raised
+    spot), left out."""
     if not a or not b:
         return None
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
 
 
 @dataclass

@@ -777,8 +777,9 @@ class PriceCheck(GamePanel):
         ip = self.market.item(item)
         if ip is None:
             return "no sales", T.FAINT
-        if ip.sales is not None and ip.sales.median is not None:
-            return "≈ " + PR.macca(ip.sales.median), T.MUTED
+        usual, _ = ip.usual()
+        if usual:
+            return "≈ " + PR.macca(usual), T.MUTED
         cheapest = ip.cheapest()
         if cheapest is not None:
             return "from " + PR.macca(cheapest.each), T.MUTED
@@ -913,15 +914,22 @@ class PriceCheck(GamePanel):
             T.label(d, "No sales recorded and nothing on sale now.", fg=T.MUTED).pack(anchor="w")
             return
         sales = ip.sales
-        if sales is None:
+        recent = ip.recent_median()
+        if sales is None and not recent:
             T.label(d, "No sales recorded yet.", fg=T.MUTED).pack(anchor="w")
-        else:
-            if sales.median is not None:
-                T.label(d, f"Median {PR.macca(sales.median)} each", font=T.FONT_BOLD).pack(anchor="w")
-                T.label(d, f"Most sales between {PR.macca(sales.low)} and {PR.macca(sales.high)} (the middle half)",
-                        fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+        elif sales is None or sales.median is None:
+            if recent:
+                T.label(d, f"7-day median {PR.macca(recent)} each", font=T.FONT_BOLD).pack(anchor="w")
+                T.label(d, f"From its {len(ip.recent)} unmodified sales in the last 7 days (too few in all "
+                           "for the full median)", fg=T.MUTED, font=T.FONT_SMALL, wraplength=WIDTH - 30,
+                        justify="left").pack(anchor="w")
             else:
                 T.label(d, "Too few sales of unmodified ones for a median.", fg=T.MUTED).pack(anchor="w")
+        else:
+            T.label(d, f"Median {PR.macca(sales.median)} each", font=T.FONT_BOLD).pack(anchor="w")
+            T.label(d, f"Most sales between {PR.macca(sales.low)} and {PR.macca(sales.high)} (the middle half)",
+                    fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+        if sales is not None:
             line = f"{sales.count:,} sold since 2026-10-11 · {sales.last7:,} in the last 7 days"
             if sales.modified:
                 line += f" · {sales.modified:,} modified"

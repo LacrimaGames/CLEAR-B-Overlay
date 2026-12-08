@@ -15,6 +15,14 @@ gzipped). The rules its owner documented, followed here:
 
 The copy (and its ETag) is kept in the app's data folder, so a restart can get a quick 304.
 
+The API's sales figures have a median only from 5 sales. For fewer, the site's own files of each
+zone's sales in the last 7 days (SALES_URL, the files its pages show "recent sales" from, about
+440 KB for all three zones) are read too, right after each check of the API and the same way
+(its ETag sent back: an unchanged file is an empty 304, after the first time nearly always).
+Only the unmodified sales count (as the API's median), each one's price per item: from 2 of
+them an item gets a 7-day median (ItemPrices.recent_median). They're kept in their own file
+beside the copy (bazaar_sales.json), item by item.
+
 This module reads only the website's file: it never touches the game.
 """
 import gzip
@@ -34,7 +42,12 @@ from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("prices")
 API_URL = "https://new-moon-bazaars.link/api/v1/latest.json"
+SALES_URL = "https://new-moon-bazaars.link/data/sales-{zone}.json"    # a zone's sales, the last 7 days
 PATH = os.path.join(DATA_DIR, "bazaar_prices.json")
+SALES_FILE = "bazaar_sales.json"     # (beside PATH)
+RECENT = 7 * 86400                   # the sales files' span; older kept sales don't count
+RECENT_MEDIAN_FROM = 2               # unmodified sales in that span for a 7-day median
+NO_EFFECT = (0, 0xFFFFFFFF)          # a sale's basicEffect / specialEffect when it has none
 ZONE_EVERY = 900            # seconds between a zone's readings
 STALE_AFTER = 40 * 60       # the data is old after this long (the site's own warning)
 FIRST_BACKOFF, MOST_BACKOFF = 60, 900
@@ -46,11 +59,20 @@ TITLE_FIELD, BY_FIELD = "shop", "seller"
 def fetch(etag=None, timeout=15):
     """(data, ETag) from the API, or (None, etag) if it hasn't changed. Other errors (a 410
     included) are raised."""
+    return _get(API_URL, etag, timeout)
+
+
+def fetch_sales(zone, etag=None, timeout=15):
+    """(data, ETag) of zone `zone`'s sales in the last 7 days, or (None, etag) if unchanged."""
+    return _get(SALES_URL.format(zone=int(zone)), etag, timeout)
+
+
+def _get(url, etag, timeout):
     headers = {"User-Agent": f"CLEAR-B-Overlay/{__version__}", "Accept-Encoding": "gzip"}
     if etag:
         headers["If-None-Match"] = etag
     try:
-        with urllib.request.urlopen(urllib.request.Request(API_URL, headers=headers), timeout=timeout,
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout,
                                     context=tls.context()) as answer:
             body = answer.read()
             if answer.headers.get("Content-Encoding") == "gzip":
@@ -124,10 +146,61 @@ class Sales:
     high: float = None
 
 
+def median(values):
+    values = sorted(values)
+    if not values:
+        return None
+    half = len(values) // 2
+    return float(values[half]) if len(values) % 2 else (values[half - 1] + values[half]) / 2
+
+
+def plain_sale(sale):
+    """Whether a sale (a sales file's) is of an unmodified item: no mod slots, tarot, soul, fusion
+    bonus or effect on it."""
+    try:
+        return not (any(sale.get("modSlots") or ()) or sale.get("tarot") or sale.get("soul")
+                    or any(sale.get("fuseBonuses") or ()) or sale.get("rentalExpiration")
+                    or sale.get("basicEffect", 0xFFFFFFFF) not in NO_EFFECT
+                    or sale.get("specialEffect", 0xFFFFFFFF) not in NO_EFFECT)
+    except TypeError:
+        return False
+
+
+def sale_prices(data):
+    """{item (str): [[price per item, Unix time sold by], ...]} of the unmodified sales in a zone's
+    sales file."""
+    out = {}
+    for s in (data.get("sales") or ()) if isinstance(data, dict) else ():
+        if not isinstance(s, dict) or not plain_sale(s):
+            continue
+        try:
+            item, cost = int(s["type"]), float(s["cost"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        at = read_time(s.get("before")) or read_time(s.get("after"))
+        if at is None:
+            continue
+        stack = int(s.get("stackSize") or 0)
+        out.setdefault(str(item), []).append([cost / stack if stack > 1 else cost, at])
+    return out
+
+
 @dataclass
 class ItemPrices:
     sales: Sales = None
     listings: tuple = ()     # (Listing), cheapest per item first
+    recent: tuple = ()       # prices per item of its unmodified sales in the last 7 days
+
+    def recent_median(self):
+        """The median of its sales in the last 7 days, from RECENT_MEDIAN_FROM of them, or None."""
+        return median(self.recent) if len(self.recent) >= RECENT_MEDIAN_FROM else None
+
+    def usual(self):
+        """(price, "median" or "7-day median") of its usual price, or (None, None)."""
+        if self.sales is not None and self.sales.median:
+            return float(self.sales.median), "median"
+        recent = self.recent_median()
+        return (recent, "7-day median") if recent else (None, None)
 
     def cheapest(self):
         """The cheapest listing per item, unmodified ones first (a modified one isn't comparable)."""
@@ -135,12 +208,12 @@ class ItemPrices:
         return min(plain or self.listings, key=lambda l: l.each, default=None)
 
 
-def item_prices(data, item):
-    """ItemPrices of item number `item` in the API's `data`, or None if it has neither sales nor
-    listings."""
+def item_prices(data, item, recent=()):
+    """ItemPrices of item number `item` in the API's `data` (with `recent`: its prices of the last
+    7 days' sales), or None if nothing is known of it."""
     entry = (data.get("items") or {}).get(str(item))
     if not isinstance(entry, dict):
-        return None
+        return ItemPrices(None, (), tuple(recent)) if recent else None
     zones = data.get("zones") or {}
     sales = None
     s = entry.get("sales")
@@ -158,7 +231,7 @@ def item_prices(data, item):
             str((zones.get(str(zone)) or {}).get("name") or f"Zone {zone}"), int(l.get("stall") or 0),
             read_time(l.get("since")), bool(l.get("atLeast")), int(zone or 0), _position(l.get("stallPosition"))))
     listings.sort(key=lambda l: (l.modified, l.each))
-    return ItemPrices(sales, tuple(listings))
+    return ItemPrices(sales, tuple(listings), tuple(recent))
 
 
 def _position(value):
@@ -215,8 +288,14 @@ class Market:
     """The app's one copy of the prices: wanted() while a price panel shows starts a check when
     one is due (in the background)."""
 
-    def __init__(self, path=PATH, fetch=fetch):
+    def __init__(self, path=PATH, fetch=fetch, fetch_sales=None):
         self.path, self._fetch = path, fetch
+        # (the sales files: the real ones with the real API; none with a stand-in fetch, unless given)
+        self._fetch_sales = fetch_sales if fetch_sales is not None else (
+            globals()["fetch_sales"] if fetch is globals()["fetch"] else None)
+        self.sales_path = os.path.join(os.path.dirname(path), SALES_FILE)
+        self.sold, self.sold_etags = {}, {}       # zone (str) -> {item: [[each, at]]}, its file's ETag
+        self.sold_index = {}                      # item (str) -> [[each, at]] of every zone
         self.data, self.etag = None, None
         self.next_at = 0.0          # Unix time of the next check
         self.backoff = FIRST_BACKOFF
@@ -243,6 +322,53 @@ class Market:
             pass
         if self.data is not None:
             self._remember(self.data)
+        try:
+            with open(self.sales_path, encoding="utf-8") as f:
+                kept = json.load(f)
+            if isinstance(kept, dict) and isinstance(kept.get("zones"), dict):
+                self.sold = {str(z): v for z, v in kept["zones"].items() if isinstance(v, dict)}
+                self.sold_etags = {str(z): e for z, e in (kept.get("etags") or {}).items() if isinstance(e, str)}
+        except (OSError, ValueError):
+            pass
+        self._index_sold()
+
+    def _index_sold(self):
+        index = {}
+        for zone in self.sold.values():
+            for item, sold in zone.items():
+                index.setdefault(item, []).extend(s for s in sold if isinstance(s, list) and len(s) == 2)
+        self.sold_index = index                   # (swapped in whole: the panels read it)
+
+    def _check_sales(self):
+        """Each zone's sales file, if it changed (its ETag): a failure keeps the copy had."""
+        if self._fetch_sales is None:
+            return
+        changed = False
+        sold, etags = dict(self.sold), dict(self.sold_etags)
+        for zone in list(self.zones()):
+            if not str(zone).isdigit():
+                continue
+            try:
+                data, etag = self._fetch_sales(zone, etags.get(str(zone)))
+            except Exception as e:
+                log.info("bazaar sales of zone %s can't be fetched (%s)", zone, tls.explained(e))
+                continue
+            if data is not None:
+                sold[str(zone)], etags[str(zone)] = sale_prices(data), etag
+                changed = True
+        if changed:
+            self.sold, self.sold_etags = sold, etags
+            self._index_sold()
+            try:
+                atomic_write(self.sales_path, json.dumps({"etags": etags, "zones": sold}))
+            except Exception as e:
+                log.debug("bazaar sales not saved: %s", e)
+            log.info("bazaar sales: %s items sold in the last 7 days", len(self.sold_index))
+
+    def recent(self, item, now=None):
+        """Prices per item of `item`'s unmodified sales in the last 7 days."""
+        now = time.time() if now is None else now
+        return [each for each, at in self.sold_index.get(str(item), ()) if now - at < RECENT]
 
     def _remember(self, data):
         # (a new dict, swapped in whole: the panels read self.seen while a check runs beside them)
@@ -282,6 +408,7 @@ class Market:
             if data is not None:
                 self._save()
                 log.info("bazaar prices: %s items", len(data.get("items") or {}))
+            self._check_sales()
         except urllib.error.HTTPError as e:
             with self.lock:
                 if e.code == 410:
@@ -306,7 +433,7 @@ class Market:
 
     def item(self, item):
         """ItemPrices of `item`, or None (no copy yet, or nothing known of it)."""
-        return item_prices(self.data, item) if self.data is not None else None
+        return item_prices(self.data, item, self.recent(item)) if self.data is not None else None
 
     def stalls(self, zone_id):
         """{stall: (x, y)} of the stalls in zone `zone_id` with something on sale now."""

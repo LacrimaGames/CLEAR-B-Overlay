@@ -58,6 +58,7 @@ from .tank import TankSearch
 from .picture_button import PictureButton
 from .store_button import StoreButton
 from .bazaar import DepositoryCheck, PriceCheck
+from .hover_prices import HoverPrice, StallPrices
 from .equip_page import GearPage
 from .mixer.page import MixerPage
 from .teleport.page import TeleportPage
@@ -65,8 +66,10 @@ from . import zones as ZN
 from .guides import data as GD, tracker as GT
 from .guides.page import GuidesPage
 from .ui_fixer_page import UiFixerPage
+from .item_guard import ItemGuard
 from .callouts_page import CalloutsPage
 from . import callouts as CO
+from . import death_recap as DR
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -177,6 +180,8 @@ CHARACTER_DEFAULTS = {
     "target_names": False,     # the target frame's effects with their names, one per line
     "target_debuffs": True,    # the target frame shows debuffs (off: only its other effects)
     "target_style": "slim",    # the target frame's look: "slim", "cast" (on top) or "minimal"
+    "target_distance": True,   # your distance to the target, by its HP percent (the focus target's too)
+    "target_range": 0,         # ... red past this distance, green within it (0: no range, grey)
     # the focus target (Ctrl+T; overlays/focus.py): in the target frame's style, sizes of its own
     "focus_enabled": True, "focus_position": [], "focus_width": 260, "focus_icon": 20, "focus_text": 9,
     "callout_position": [], "callout_text": 16,     # the callouts' banner (overlays/callout_banner.py)
@@ -211,6 +216,10 @@ CHARACTER_DEFAULTS = {
     # Tools, UI Fixer: the Item Depository boxes' names and window colors, top to bottom
     # ([{"name": "", "color": [r, g, b] or None}] x 10; ui_fixer.py)
     "ui_fixer_boxes": [],
+    # the death recap (death_recap.py, overlays/recap.py) and the bag space badge (overlays/bag_badge.py)
+    "recap_enabled": True, "recap_position": [], "recap_width": 420, "recap_text": 9,
+    "bag_enabled": True, "bag_position": [], "bag_text": 10, "bag_warn": 5, "bag_sound": True,
+    "bag_size": 0,             # the bag's slots, as last seen in the inventory window (0: not seen yet)
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -263,6 +272,7 @@ def next_poll(took):
     return min(POLL_MOST_MS, max(REFRESH.get("poll_ms"), int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 CALLOUT_MS = 200         # how often the enemies around you are looked at for the callouts (callouts.py)
+RECAP_MS = 200           # how often your HP and what lands on you are looked at (death_recap.py)
 CAST_MS = 33             # how often the target's cast is looked at (one small read; Normal: refresh.py)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
@@ -482,6 +492,8 @@ class Client:
             self.prices = PriceCheck(app, self)
             self.depot = DepositoryCheck(app, self, self.prices.post)
             self.store = StoreButton(app, self)
+            self.stall_prices = StallPrices(app, self)      # on another player's bazaar stall (hover_prices.py)
+            self.hover_price = HoverPrice(app, self)      # by an item pointed at in your bag, a box, the tank
             self.picture = PictureButton(app, self)       # Take picture, under the Information window
             self.refresh()
         except Exception:
@@ -566,7 +578,8 @@ class Client:
 
     def close(self):
         for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None),
-                     getattr(self, "picture", None)):
+                     getattr(self, "picture", None), getattr(self, "stall_prices", None),
+                     getattr(self, "hover_price", None)):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
@@ -662,6 +675,7 @@ class App:
         self.hotkeys_live = None                  # whether they're registered now (a game window in front)
         self.hotkeys_refused = []                 # the combinations Windows refused, the last time
         sounds.MUTED["on"] = bool(self.settings.get("muted", False))
+        self.item_guard = ItemGuard(self)        # the game asking to throw an item away stops everything (item_guard.py)
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
@@ -1554,6 +1568,8 @@ class App:
           ("target_debuffs", "check", "Show debuffs"),
           ("target_affinities", "check", "Enable Reflect, Drain and Weakness display"),
           ("target_casts", "check", "Enable enemy's casting bar"),
+          ("target_distance", "check", "Show your distance to the target"),
+          ("target_range", "number", "Distance shown red past (0: never red)"),
           ("", "header", INACTIVE),
           ("off_target", "mode", "Enemy (de)buffs that are inactive"),
           ("", "header", "Focus target"),
@@ -1802,6 +1818,13 @@ class App:
             self._build_wine_card(off)
         self._build_tank_card(columns["tank"])
         self._build_prices_card(columns["prices"])
+        self._option_card(off, "Death recap and bag space", "Over the game, for this character.",
+                          [("", "header", "Death recap"),
+                           ("recap_enabled", "check", "When you die: what hit you in your last 15 seconds"),
+                           ("", "header", "Bag space"),
+                           ("bag_enabled", "check", "Show how full your bag is"),
+                           ("bag_warn", "number", "Orange at this many free slots or fewer"),
+                           ("bag_sound", "check", "A chime when the bag gets low")])
         body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
                                                   "window is in front.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
@@ -2109,6 +2132,30 @@ class App:
         finally:
             if not self.closing:
                 self.root.after(CALLOUT_MS, self._callout_tick)
+
+    def _recap_tick(self):
+        """Every RECAP_MS: each logged-in client's HP and what landed on it (death_recap.py; reading
+        only). A death: its recap over the game."""
+        if self.closing:
+            return
+        try:
+            for client in list(self.clients.values()):
+                ov = client.buffs
+                if not client.name or not self.allowed(client.name) or ov is None or \
+                        not self.char_settings(client.name).get("recap_enabled", True):
+                    continue
+                recorder = getattr(client, "death_recorder", None)
+                if recorder is None:
+                    recorder = client.death_recorder = DR.Recorder()
+                had = recorder.recap is not None
+                self.casts.book.load(getattr(self.icons, "game_dir", None))
+                if recorder.look(client, self.casts.book) is not None or (had and recorder.recap is None):
+                    ov.recap.show()
+        except Exception:
+            log.exception("the death recap failed")
+        finally:
+            if not self.closing:
+                self.root.after(RECAP_MS, self._recap_tick)
 
     def fire_callout(self, alert):
         """A callout: its sound, and its banner on each active client's overlays (shown where the
@@ -2439,6 +2486,10 @@ class App:
             except Exception:
                 log.debug("guards failed", exc_info=True)
         try:
+            self.item_guard.tick()           # (first: the item-loss guard)
+        except Exception:
+            log.exception("the item-loss guard's window failed")
+        try:
             while not self.update_events.empty():
                 self._update_event(*self.update_events.get())
             if self.closing and not closing:     # (an update just restarted the app: its windows are gone)
@@ -2463,7 +2514,8 @@ class App:
                     client.buffs._hide()
                     for part in (getattr(client, "tank", None), getattr(client, "prices", None),
                                  getattr(client, "depot", None), getattr(client, "store", None),
-                                 getattr(client, "picture", None)):
+                                 getattr(client, "picture", None), getattr(client, "stall_prices", None),
+                                 getattr(client, "hover_price", None)):
                         if part:
                             part.hide()
                     continue
@@ -2473,7 +2525,9 @@ class App:
                     repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
                 extras = tuple(part.tick for part in (getattr(client, "tank", None), getattr(client, "prices", None),
                                                       getattr(client, "depot", None), getattr(client, "store", None),
-                                                      getattr(client, "picture", None))
+                                                      getattr(client, "picture", None),
+                                                      getattr(client, "stall_prices", None),
+                                                      getattr(client, "hover_price", None))
                                if part)
                 for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
@@ -2660,6 +2714,15 @@ class App:
                         variable=self.v_depot_check,
                         command=lambda: self._toggle_app_option("depository_price_check", self.v_depot_check)).grid(
             row=3, column=0, sticky="w", pady=(2, 0))
+        for row, (key, text) in enumerate((
+                ("stall_prices", "Another player's stall: the prices of the item you point at, beside it"),
+                ("hover_prices", "Your bag, depository and Material Tank: the price of the item you point at")),
+                start=4):
+            var = tk.BooleanVar(value=self.settings.get(key, True))
+            setattr(self, f"v_{key}", var)
+            ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
+                            command=lambda k=key, v=var: self._toggle_app_option(k, v)).grid(
+                row=row, column=0, sticky="w", pady=(2, 0))
         body.columnconfigure(0, weight=1)
 
     def _show_hotkeys(self, note=""):
@@ -2760,6 +2823,9 @@ class App:
             self.toggle_window()
         elif client is None:
             return                              # (the rest act on the character in front)
+        elif S.items_at_risk() and (action == "kits" or action.startswith(("gearset", "teleport"))):
+            log.warning("hotkey %s refused: %s", action, S.LOSS_MESSAGE)
+            sounds.play("failed")
         elif action == "unlock" and client.buffs:
             client.buffs.set_unlocked(not client.buffs.unlocked)
         elif action == "kits":
@@ -2938,6 +3004,9 @@ class App:
 
     def start_repair(self, client):
         if not self.allowed(client.name):
+            return
+        if S.items_at_risk():
+            client.repair.say(S.LOSS_STOPPED, result=True)
             return
         if self.busy is not None:
             client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
@@ -3132,6 +3201,7 @@ class App:
         if self.settings["start_in_tray"] and self.tray and self.tray.shown:
             self.root.withdraw()
         self.scan()
+        self.item_guard.start()
         self.root.after(1500, self._ask_slots_at_start)
         self.root.after(2500, self._ask_about_last_run)
         self.root.after(REFRESH.get("poll_ms"), self.poll)
@@ -3139,6 +3209,7 @@ class App:
         self.root.after(CLICK_MS, self.watch_clicks)
         self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
         self.root.after(CALLOUT_MS, self._callout_tick)
+        self.root.after(RECAP_MS, self._recap_tick)
         self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.

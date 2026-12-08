@@ -18,6 +18,7 @@ except on the gear. "Focus on HP" also covers each of the game's rows (but its d
 with the member's HP in big numbers; clicks still go through to the row.
 """
 import logging
+import math
 import struct
 import time
 
@@ -36,6 +37,15 @@ DEMON_GAP = 4             # ... between a member's box and its demon's box
 MIN_BOX = 60              # ... a member's box at its narrowest
 log = logging.getLogger("overlay")
 ME_EVERY = 3.0            # seconds between looks for your own entity record (for your HP)
+DISTANCE_EVERY = 0.2      # seconds between reads of your distance to the target
+
+
+def ground_distance(a, b):
+    """The distance between two positions ({"x", "y", "z"}: x and y on the ground, z the height,
+    as the bazaar's maps found) on the ground, or None."""
+    if not a or not b:
+        return None
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
 
 
 HP_H = 12                 # the target's HP bar
@@ -185,6 +195,34 @@ class TargetFrame(Floating):
             rows.append(row)
         return rows
 
+    def distance(self):
+        """Your distance to it on the ground, in the game's units (those of its skills' ranges), or
+        None (off: target_distance; or not known). Read at most every DISTANCE_EVERY seconds."""
+        u = self.unit
+        if u is None or not self.settings().get("target_distance", True):
+            return None
+        now = time.monotonic()
+        kept = getattr(self, "_distance", None)
+        if kept is not None and kept[0] == u.eid and now - kept[1] < DISTANCE_EVERY:
+            return kept[2]
+        try:
+            reads = self.overlay.client.reads
+            d = ground_distance(reads.position(reads.me()), reads.position(u.eid))
+        except Exception:
+            d = None
+        self._distance = (u.eid, now, d)
+        return d
+
+    def distance_text(self):
+        """("↔ 38", colour) for the name's line, or None: red past target_range (if set), green
+        within it, grey without one."""
+        d = self.distance()
+        if d is None:
+            return None
+        far = self.settings().get("target_range", 0) or 0
+        color = (COLORS["blink"] if d > far else COLORS["ready"]) if far > 0 else COLORS["head"]
+        return f"↔ {d:.0f}", color
+
     def found_affinities(self):
         return self.app.affinities.of(self.overlay.client, self.unit.demon_type)
 
@@ -207,6 +245,8 @@ class TargetFrame(Floating):
         if self.style() == "slim":
             name_w = big.measure(self.fit(u.name, big, w // 2))
             room = w - 2 * PAD - name_w - big.measure("100%") - GEAR_ROOM - 16
+            if self.distance_text() is not None:
+                room -= small.measure("↔ 0000") + 8
             rows = self._affinity_rows(max(room, 1), small)
             if len(rows) <= 1:
                 return (rows[0] if rows else []), []
@@ -288,6 +328,10 @@ class TargetFrame(Floating):
         mid = y + line1 / 2
         pct = f"{u.hp_fraction * 100:.0f}%" if u.hp_fraction is not None else ""
         c.create_text(w - PAD - GEAR_ROOM, mid, text=pct, anchor="e", fill=COLORS["text"], font=big)
+        far = self.distance_text()
+        if far is not None:              # your distance to it, left of its HP percent
+            c.create_text(w - PAD - GEAR_ROOM - big.measure(pct) - (8 if pct else 0), mid, text=far[0], anchor="e",
+                          fill=far[1], font=normal)
         name = self.fit(u.name, big, w // 2)
         c.create_text(x0, mid, text=name, anchor="w", fill=COLORS["text"], font=big)
         inline, below = self._chips(w, small, big)
