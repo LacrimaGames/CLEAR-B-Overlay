@@ -63,3 +63,33 @@ class WineMode(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnScreenAim(unittest.TestCase):
+    """Wine mode: a control whose middle is off the screen is aimed at where it is on it."""
+
+    def setUp(self):
+        from imagine_overlay import safety as S
+        self.S = S
+        real = S._screens
+        S._screens = lambda: [(0, 0, 1024, 768)]
+        self.addCleanup(setattr, S, "_screens", real)
+        # (game pixels = screen pixels here: the window at the screen's corner, not stretched)
+        self.inp = types.SimpleNamespace(_to_screen=lambda px, py: (px, py))
+
+    def aim(self, place):
+        x, y, w, h = place
+        middle = (x + w / 2, y + h / 2)
+        return self.S.EquipInput._on_screen_target(self.inp, place, middle, middle)
+
+    def test_a_row_at_the_bottom_edge(self):
+        target, game_point = self.aim((800, 760, 100, 30))       # middle at y 775, the screen ends at 768
+        self.assertEqual(target, (850, 764))
+        self.assertEqual(game_point, (850, 764))
+
+    def test_on_the_screen_unchanged(self):
+        self.assertEqual(self.aim((100, 100, 50, 20)), ((125, 110), (125, 110)))
+
+    def test_too_little_on_the_screen_unchanged(self):
+        self.assertEqual(self.aim((800, 767, 100, 30)), ((850, 782), (850, 782)))   # 1 pixel on it
+

@@ -7,7 +7,15 @@ publicly released yet, and anything may still change.
 
 Everything in 1.20.0 (Callouts, Focus target, UI Fixer), with 1.18.1-wine.2's Wine changes.
 The new Callouts banner and Focus target frame hide see-through in Wine mode like the other
-overlays.
+overlays. And, in Wine mode:
+
+- **Gear Swapper**: a box row (or another button) whose middle is off the screen as Wine
+  reports it is aimed at where the row is on the screen instead. Before, the Gear Swapper
+  stopped there with "the mouse pointer doesn't stay where the app puts it" (the pointer can't
+  go past the screen's edge). The click still waits until the game reports the pointer on that
+  row; drags are unchanged.
+- When the pointer can't get somewhere, overlay.log notes the sizes behind it: the point, the
+  game window's place and size, the game's own size, the screens and the pointer's clip.
 
 ## 1.18.1-wine.2 (pre-release, for testing through Wine)
 

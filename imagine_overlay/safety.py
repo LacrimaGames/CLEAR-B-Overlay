@@ -64,6 +64,7 @@ import re
 import time
 
 from .bundle import routines, input_ as I
+from .winutil import wine_mode
 from .repair.bot import Stop, describe, shown
 
 # GUI windows (control numbers) clicks may land in.
@@ -856,6 +857,39 @@ class PointerHeld(Stop):
 
 
 FOLLOW_SLACK = 8                      # game pixels the game's pointer may be off from where it was put
+ONSCREEN_MIN = 3                      # screen pixels of a control that must be on a screen to aim there (Wine)
+
+
+def _screens():
+    """The screens' rectangles (left, top, right, bottom; right and bottom not included), as
+    Windows (or Wine) reports them."""
+    rects = []
+    proc = ctypes.WINFUNCTYPE(W.BOOL, W.HMONITOR, W.HDC, ctypes.POINTER(W.RECT), W.LPARAM)
+
+    def each(monitor, dc, rect, data):
+        r = rect.contents
+        rects.append((r.left, r.top, r.right, r.bottom))
+        return True
+    try:
+        ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(each), 0)
+    except Exception:
+        pass
+    return rects
+
+
+def _on_a_screen(x, y):
+    return any(l <= x < r and t <= y < b for l, t, r, b in _screens())
+
+
+def _geometry_text(target, game_point, client, game_size):
+    """Where the pointer was to go, and the sizes that decide it (for overlay.log, Wine mode)."""
+    m = ctypes.windll.user32.GetSystemMetrics
+    clip = W.RECT()
+    ctypes.windll.user32.GetClipCursor(ctypes.byref(clip))
+    return ("target %s (game point %s), pointer at %s; game client area %s, the game's own size %s; "
+            "screens %s; virtual screen %s; pointer clip %s") % (
+        tuple(int(v) for v in target), tuple(int(v) for v in game_point), _cursor(), client, game_size,
+        _screens(), (m(76), m(77), m(78), m(79)), (clip.left, clip.top, clip.right, clip.bottom))
 
 
 def _cursor():
@@ -1522,14 +1556,46 @@ class EquipInput:
         target = self._to_screen(x + w / 2, y + h / 2)
         if target is None:
             return False
+        game_point = (x + w / 2, y + h / 2)
+        if wine_mode() and not _PUT["held"]:
+            target, game_point = self._on_screen_target((x, y, w, h), target, game_point)
         self._move_to(*target, steps)
         end = time.monotonic() + HOVER_WAIT
         while time.monotonic() < end:
             if self._pointer_on(control):
                 return True
             time.sleep(0.02)
-        self._check_pointer(target, (x + w / 2, y + h / 2))
+        self._check_pointer(target, game_point)
         return False
+
+    def _on_screen_target(self, place, target, game_point):
+        """Wine mode, no button held (a click, not a drag): if `target`, the middle of the control
+        at game place `place` (x, y, w, h), is off every screen, the middle of the control's
+        part that is on one (at least ONSCREEN_MIN pixels each way), and that game point; else
+        `target` and `game_point`. Nothing more is allowed by it: the click still waits for the
+        game to report the pointer on the control (_onto, _pointer_on)."""
+        if _on_a_screen(*target):
+            return target, game_point
+        x, y, w, h = place
+        a, b = self._to_screen(x, y), self._to_screen(x + w, y + h)
+        if a is None or b is None:
+            return target, game_point
+        best = None
+        for left, top, right, bottom in _screens():
+            part = (max(a[0], left), max(a[1], top), min(b[0], right), min(b[1], bottom))
+            pw, ph = part[2] - part[0], part[3] - part[1]
+            if pw >= ONSCREEN_MIN and ph >= ONSCREEN_MIN and (best is None or pw * ph > best[0]):
+                best = (pw * ph, part)
+        if best is None:
+            return target, game_point
+        left, top, right, bottom = best[1]
+        aim = ((left + right) / 2, (top + bottom) / 2)
+        # (the same point in game pixels: the inverse of _to_screen)
+        game_aim = (x + (aim[0] - a[0]) * w / max(b[0] - a[0], 1), y + (aim[1] - a[1]) * h / max(b[1] - a[1], 1))
+        logging.getLogger("equip").info(
+            "quick equip: Wine: %s is off the screen: aiming at %s, the part of the control on the screen",
+            tuple(int(v) for v in target), tuple(int(v) for v in aim))
+        return aim, game_aim
 
     def _check_pointer(self, target, game_point):
         """The game didn't see the pointer arrive at screen point `target` (game point
@@ -1544,6 +1610,7 @@ class EquipInput:
         if not P.stays(tx, ty):
             log = logging.getLogger("equip")
             log.warning("quick equip: the pointer put at %s went back to %s", (int(tx), int(ty)), _cursor())
+            self._log_geometry(target, game_point)
             raise PointerHeld(P.held_text())
         _resync()
         end = time.monotonic() + HOVER_WAIT
@@ -1555,7 +1622,18 @@ class EquipInput:
         logging.getLogger("equip").warning(
             "quick equip: the pointer is at %s, but the game's pointer stays at %s (game point %s wanted)",
             _cursor(), self._gui.cursor(), tuple(int(v) for v in game_point))
+        self._log_geometry(target, game_point)
         raise PointerHeld(P.held_text())
+
+    def _log_geometry(self, target, game_point):
+        """Wine mode: the sizes behind a point the pointer couldn't get to, in overlay.log."""
+        if not wine_mode():
+            return
+        try:
+            text = _geometry_text(target, game_point, self._client(), self._game_size())
+        except Exception as e:
+            text = f"can't tell ({e})"
+        logging.getLogger("equip").warning("quick equip: Wine: %s", text)
 
     # ------------------------------------------------------------ windows that cover each other
 
