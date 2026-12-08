@@ -138,13 +138,18 @@ def area(zone):
     return zone // 10000 if isinstance(zone, int) and zone > 0 else None
 
 
+def hidden_name(name):
+    """Whether `name` is a room name the game hides ("???": Masakado's first rooms, Satan's room)."""
+    return bool(name) and not name.strip("? ")
+
+
 def is_dungeon(zone, name):
     """Whether `zone` (named `name`) is one of a dungeon's rooms, by the list above."""
     a = area(zone)
     if a is None or a < DUNGEON_FROM or not name:
         return False
-    if not name.strip("? "):
-        return True               # a room whose name the game hides ("???": Masakado's first rooms)
+    if hidden_name(name):
+        return True               # a room whose name the game hides
     return a == DARK_BABEL or name.lower().startswith(tuple(d.lower() for d in DUNGEONS))
 
 
@@ -202,6 +207,14 @@ class Names:
             self.looking[(pid, zone)] = time.monotonic()
         threading.Thread(target=self._look, args=(pid, zone), daemon=True, name="zone names").start()
         return None
+
+    def others(self, zone):
+        """The known names of the other rooms on `zone`'s map (zone // 100), each once."""
+        if not isinstance(zone, int):
+            return []
+        with self.lock:
+            rooms = sorted((z, n) for z, n in self.names.items() if z // 100 == zone // 100 and z != zone)
+        return list(dict.fromkeys(n for _, n in rooms if n))
 
     def _look(self, pid, zone):
         try:

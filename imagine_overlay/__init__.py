@@ -3,6 +3,6 @@
 The version follows Semantic Versioning (https://semver.org): MAJOR.MINOR.PATCH. It is below
 1.0 until the first public release.
 """
-__version__ = "1.18.1-wine.2"
+__version__ = "1.20.0-wine.1"
 APP_NAME = "CLEAR-B Overlay"
 REPO = "LacrimaGames/CLEAR-B-Overlay"       # where updates are published (GitHub releases)

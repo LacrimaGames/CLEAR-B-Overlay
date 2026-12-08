@@ -12,7 +12,8 @@ read [The words](#the-words): You, Partner, Party, Target, Where and Remind come
   - [Choose buffs](#choose-buffs)
   - [Tools tab](#tools-tab): [Repair](#repair), [Auto Mixing](#auto-mixing), [Teleporter](#teleporter),
     [Gear Swapper](#gear-swapper), [Bazaar Checker](#bazaar-checker),
-    [Material Tank Lookup](#material-tank-lookup), [Dungeon Guide](#dungeon-guide)
+    [Material Tank Lookup](#material-tank-lookup), [Dungeon Guide](#dungeon-guide), [Callouts](#callouts),
+    [UI Fixer](#ui-fixer)
   - [Hotkeys tab](#hotkeys-tab)
   - [Settings tab](#settings-tab)
 - [In the game](#in-the-game)
@@ -239,6 +240,12 @@ run, and pointing at an icon shows its tooltip.
   that it fills over the time it took. The same goes for its damage: when a cast aimed at you
   lands, the HP you lose is noted for that character and skill, and later casts show about how
   much it did (*~3,210*). Both are kept in `enemy_casts.json`.
+- **Target frame**: **Enable focus target** (on): **Ctrl+T** (Hotkeys tab) keeps your target in a
+  frame of its own, headed *FOCUS*: its name, HP, effects and cast bar, in the target frame's
+  style, while you target something else. Ctrl+T again on the same enemy, or the frame's ×,
+  clears it. Out of the client's reach it greys out (*out of reach*) and goes after 30 seconds;
+  it goes 2 seconds after the enemy dies. Its ⚙ has its own width, icon and text sizes; drag it
+  with the overlays unlocked. It only shows the enemy: it can't target it in the game.
 - **Target frame**: **Enable Reflect, Drain and Weakness display** (on): chips under the HP bar, from
   the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
   drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
@@ -364,7 +371,7 @@ Click a column in a buff's row:
 ### Tools tab
 
 A row of tools, each with its own page: **Repair**, **Auto Mixing**, **Teleporter**, **Gear
-Swapper**, **Bazaar Checker**, **Material Tank Lookup** and **Dungeon Guide**. The Tools tab
+Swapper**, **Bazaar Checker**, **Material Tank Lookup**, **Dungeon Guide**, **Callouts** and **UI Fixer**. The Tools tab
 opens on the one you used last.
 
 ### Repair
@@ -722,12 +729,70 @@ scripts, not NewMoon's live server, so the game may differ here and there.
   size and the switch to turn it off. Taller than the game window, it scrolls (the mouse wheel,
   or the bar on its right).
 
+### Callouts
+
+Like Cactbot in FFXIV: a sound and a big banner over the game (top middle at first; drag it with
+the overlays unlocked, its ⚙ has the text size) for a dangerous cast, an enemy appearing, or
+standing too close to one. For all characters. A few times a second the app reads the enemies
+around you, what each one is casting, and, for some, where they are (reading only). Abaddon's
+flies are left out.
+
+- **Callouts on**, and **Their sounds (even while the app's sounds are muted)**: Mute (Ctrl+M)
+  is for the buff sounds; this one is for the callouts.
+- The list: **When** (*A cast begins*, *An enemy appears*, *You're close to*), **What**, **Sound**,
+  **Banner** colour. It comes with Inside Abaddon's, from recorded runs:
+  - casts: **Sol Niger** (713, Alciel: everyone within 120 to 1 HP; 4.4 seconds; damage,
+    knockback and dodging don't stop it), **Black Sun** (8158, Alciel: damage around her, a
+    small chance to kill outright; knockback stops it), **Mamudoon** (5039, Baphomet),
+    **Evil Judgement** (390, Beelzebub), **Piercing Megidolaon** (1136, Alciel);
+  - appearing: **Alciel**, **Belphegor**, **Baphomet**, **Beelzebub** (Beelzebub (Fly) too)
+    and **Mot**;
+  - **Too close to Abaddon**: within 120 of it. Its 侵蝕の大口 takes half a second and, this
+    close, has taken a full HP bar; from further away it hasn't.
+
+  New ones that come with an update are added once; one you remove stays removed.
+- **The callout picked**: **When**; **What**: a skill's number (see *Seen lately*) or its name as
+  the cast bar shows it, or an enemy's name (whole words: *Mot* is Mot and Lazy Mot, not
+  Mothman); **Cast by**: only that enemy's casts (empty: anyone's); **Range**: for a cast, the
+  banner says whether you're in it; for *You're close to*, how close counts (the game's units, as
+  in its tooltips: Sol Niger's 120); **Banner text**, **Under it**, **Sound** (or **Your own
+  sound**, a WAV), **Banner colour**, **On**. **Save**; **New callout**, **Remove**, **Test** (its
+  sound and its banner over the game).
+- **Seen lately**: the casts the enemies around you began since the app started, with their
+  numbers and how often; pick one and **Make a callout**.
+
+A cast's banner shows the moment the cast begins (or, if that was missed, when it lands): its
+name, who casts it and the note, a bar counting down to when it lands (the time is learned, and
+the known ones are there from the start), and your distance to the caster: *IN RANGE: 85 away*
+(red) within the callout's range, *you: 387 away – safe* (green) outside it. An enemy appearing
+is called out once (again after you change zone). *You're close to*: once when you come within
+range, then a slim banner with your distance while you stay. Two clients seeing the same thing
+call it out once.
+
+### UI Fixer
+
+Your Item Depository boxes' names and window colors, put back after a client crash reset them
+(for the character shown).
+
+- **Box 1** to **Box 10**: Box 1 is the top row of the Item Depository List. Each has a name and
+  an R, G, B color (0 to 255; the square shows it). A box without a name is skipped; empty R, G,
+  B leave its color as it is.
+- **Read from the game** (the Item Depository List open): the boxes' names from the list. With a
+  box's Settings window open too, that box's color.
+- **Fix names and colors** (the Item Depository List open): each box with a name here is opened,
+  then its **Settings** window; the name (Ctrl+A, then typed) and the color (a click on each
+  slider) are changed where they differ, and **Save** is pressed. Hands off the mouse meanwhile
+  (moving it pauses the clicks; while it types, it stops that box). **Stop** ends it after the
+  current step. It never clicks Reset or Take Out and never touches an item. A color within 1 of
+  yours counts as right: the game's sliders have 181 steps for 256 values.
+
 ### Hotkeys tab
 
 For all characters. **Enable hotkeys for CLEAR-B** (off), then each key, with
 **Set** (press the combination; Escape cancels) and **None**. At first: **Ctrl+H** hide / show
 all overlays, **Ctrl+M** mute / unmute the app's sounds, **Ctrl+U** unlock / lock the overlays,
-**Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+F1** to
+**Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+T** focus
+target (your target; again to clear it; given once to settings from before, unless taken), **Ctrl+F1** to
 **Ctrl+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
 set one (keys you hadn't changed from the old Shift+ ones become these). They work only while
 a game window is in front, so other programs (a chat, a browser) keep every key, and act on
@@ -830,6 +895,9 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
 - **Target frame** (top middle): name, HP, what it reflects or drains and what it's weak to, what
   it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
+- **Focus target** (right of the target frame, once you press Ctrl+T on a target): the same for
+  the enemy you keep an eye on; see [Overlays tab](#overlays-tab), Target frame.
+- **Callouts** (top middle, when one comes): see [Callouts](#callouts).
 - **Party frames** (left): each member's HP, MP, the buffs you keep up on them and, if you
   want, every debuff on them; or, with **Merge SMT party window with the overlay** (on by default),
   those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.

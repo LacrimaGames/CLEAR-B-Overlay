@@ -28,6 +28,8 @@ from .bar import RotationBar, in_list, on_bar
 from .presets import BUNDLES, in_rotation
 from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
+from ..overlays.focus import FocusFrame
+from ..overlays.callout_banner import CalloutBanner
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..guides.popup import GuidePopup
@@ -196,6 +198,8 @@ class BuffOverlay(HasButtons):
 
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
+        self.focus = FocusFrame(self)            # the focus target (Ctrl+T; overlays/focus.py)
+        self.callouts = CalloutBanner(self)      # the callouts' banner (callouts.py)
         self.party = PartyFrames(self)
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
@@ -203,8 +207,8 @@ class BuffOverlay(HasButtons):
         self.dungeon_guide = GuidePopup(self)
         self.quest_panel = QuestPanel(self)
         self.digi_info = DigiInfo(self)          # the box on the game's Digitalize window (digitalize.py)
-        self.fixed = (self.bar, self.target, self.party, self.durability, self.hotbar, self.gear_sets,
-                      self.dungeon_guide, self.quest_panel)
+        self.fixed = (self.bar, self.target, self.focus, self.callouts, self.party, self.durability, self.hotbar,
+                      self.gear_sets, self.dungeon_guide, self.quest_panel)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -792,6 +796,9 @@ class BuffOverlay(HasButtons):
             self._hide_list()
         self.bar.show_rows(self.bar_rows)
         self.target.show()
+        for part in (getattr(self, "focus", None), getattr(self, "callouts", None)):
+            if part is not None:
+                part.show()
         self.party.show()
         self.durability.show()
         self.hotbar.show()
@@ -918,7 +925,8 @@ class BuffOverlay(HasButtons):
             except AttributeError:
                 pass
             self.cycle_at = now
-            self.to_read = ["buffs", self.target, self.party, self.durability]
+            self.to_read = [p for p in ("buffs", self.target, getattr(self, "focus", None), self.party,
+                                        self.durability) if p is not None]
         if not self.to_read:
             return
         part = self.to_read.pop(0)
@@ -990,6 +998,9 @@ SIZES = {
             ("bar_max_seconds", "Rotation buffs: up to (s)", 5, 600, 5)],
     "target": [("target_width", "Width", 160, 700, 10), ("target_icon", "Icons", 12, 64, 2),
                ("target_text", "Text", 7, 24, 1)],
+    "focus": [("focus_width", "Width", 160, 700, 10), ("focus_icon", "Icons", 12, 64, 2),
+              ("focus_text", "Text", 7, 24, 1)],
+    "callouts": [("callout_text", "Text", 10, 32, 1)],
     "party": [("party_width", "Width", 120, 500, 10), ("party_icon", "Icons", 12, 48, 2),
               ("party_text", "Text", 7, 20, 1)],
     "gear": [("gear_width", "Width", 180, 500, 10), ("gear_text", "Text", 7, 18, 1)],
@@ -1006,6 +1017,8 @@ SWITCHES = {
                ("target_debuffs", "Show debuffs"),
                ("target_affinities", "Reflect, Drain and Weakness display"),
                ("target_casts", "Enable enemy's casting bar")],
+    "focus": [("focus_enabled", "Enable focus target")],
+    "callouts": [("callouts_on", "Callouts: a sound and this banner")],
     "party": [("party_enabled", "Enable party overlay"),
               ("party_demons", "Display their demons"),
               ("party_debuffs", "Highlight debuffs on party members"),
@@ -1018,14 +1031,18 @@ SWITCHES = {
     "guide": [("dungeon_guide", "Show the Dungeon Guide when entering a dungeon")],
 }
 # Switches that are for every character (the app's settings, not the character's).
-GLOBAL_SWITCHES = {"dungeon_guide"}
+GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on"}
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
+          "focus": "Focus target", "callouts": "Callouts",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
           "teleport": "Teleport hotbar", "gear_sets": "Gear sets", "quests": "Quest tracker",
           "guide": "Dungeon Guide"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
+    "focus": "Ctrl+T (Hotkeys tab) makes your target the focus target; again, or the ×, clears it. It looks "
+             "like the target frame (its Style).",
+    "callouts": "For every character. Which casts and enemies, and their sounds: Tools, Callouts.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
     "gear": "When a piece warns: Tools, Repair.",
     "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
@@ -1104,7 +1121,7 @@ class QuickPanel:
             self._watched(s)
         if self.kind == "party":
             self._watched(s, (("party", "PARTY BUFFS"),))
-        if self.kind not in ("gear", "teleport", "gear_sets", "quests", "guide"):
+        if self.kind not in ("gear", "teleport", "gear_sets", "quests", "guide", "callouts"):
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)

@@ -20,16 +20,17 @@ RUN_GAP = 300.0          # seconds out of a dungeon before going in again is a n
 
 class Tracker:
     def __init__(self, find=None):
-        self.find = find          # (guides, zone, name) -> (key, what, floor) or None: lookup()
+        self.find = find          # (guides, zone, name, others) -> (key, what, floor) or None: lookup()
         self.runs = {}            # {dungeon key: {"owner": client, "last": seen in it, "floor": index}}
         self.where = {}           # {client: (zone, dungeon key or None)}
 
-    def feed(self, client, zone, name, guides, now, hidden=()):
+    def feed(self, client, zone, name, guides, now, hidden=(), others=()):
         """Client `client`'s character is in room `zone` (named `name`, None while not known),
         at time `now`. ("show", what, floor index) when the guide should show on that client (what:
         {"own": your guide or None, "room": the room's name}),
-        else None. `guides`: {key: guide}; `hidden`: the keys of dungeons not to show."""
-        found = (self.find or lookup)(guides, zone, name)
+        else None. `guides`: {key: guide}; `hidden`: the keys of dungeons not to show; `others`:
+        the names of the other rooms on its map (lookup())."""
+        found = (self.find or lookup)(guides, zone, name, others)
         if found is None:
             self.where[client] = (zone, None)
             return None
@@ -60,10 +61,27 @@ class Tracker:
 
 
 
-def lookup(guides, zone, name):
+def lookup(guides, zone, name, others=()):
     """(key, {"own": your guide or None, "room": the room's name}, floor index or None) for room
     `zone` named `name`: a guide of yours first (data.find), else a dungeon BABEL's database knows
-    (only dungeons: no towns, fields or their lobbies); None if neither."""
+    (only dungeons: no towns, fields or their lobbies); None if neither.
+
+    `others`: the names of the other rooms on its map. The game hides some rooms' names ("???"),
+    and BABEL calls Mound of Masakado "???": a hidden room goes by its map's named rooms first
+    (Satan's room is End of Days - Ichigaya's), then by "???" (Masakado's first rooms); a named
+    room nothing is known for, by its map's hidden rooms (Masakado's last room, "Masakado")."""
+    if Z.hidden_name(name):
+        names = [o for o in others if o and not Z.hidden_name(o)] + [name]
+    else:
+        names = [name] + [o for o in others if Z.hidden_name(o)]
+    for n in dict.fromkeys(names):
+        found = _lookup(guides, zone, n)
+        if found:
+            return found
+    return None
+
+
+def _lookup(guides, zone, name):
     found = D.find(guides, zone, name)
     if found:
         guide, floor = found

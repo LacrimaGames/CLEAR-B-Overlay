@@ -2,8 +2,8 @@
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, a target frame that shows what your target is casting, party frames and your
-gear's durability over the game; a Dungeon Guide when you enter a dungeon, a quest tracker and
-Digitalize info; a dashboard for each of your characters, with its demon; a Repair All button,
+gear's durability over the game; a Dungeon Guide when you enter a dungeon, a quest tracker,
+Digitalize info, callouts for dangerous casts and a focus target; a dashboard for each of your characters, with its demon; a Repair All button,
 Auto mixing and a teleport hotbar. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
@@ -20,6 +20,8 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [Teleport hotbar](#teleport-hotbar)
 - [Dungeon Guide and quest tracker](#dungeon-guide-and-quest-tracker)
 - [Digitalize info](#digitalize-info)
+- [Callouts and focus target](#callouts-and-focus-target)
+- [UI Fixer](#ui-fixer)
 - [Settings and themes](#settings-and-themes)
 
 ## Dashboard
@@ -246,6 +248,25 @@ family, alignment and level, your level in its family, whether you can digitaliz
 what's missing, and how long it would last, with your assists, your gear's Digitalize Duration
 (read from what you wear) and your Beef Bowl.
 
+## Callouts and focus target
+
+- **Callouts** (Tools), like Cactbot in FFXIV: a sound and a big banner over the game when an
+  enemy begins a dangerous cast, when an enemy you wait for appears, or while you stand too close
+  to one. A cast's banner counts down to when it lands and says how far you are from the caster.
+  It comes with Inside Abaddon's (Sol Niger, Black Sun, Alciel, Belphegor, Baphomet, Beelzebub
+  and Mot appearing, Too close to Abaddon...); add your own from the casts it has seen.
+- **Focus target**: **Ctrl+T** keeps your target in a frame of its own, with its HP, effects and
+  cast bar, while you target something else.
+
+Both only read the game.
+
+## UI Fixer
+
+A client crash can reset your Item Depository boxes' names and window colors. Tools, UI Fixer
+keeps each box's name and R, G, B color; **Fix names and colors** puts them back (open the Item
+Depository List first): each box is opened, its Settings window too, the name and color are
+changed where they differ, and saved. **Read from the game** fills the names in from the list.
+
 ## Settings and themes
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
@@ -303,12 +324,13 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
 ## How it works, and what it does to your game
 
 - **It only reads the game.** The overlays are separate always-on-top windows. Everything they
-  show (buffs, target and what it's casting, party, durability) is read from the game's memory
+  show (buffs, target and what it's casting, party, durability, the callouts) is read from the game's memory
   with read-only access, and skill names from the game's own data files. Nothing is written to the game, injected into it, or sent to its server.
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
-- **Repair All**, **Auto mixing** and the **teleport hotbar** are the only things that act in the game: they click the game's own buttons with
+- **Repair All**, **Auto mixing**, the **teleport hotbar**, the **Gear Swapper**, **Store in Tank** and the
+  **UI Fixer** are the only things that act in the game: they click the game's own buttons with
   the real mouse, like you would, and stop if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
   automation may be against your server's rules; check them before using it.
@@ -320,8 +342,10 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   windows, his Buy, and in the inventory only selecting a stack and pressing Split, Close and Item Mix
   (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
   mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
-  names the place picked, and the one key you set for the Ariadne skill. The tests check that no other way
-  exists.
+  names the place picked, and the one key you set for the Ariadne skill; for the UI Fixer, a box's
+  Settings button, its Settings window's name box, color sliders, Save and Close (never Reset or
+  Take Out), and keys only into that name box while it has the text cursor. The tests check that
+  no other way exists.
 - **Two active characters.** Only two characters may be logged in at once: three clients or
   characters at the same time is against the community guidelines and may lead to bans. So the app
   keeps up to four characters, and you choose which two are active; the others are locked (no
