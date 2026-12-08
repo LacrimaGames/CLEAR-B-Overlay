@@ -26,6 +26,7 @@ user32.GetMessageW.argtypes = [ctypes.POINTER(W.MSG), W.HWND, W.UINT, W.UINT]
 user32.PostThreadMessageW.argtypes = [W.DWORD, W.UINT, W.WPARAM, W.LPARAM]
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
+ERROR_HOTKEY_ALREADY_REGISTERED = 1409
 
 # (action, what the tab calls it, its key at first: (modifiers, Windows key code, as shown))
 ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H")),
@@ -109,7 +110,9 @@ class Hotkeys:
                 ids[i] = action
             else:
                 self.failed.append(action)
-                log.warning("hotkey %s for %s: Windows refused it (another program has it?)", shown, action)
+                error = ctypes.get_last_error()
+                why = "another program has it" if error == ERROR_HOTKEY_ALREADY_REGISTERED else "not because another program has it"
+                log.warning("hotkey %s for %s: Windows refused it (error %s: %s)", shown, action, error, why)
         ready.set()
         msg = W.MSG()
         try:

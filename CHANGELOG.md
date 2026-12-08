@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## 1.18.1-wine.2 (pre-release, for testing through Wine)
+
+Everything in 1.18.1-wine.1, and in Wine mode:
+
+- **The gear sets bar and the teleport hotbar take clicks** while the cursor is on one of their
+  buttons, as on Windows (without moving the focus). Before, in Wine mode every overlay let all
+  clicks through to the game while locked, so these bars only worked unlocked. Elsewhere on them,
+  and on the other overlays, clicks still go to the game.
+- **Quit ends the app for good**: a quit app whose process lived on kept its hotkeys (and the
+  game crashed on those keys until the next log-in). Now the process is ended right after Quit,
+  or 5 seconds after it at the latest; overlay.log says which of the app's parts were still
+  running then.
+- **A refused hotkey says why** in overlay.log: Windows' error code, and whether another program
+  has that combination.
+
 ## 1.18.1-wine.1 (pre-release, for testing through Wine)
 
 Everything in 1.18.1, with 1.16.0-wine.1's Wine changes: in Wine mode the overlays hide

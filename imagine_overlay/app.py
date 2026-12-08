@@ -32,6 +32,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ready as READY
 from . import refresh as REFRESH
 from . import APP_NAME, REPO, __version__, affinities as AF, crashes as CR, debug, safety as S, theme as T, updater, world
+from . import hang_watch as HW
 from .bundle import game as G, memory as M, reads as RD, input_ as I
 from .buffs import presets as P, status as B, sounds
 from .buffs.bar import in_list, on_bar
@@ -3209,6 +3210,7 @@ class App:
             self.mixer.request_stop()
         self.closing = True
         log.info("quitting")
+        HW.quitting(CR.finish)           # (Wine mode: a quit that doesn't end the process is ended)
         self.hotkeys.stop()
         for client in list(self.clients.values()):
             client.close()
@@ -3333,6 +3335,7 @@ def main():
     try:
         App().run()
         CR.finish()                      # (an update's restart ends here too)
+        HW.end_process()                 # (Wine mode: ended here, nothing can keep it alive)
     except Exception as e:
         log.exception("crashed")
         CR.note(f"crashed: {type(e).__name__}: {e}\n{traceback.format_exc().rstrip()}")

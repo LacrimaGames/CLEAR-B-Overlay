@@ -42,7 +42,13 @@ class HasButtons:
 
     Fill in: owner() (the client's BuffOverlay: focus, panels, unlocked), pressed(name) (a
     button was clicked) and redraw() (draw again, e.g. for the hover colour). paint_* code
-    records each button in self.zones while drawing it."""
+    records each button in self.zones while drawing it.
+
+    CLICKS_IN_WINE: in Wine mode too, the window takes clicks while the cursor is on one of its
+    buttons (without moving the focus): bars made of buttons (the gear sets bar, the teleport
+    hotbar), useless otherwise while locked. Other overlays let every click through there."""
+
+    CLICKS_IN_WINE = False
 
     def init_buttons(self):
         self.zones = {}            # {name: (x0, y0, x1, y1)} in the window, as last drawn
@@ -68,8 +74,8 @@ class HasButtons:
 
     def mouse_style(self):
         """Let the mouse through, unless unlocked (to drag) or on a button (in Wine mode: unless
-        unlocked; the buttons take clicks then)."""
-        through = not self.owner().unlocked and (self.hover is None or wine_mode())
+        unlocked, the buttons taking clicks then; or, CLICKS_IN_WINE, on a button too)."""
+        through = not self.owner().unlocked and (self.hover is None or (wine_mode() and not self.CLICKS_IN_WINE))
         if self.click_through != through:
             self.click_through = through
             overlay_style(self.top, click_through=through)

@@ -11,13 +11,14 @@ class WineMode(unittest.TestCase):
     def setUp(self):
         self.addCleanup(W.WINE.update, mode=False)
 
-    def styles(self, hover, unlocked=False):
-        """The click-through the overlay window gets, with the cursor on a button or not."""
+    def styles(self, hover, unlocked=False, bar=False):
+        """The click-through the overlay window gets, with the cursor on a button or not (`bar`:
+        a bar of buttons, CLICKS_IN_WINE)."""
         applied = []
         real = BT.overlay_style
         BT.overlay_style = lambda top, click_through=False: applied.append(click_through)
         self.addCleanup(setattr, BT, "overlay_style", real)
-        part = types.SimpleNamespace(click_through=None, hover=hover, top=None,
+        part = types.SimpleNamespace(click_through=None, hover=hover, top=None, CLICKS_IN_WINE=bar,
                                      owner=lambda: types.SimpleNamespace(unlocked=unlocked))
         BT.HasButtons.mouse_style(part)
         return applied
@@ -30,6 +31,15 @@ class WineMode(unittest.TestCase):
         W.WINE["mode"] = True
         self.assertEqual(self.styles(hover="gear"), [True])
         self.assertEqual(self.styles(hover="gear", unlocked=True), [False])   # unlocked: they take clicks
+
+    def test_the_bars_take_clicks_on_their_buttons(self):
+        from imagine_overlay.overlays.gear_sets import GearSetsBar
+        from imagine_overlay.teleport.hotbar import GroupBar, Hotbar
+        self.assertTrue(GearSetsBar.CLICKS_IN_WINE and Hotbar.CLICKS_IN_WINE and GroupBar.CLICKS_IN_WINE)
+        self.assertFalse(BT.HasButtons.CLICKS_IN_WINE)
+        W.WINE["mode"] = True
+        self.assertEqual(self.styles(hover="set1", bar=True), [False])        # on a button: its click
+        self.assertEqual(self.styles(hover=None, bar=True), [True])           # elsewhere: the game's
 
     def test_no_focus_moved(self):
         W.WINE["mode"] = True

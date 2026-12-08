@@ -50,6 +50,7 @@ class GearSetsBar(Floating):
     anchor = (0.5, 1.0)          # bottom centre, above the teleport hotbar
     default = (0, -440)
     kind = "gear_sets"
+    CLICKS_IN_WINE = True        # (a bar of buttons: they take clicks in Wine mode too)
 
     def __init__(self, overlay):
         super().__init__(overlay)
