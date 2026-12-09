@@ -71,14 +71,11 @@ rules differently: see its wiki).
 
 ## The app window
 
-On the left: your characters (a green dot means logged in); at the bottom **Activate easter
-egg**, **Found issues? Have suggestions?**, the **Guide** (this page), the version and **Check
+On the left: your characters (a green dot means logged in); at the bottom **Found issues? Have
+suggestions?**, the **Guide** (this page), the version and **Check
 now**, which looks for an update right away. Along the top: **Dashboard**, **Overlays**,
 **Tools** (Repair, Auto Mixing, Teleporter, Gear Swapper, Bazaar Checker, Material Tank Lookup),
 **Hotkeys** and **Settings**. The app's own settings are in the [Settings tab](#settings-tab).
-
-**Activate easter egg** (off): tick it and the app gives you a hint where to find it. Untick it
-for silence.
 
 **Deleting a character**: point at it on the left and click the **✕** on its right (or right-click
 it, *Delete*). After asking, this forgets everything kept about that character: its settings,
@@ -271,6 +268,13 @@ run, and pointing at an icon shows its tooltip.
   - **Enable HP Focus** (off; with the merged party window): each member's HP in big numbers over
     their row in the game's party list (all but the demon's picture), red at 30 % or less, with
     a thin HP bar under it. Clicks still go through to the game's row.
+  - **When a party member dies** (for healers and supports): **Pulse their party frame red until
+    they're revived** (on): a red edge round them, bright then dim, with *DOWN* over their HP.
+    **Show a banner over the game** (on): *Friend is down* in red at the top of the game for 8
+    seconds (the callouts' banner; it shows even with the callouts off). **Play a sound** (on):
+    a ping, once per death. **Also for their demons** (off) and **Only while I'm in a dungeon**
+    (off). A member is down while their HP is 0; with the party overlay off, the party is read
+    for this alone, once a second. Reviving stays your job: nothing is clicked.
 - **Equipment durability** (on; switched on and off on Tools, Repair, **Enable Equipment
   Durability overlay**): one line, like the game's own, *Equipment Durability (75%)*:
   all your gear's durability together. Its **+** opens every item with a durability, worst
@@ -313,6 +317,14 @@ run, and pointing at an icon shows its tooltip.
     Orange at **this many free slots or fewer** (5), with one chime (**A chime when the bag gets
     low**, on), red and blinking once the bag is full. Your bag's size is read while the
     inventory window is open (50 until then).
+- **Supplies** (per character): items you never want to run out of. Type a part of a name and
+  click **+ Add** (Enter adds the first), then set **Warn under** for each (5 at first; ✕ takes
+  one off). **In your bag** shows how many the logged-in character carries: green when enough,
+  orange under it, red at a third or less. **A badge over the game while one is low** (on): an
+  orange *Supplies low* badge (bottom right, above the bag badge at first) listing each short
+  item with its icon and *3 / 10*. **A banner when you enter a dungeon with too few** (on): an
+  amber *Low on supplies* banner for 6 seconds (the callouts' banner; it shows even with the
+  callouts off). **A chime when one gets low** (on). Counted in your bag every 2 seconds.
 - **Two monitors**: **Show the overlays on every client while one is in front** (off; for all
   characters). Usually a client's overlays show only while its game window is in front. With
   this on, every client's overlays show while any of your game clients is in front, for a
@@ -380,8 +392,17 @@ Click a column in a buff's row:
 ### Tools tab
 
 A row of tools, each with its own page: **Repair**, **Auto Mixing**, **Teleporter**, **Gear
-Swapper**, **Bazaar Checker**, **Material Tank Lookup**, **Dungeon Guide**, **Callouts** and **UI Fixer**. The Tools tab
-opens on the one you used last.
+Swapper**, **Bazaar Checker**, **Material Tank Lookup**, **Dungeon Guide**, **Quest Tracker**,
+**Callouts**, **UI Fixer**, **Run Log** and **Fusion**. The row goes on a second line when the window is
+too narrow. The Tools tab opens on the one you used last.
+
+Each tool's page has its settings on the left and a **Preview** on the right: the tool at work, played
+in a loop while the page shows, like the Overlays tab's previews. The tools' own panels and overlays in
+it are the real ones with made-up items (the prices in them are the Bazaar Checker's copy); the game's
+windows around them (the Bazaar Post, a stall, your bag, the Material Tank, the equipment, the Item
+Depository List) are simple stand-ins, with the game's item icons from your game folder. A preview
+reads nothing from the game, saves nothing, and takes no clicks or keys. (Dungeon Guide and Quest
+Tracker show a still picture.)
 
 ### Repair
 
@@ -631,8 +652,8 @@ Your gear, saved as sets per character, put on with one click.
   walked, a dashed line to the stall, and how far it is and which way (*About 3,700 away,
   south-west of you*). Under it, how old the prices are (the site reads each zone of the game
   every 15 minutes) and when the next update is due; the line turns pink when they're over 40
-  minutes old. The prices are fetched while a price panel is open, one file for every item,
-  and only when the site has new readings. The panel opens on
+  minutes old. The prices are fetched while a price panel is open (and for the Wishlist, see
+  below), one file for every item, and only when the site has new readings. The panel opens on
   the tab you used last. The panel sits on the left of the window (the game's item tooltips open to the
   right), on the right only if there's no room. It also shows while you set up your bazaar. A
   bazaar that isn't set up yet is read too. Its **×** folds it into a small price-tag button on
@@ -676,6 +697,26 @@ Your gear, saved as sets per character, put on with one click.
   into a search box (here and on the Material Tank), it keeps the keyboard even with the cursor
   elsewhere, until you click somewhere else (the game, say) or press Escape. They only read;
   they never click the game.
+- **Wishlist** (on the right of the Bazaar Checker page): items you're looking for. Type a part
+  of a name under **Add an item** and click **+ Add** (Enter adds the first match), or click
+  **☆ Add to wishlist** under an item's name in any price panel (Check in the Bazaar Post's or
+  depository's panel, or Find stall with best price); there it turns into **★ On your wishlist**
+  with its price box, and a click on the star takes it off the list. Each item has an **At
+  most** price: a listing at that price each or less counts (empty: any listing counts; *800k*
+  and *1.5m* work too). The list shows each item's usual price and what's on sale now (green:
+  how many at your price, from the cheapest; else the cheapest on sale). When a new listing at
+  your price comes up, a popup over the game says which item, its price, your limit and the
+  usual price, and where (zone, stall, the stall's title), best deals first; several new
+  listings of one item show as one, the cheapest with how many more. **Show stall on map** (or
+  **Map**) shows the stall on the Bazaar Checker's map, with you on it while you're in that
+  zone; **Open on website** opens the item on new-moon-bazaars.link. Each listing is told about
+  once. Those already on sale when you add an item, or raise its price, aren't: the list shows
+  them. **Show a popup over the game when one goes on sale** and **Play a sound with it** (both
+  on) turn those off; the popup doesn't show while all overlays are hidden. The prices are
+  checked in the background only while a character is in game and the list has items, once per
+  round of the site's readings (about every 15 minutes, after its last zone is read), so a popup
+  can come up to about 15 minutes after the listing went up and it may be gone already. It only
+  reads.
 
 ### Material Tank Lookup
 
@@ -709,7 +750,7 @@ swap runs. Automation may be against your server's rules, so check them first.
 
 ### Dungeon Guide
 
-The Dungeon Guide over the game, your own guides, and the quest tracker's switch. The dungeons'
+The Dungeon Guide over the game and your own guides. The dungeons'
 mechanics, enemies, affinities and drops, and the quests' steps, come from BABEL (MegaTen Player
 Tools) by Rubito, with their permission (MIT licence). They're taken from the public server's
 scripts, not NewMoon's live server, so the game may differ here and there.
@@ -752,15 +793,18 @@ scripts, not NewMoon's live server, so the game may differ here and there.
   **Save** keeps it; **Show the pop-up** shows it over the game now, as it will look. **Import**
   and **Export** move a guide as one file (to send to someone, or to take in theirs); **Delete**
   removes one of yours.
-- **Quest tracker** (**Show the quest tracker for this character**; on): your quests in
-  progress over the game, read from the game every few seconds (reading only), the ones with
-  something to do in the room you're in first, marked *here*. Click a quest for its current step:
-  the goals with your kill counts, who to talk to and where (with their face), the answers to
-  pick. Items to farm or collect are gold, items to bring with you violet. *Hide this quest*
-  moves it to **Hidden** at the top; **Show them again** here brings every hidden quest back. It
-  starts folded to its header (**+** opens it, **–** folds it again); its ⚙ has its width, text
-  size and the switch to turn it off. Taller than the game window, it scrolls (the mouse wheel,
-  or the bar on its right).
+
+### Quest Tracker
+
+**Show the quest tracker for this character** (on): your quests in
+progress over the game, read from the game every few seconds (reading only), the ones with
+something to do in the room you're in first, marked *here*. Click a quest for its current step:
+the goals with your kill counts, who to talk to and where (with their face), the answers to
+pick. Items to farm or collect are gold, items to bring with you violet. *Hide this quest*
+moves it to **Hidden** at the top; **Show them again** here brings every hidden quest back. It
+starts folded to its header (**+** opens it, **–** folds it again); its ⚙ has its width, text
+size and the switch to turn it off. Taller than the game window, it scrolls (the mouse wheel,
+or the bar on its right).
 
 ### Callouts
 
@@ -819,6 +863,52 @@ Your Item Depository boxes' names and window colors, put back after a client cra
   current step. It never clicks Reset or Take Out and never touches an item. A color within 1 of
   yours counts as right: the game's sliders have 181 steps for 256 values.
 
+### Run Log
+
+What a dungeon run or a farming session brings in, for the character shown.
+
+- A run starts when you enter a dungeon and ends once you've been out of the dungeons for as long
+  as **Wait [120] seconds before the run ends** says (10 to 900; a death or a short trip out is
+  still the same run; also in the run overlay's ⚙), or when you go straight into another dungeon. **Start a farming run** (or the run hotkey, **Ctrl+R**) starts one by hand,
+  outside the dungeons too; the same button (*Stop the run*) or key ends it.
+- **Keep track of runs** (on). **Show the run overlay over the game during a run** (on): a small
+  overlay, top right at first (drag it with the overlays unlocked; its ⚙ has its width and text
+  size): the time, *≈ 16.3M / hour* (the loot and the Macca together), the Macca gained, the
+  loot's worth and how many items, the XP gained (*+6.2 %* of a level) with about when you'll
+  level (left out when that's over 100 hours away), the last three drops with their worth, and
+  **Finish run now**, which ends the run there and shows its summary.
+- **A summary when a run ends** (on): over the game, the time, Macca, loot, per hour and XP,
+  then every drop with its price each and in all, the most valuable first. **Open the run log**
+  goes here.
+- Counted from your bag every 2 seconds: what came in counts as loot, what went out doesn't (a
+  potion used doesn't lower it). Macca counts Macca Notes at 50,000; Magnetite isn't counted (it
+  comes and goes with your demons). The prices are each item's
+  usual one (the median, else the 7-day median) from the Bazaar Checker's copy of the prices; no
+  extra downloads. Items without a price count as nothing.
+- **This week**: runs, time, Macca, loot and your best hour. **Last runs**: the last 15, a click
+  on one shows what dropped. The last 200 runs are kept in `runs.json`.
+
+### Fusion
+
+**Fusion Helper**: search a demon and see every pair that fuses into it.
+
+- Type a part of its name and pick it (Enter takes the first). Its race, level and how many
+  fusions make it; then, if two of your demons make it at their levels now, those pairs
+  (**With your demons**); its special fusions (and the plugin one needs); then every pair at the
+  demons' base levels: green when you have both, amber when you have one (✔ marks yours). A
+  click on a demon's name shows its own fusions.
+- **Only pairs I can make now** (off) and **Up to my level** (on: no demon above your level).
+- **What can I fuse?**: your COMP's demons, and what each two of them make at their levels now,
+  highest first. A demon with a Mitama fused into it can't be fused again (the game won't take
+  it); it says so.
+- **Over the game**: **Ctrl+J** (Hotkeys tab: *Show / hide the Fusion Helper over the game*)
+  opens the same search on the game window's left, and closes it again (or its ×). Click into
+  its box to type; Escape gives the keyboard back to the game.
+- Your demons are the ones in your COMP, read from the game. The rules are BABEL's (MegaTen
+  Player Tools, by Rubito: its Fusion Planner's data, from the comp_hack server's rules), so
+  IMAGINE may differ here and there; tri-fusions aren't in it. It only reads: the fusing is
+  yours, at the Cathedral of Shadows.
+
 ### Hotkeys tab
 
 For all characters. **Enable hotkeys for CLEAR-B** (off), then each key, with
@@ -826,7 +916,8 @@ For all characters. **Enable hotkeys for CLEAR-B** (off), then each key, with
 all overlays, **Ctrl+M** mute / unmute the app's sounds, **Ctrl+U** unlock / lock the overlays,
 **Ctrl+K** restore durability with Repair kits, **Ctrl+F** HP Focus on / off, **Ctrl+T** focus
 target (your target; again to clear it; given once to settings from before, unless taken), **Ctrl+F1** to
-**Ctrl+F12** teleport to hotbar place 1 to 12; *show / hide the app's window* has none until you
+**Ctrl+F12** teleport to hotbar place 1 to 12, **Ctrl+R** start / stop a farming run (Run Log),
+**Ctrl+J** show / hide the Fusion Helper over the game; *show / hide the app's window* has none until you
 set one (keys you hadn't changed from the old Shift+ ones become these). They work only while
 a game window is in front, so other programs (a chat, a browser) keep every key, and act on
 the character whose game is in front. The game doesn't get a key the app uses; a letter or
@@ -838,6 +929,7 @@ card says so).
 The app's own settings, the same for every character:
 
 - **Start minimized to tray**: the app starts with only its tray icon showing.
+- **Show what's new**: plays the newest update's *This is new:* tour again (see below).
 - **Check for updates at start**: looks for a newer release on GitHub and asks before installing it.
   Either way, the app also looks quietly every hour (and at start when this is off): when a newer
   version is out, the **Check now** button under the version number pulses and reads *Update
@@ -963,6 +1055,13 @@ list, with the buffs that are just "on" still last; the rotation bar; the party 
 your partner each have your own order. The teleport hotbar's sets its picture size and how many
 per row; the gear sets bar's sets its icon size. A click anywhere else closes the quick settings.
 
+**This is new:** the first time the app starts after an update, a card goes through what the update
+added: it opens the tab each one is on, scrolls to it and pulses a glowing frame around it, with a few
+words on what it does. **Next** goes to the next one (the last says **Done**); **Skip** stops, and it
+shows again at the next start; **Don't show this again for this update's changes** stops it for good.
+Going through to the end counts as seen too. A new install doesn't get it. If the app starts in the
+tray, it waits until you open the window.
+
 ### When a feature stops
 
 When the Gear Swapper, Depository Setup, Repair All, the repair kits, Auto Mixing (and adding a
@@ -1050,4 +1149,5 @@ send the zip from your Desktop to Lacrima on Discord (*.lacrima*).
 
 **Where are my settings?** In `%LOCALAPPDATA%\CLEAR-B Overlay` (settings, learned durations,
 what enemy skills did to you, the log). Nothing about you is sent anywhere; the only network access is the
-update check on GitHub and, while a price panel shows, the bazaar prices from new-moon-bazaars.link.
+update check on GitHub and, while a price panel shows (or while you're in game with items on your
+Wishlist), the bazaar prices from new-moon-bazaars.link.

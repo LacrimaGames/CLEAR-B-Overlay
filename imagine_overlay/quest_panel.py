@@ -5,7 +5,7 @@ goals with your kill counts, who to talk to and where (with their face, as BABEL
 answers to pick. Items to farm or collect are gold, items to bring with you violet. Click a quest to open
 or close it; "Hide this quest" moves it to Hidden at the top. It starts folded to its header
 (+ opens it, – folds it again); its ⚙
-has its width, text size and the switch to turn it off (Tools, Dungeon Guide has the switch to
+has its width, text size and the switch to turn it off (Tools, Quest Tracker has the switch to
 turn it on again).
 
 The quest steps come from the public server's scripts, not NewMoon's live server: the game may

@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 log = logging.getLogger("world")
 
 NAME_AT, MAX_HP_AT, HP_AT, LEVEL_AT = 0x08, 0x88, 0x8C, 0x84
+# your character's XP in this level and the XP the level takes (u64 each; found 2026-12-08 on two
+# characters, level 96 and 97: the second is the game's own table's figure for the level)
+XP_AT, XP_NEXT_AT = 0xA0, 0xA8
 PARTY_SUBSYSTEM, PARTY_LIST_AT, MEMBER_SIZE, MOST_MEMBERS = 102, 0x9C, 0x50, 8
 
 
@@ -81,6 +84,22 @@ def level(client):
             return None
         lv = client.mem.read(base + LEVEL_AT, 1)[0]
         return lv if 1 <= lv <= 255 else None
+    except Exception:
+        return None
+
+
+def xp(client):
+    """(level, XP in this level, XP the level takes) of your character, or None."""
+    try:
+        base = _record(client.reads, client.reads.me())
+        if base is None:
+            return None
+        raw = client.mem.read(base + LEVEL_AT, 1) + client.mem.read(base + XP_AT, 16)
+        level = raw[0]
+        have, need = struct.unpack_from("<QQ", raw, 1)
+        if not 1 <= level <= 255 or need <= 0 or have > need:
+            return None
+        return level, have, need
     except Exception:
         return None
 

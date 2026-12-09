@@ -904,6 +904,9 @@ class PriceCheck(GamePanel):
         if image is not None:
             tk.Label(title, image=image, bg=T.CARD).pack(side="left", padx=(0, 6))
         T.label(title, name, font=T.FONT_BOLD, wraplength=WIDTH - 60, justify="left").pack(side="left")
+        wishlist = getattr(getattr(self, "app", None), "wishlist", None)
+        if wishlist is not None:                 # (Add to wishlist, or: on it, at most ...; wishlist.py)
+            wishlist.panel_row(self, d, item, name)
         if not self.market.ready():
             T.label(d, "Getting the prices…", fg=T.MUTED).pack(anchor="w")
             self.detail_key = (item, None)

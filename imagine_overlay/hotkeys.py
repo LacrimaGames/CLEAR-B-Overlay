@@ -34,7 +34,9 @@ ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H"
            ("window", "Show / hide the app's window", None),
            ("kits", "Restore durability with Repair kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
            ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F")),
-           ("focus", "Focus target: your target / clear it", (MOD_CONTROL, 0x54, "Ctrl+T"))] + \
+           ("focus", "Focus target: your target / clear it", (MOD_CONTROL, 0x54, "Ctrl+T")),
+           ("run", "Start / stop a farming run (Run Log)", (MOD_CONTROL, 0x52, "Ctrl+R")),
+           ("fusion", "Show / hide the Fusion Helper over the game", (MOD_CONTROL, 0x4A, "Ctrl+J"))] + \
           [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
            for i in range(1, 13)] +           [(f"gearset{i}", f"Equip gear set {i}", None) for i in range(1, 9)]
 NAMES = {action: name for action, name, _ in ACTIONS}

@@ -371,6 +371,25 @@ class StoreList:
         win.resizable(False, False)
         win.attributes("-topmost", True)
         T.dark_title_bar(win)
+        self.build(win)
+        win.protocol("WM_DELETE_WINDOW", self.cancel)
+        win.bind("<Escape>", lambda e: self.cancel())
+        win.bind("<Return>", lambda e: self.store())
+        win.update_idletasks()
+        x, y = button.top.winfo_rootx(), button.top.winfo_rooty()
+        if not button.visible:
+            x, y = win.winfo_screenwidth() // 2, win.winfo_screenheight() // 2
+        y = y - win.winfo_reqheight() - 8 if y - win.winfo_reqheight() - 8 >= 0 else y + 30
+        x = max(0, min(x, win.winfo_screenwidth() - win.winfo_reqwidth()))
+        win.geometry(f"+{x}+{y}")
+        popups.dress(win, app)
+        stay_on_top(win)
+
+    def build(self, win):
+        """The list into `win` (its window, or the Material Tank page's preview)."""
+        app = self.button.app
+        lines = self.lines
+        button = self.button
         self.images = []
         head = tk.Frame(win, bg=T.CARD)
         head.pack(fill="x", padx=14, pady=(12, 6))
@@ -404,19 +423,7 @@ class StoreList:
         self.go = ttk.Button(foot, text="Store", style="Accent.TButton", command=self.store)
         self.go.pack(side="right")
         ttk.Button(foot, text="Cancel", style="Ghost.TButton", command=self.cancel).pack(side="right", padx=(0, 6))
-        win.protocol("WM_DELETE_WINDOW", self.cancel)
-        win.bind("<Escape>", lambda e: self.cancel())
-        win.bind("<Return>", lambda e: self.store())
         self.count()
-        win.update_idletasks()
-        x, y = button.top.winfo_rootx(), button.top.winfo_rooty()
-        if not button.visible:
-            x, y = win.winfo_screenwidth() // 2, win.winfo_screenheight() // 2
-        y = y - win.winfo_reqheight() - 8 if y - win.winfo_reqheight() - 8 >= 0 else y + 30
-        x = max(0, min(x, win.winfo_screenwidth() - win.winfo_reqwidth()))
-        win.geometry(f"+{x}+{y}")
-        popups.dress(win, app)
-        stay_on_top(win)
 
     def ticked(self):
         return [item for item, var in self.vars if var.get()]

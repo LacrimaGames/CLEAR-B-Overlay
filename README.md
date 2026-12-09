@@ -80,6 +80,17 @@ The first tab inside the Overlays tab.
   **Find stall with best price** to see that stall on the map). In your bag, the depository or
   the Material Tank, a small label beside the window: the median of the item you point at and
   what your stack is worth.
+- **Wishlist**: items you're looking for, each with the most you'd pay. When one goes on sale at
+  that price or less, a popup over the game says where, with the stall on the map.
+- **Run Log**: what each dungeon run or farming session brings in: the Macca, every drop at its
+  usual bazaar price, the XP and the total per hour, in a small overlay while it runs, a summary
+  when it ends, and a log with this week's totals.
+- **Fusion Helper**: search a demon for every pair that fuses into it, your own pairs in green
+  (from your COMP), or see what your demons make together; in the app, and over the game with
+  Ctrl+J. The rules come from MegaTen Player Tools (BABEL).
+- **Every tool shows itself at work**: each tool's page has a preview of it, like the overlays'.
+- **This is new:** after an update, the app walks you through what's new, pulsing each new setting
+  where it is.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -166,6 +177,11 @@ big numbers over their row in the game's list.
   green, and how far you were from what killed you. Only your own deaths.
 - **Bag space**: a small badge, *Bag 41 / 50  9 free*, orange with a chime when a few slots are
   left, red and blinking when the bag is full.
+- **Supplies running low**: pick the items you never want to run out of (repair kits, revival
+  items...) and how many to carry; a badge lists what's short, and entering a dungeon with too
+  few shows a banner.
+- **A party member died**: their party frame pulses red with *DOWN*, a banner says who, and a
+  ping plays once per death. For healers and supports.
 
 ## Repair
 

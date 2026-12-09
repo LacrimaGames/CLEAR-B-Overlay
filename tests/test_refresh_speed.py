@@ -58,7 +58,7 @@ class RoundOfReads(unittest.TestCase):
         p = mock.patch.object(O.time, "monotonic", lambda: self.clock[0])
         p.start()
         self.addCleanup(p.stop)
-        self.app = types.SimpleNamespace(easter_egg=lambda c: None)
+        self.app = types.SimpleNamespace()
 
     def test_one_read_a_poll(self):
         reads = []

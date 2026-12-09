@@ -9,6 +9,10 @@ what CLEAR-B Overlay uses in assets/megaten:
                        demons needs; the special demons any one of a few family levels lets you take
   digi-gear.json       the gear that adds Digitalize Duration: by item (its characteristics, its
                        appearance bonus), the sets, and the tarots and soul stones (by enchant number)
+  fusion.json          the fusion rules (its Fusion Planner's fusion-data.json, without the tri-fusion
+                       tables and the pictures): the demons (number, name, race, family, level,
+                       alignment, base form, flags, Mitama form), the race chart, the elementals' and
+                       Mitamas' rules, the special fusions and the plugins they need
   npc-pictures.json    the NPCs' faces for the quest tracker ({NPC id: file}), the files in
   npc-pictures/        npc-pictures (small PNGs)
   LICENSE.txt          their licence (it must come along with the data)
@@ -33,6 +37,7 @@ RAW = f"https://raw.githubusercontent.com/{REPO}/{{ref}}/{{path}}"
 FILES = {"dungeons.json": "app/ui/dungeons.json", "dungeon-guides.json": "app/ui/dungeon-guides.json",
          "quest-guide.json": "app/ui/quest-guide.json", "digi-planner.json": "app/ui/digi-planner.json",
          "gear-db.json": "app/ui/gear-db.json", "enchants-game.tsv": "reference/enchants-game.tsv",
+         "fusion-data.json": "app/ui/fusion-data.json",
          "LICENSE": "LICENSE"}
 OUT = os.path.join(ROOT, "assets", "megaten")
 
@@ -163,6 +168,16 @@ def trim_digi_gear(gear_db, enchants_tsv):
     return {"special": special, "appearance": appearance, "sets": sets, "enchants": enchants}
 
 
+def trim_fusion(data):
+    """The fusion rules fusion.py uses: the demons without their pictures, the plugins' names."""
+    keep = ("races", "families", "raceOrder", "raceMap", "elemAdjust", "elemMitama", "elementals", "mitamas",
+            "rangeFlag", "specials")
+    out = {k: data[k] for k in keep}
+    out["demons"] = [row[:9] for row in data["demons"]]
+    out["plugins"] = {k: v.get("name", "") for k, v in data["plugins"].items()}
+    return out
+
+
 def icon_name(path):
     """"dungeon-icons/icon_D3_08_007a.png" -> "icon_D3_08_007a" (None if it isn't one)."""
     name = os.path.splitext(os.path.basename(str(path or "")))[0]
@@ -223,8 +238,9 @@ def main():
     quests = json.loads(raw["quest-guide.json"])
     digitalize = trim_digitalize(json.loads(raw["digi-planner.json"]))
     digi_gear = trim_digi_gear(json.loads(raw["gear-db.json"]), raw["enchants-game.tsv"].decode("utf-8"))
+    fusion = trim_fusion(json.loads(raw["fusion-data.json"]))
     for name, value in (("dungeons.json", dungeons), ("dungeon-guides.json", guides), ("quest-guide.json", quests),
-                        ("digitalize.json", digitalize), ("digi-gear.json", digi_gear)):
+                        ("digitalize.json", digitalize), ("digi-gear.json", digi_gear), ("fusion.json", fusion)):
         with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
             json.dump(value, f, ensure_ascii=False, separators=(",", ":"))
         print(f"kept {name}: {os.path.getsize(os.path.join(OUT, name)):,} bytes")

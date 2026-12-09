@@ -1,0 +1,255 @@
+"""The "This is new:" tour, the Tools pages' previews, and this update's smaller changes (the Run Log's
+end wait, its Finish button, Magnetite, the XP estimate, Choose buffs, the Quest Tracker tab)."""
+import os
+import sys
+import time
+import tkinter as tk
+import types
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from imagine_overlay import runs as RU, theme as T, tool_previews as TP, whatsnew as WN
+
+
+class Root(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        T.setup(self.root)
+
+
+# ---------------------------------------------------------------- the Run Log
+
+class RunLog(unittest.TestCase):
+    def test_magnetite_is_not_loot(self):
+        run = RU.Run("Hero", "Inside Abaddon", {RU.MAGNETITE: 100, 702: 1}, None, now=0)
+        run.feed({RU.MAGNETITE: 565, 702: 3}, None)
+        self.assertEqual(run.items, {702: 2})
+        self.assertEqual(run.drops, [(702, 2)])
+
+    def test_level_in_only_when_near(self):
+        run = RU.Run("Hero", "x", {}, (97, 10, 100), now=0)
+        run.xp = 0.001                                       # 0.1 % in 20 minutes: about 330 hours
+        self.assertNotIn("level in", RU.RunOverlay._xp_line(run, 1200))
+        run.xp = 0.2                                         # 20 % in 20 minutes
+        self.assertIn("level in", RU.RunOverlay._xp_line(run, 1200))
+
+    def test_the_wait_before_a_run_ends(self):
+        self.assertEqual(RU.gap_of({}), RU.RUN_GAP)
+        self.assertEqual(RU.gap_of({"run_gap": 300}), 300)
+        self.assertEqual(RU.gap_of({"run_gap": 2}), 10)           # at least 10 seconds
+        self.assertEqual(RU.gap_of({"run_gap": "x"}), RU.RUN_GAP)
+        from imagine_overlay import app as A
+        self.assertEqual(A.CHARACTER_DEFAULTS["run_gap"], 120)
+        from imagine_overlay.buffs import overlay as OV
+        self.assertIn("run_gap", [k for k, *_ in OV.SIZES["run"]])
+
+    def test_a_run_ends_after_the_wait(self):
+        s = {"run_log": True, "run_gap": 30}
+        ended = []
+        over = RU.RunOverlay.__new__(RU.RunOverlay)
+        zone = [50101]
+        client = types.SimpleNamespace(name="Hero", label=lambda: "Hero",
+                                       reads=types.SimpleNamespace(zone=lambda: zone[0], inventory=lambda: {0: (702, 1)}))
+        over.overlay = types.SimpleNamespace(client=client)
+        over.app = types.SimpleNamespace()
+        over.settings = lambda: s
+        over.read_at, over.where = -1e9, None
+        over.run = RU.Run("Hero", "Somewhere", {702: 1}, None)
+        over.run.area = 0
+        over.finish = lambda: ended.append(1) or setattr(over, "run", None)
+        from unittest import mock
+        with mock.patch.object(RU.Z, "area", lambda z: 1 if z == 1 else 60), \
+                mock.patch.object(RU.world, "xp", lambda c: None):
+            zone[0] = 1                                   # out of the dungeons
+            over.tick()
+            self.assertEqual(ended, [])
+            over.run.out_since -= 29
+            over.read_at = -1e9
+            over.tick()
+            self.assertEqual(ended, [])
+            over.run.out_since -= 2                       # 31 seconds out: it ends
+            over.read_at = -1e9
+            over.tick()
+            self.assertEqual(ended, [1])
+
+    def test_finish_run_now(self):
+        over = RU.RunOverlay.__new__(RU.RunOverlay)
+        done = []
+        over.finish = lambda: done.append("finish")
+        over.hide = lambda: done.append("hide")
+        over.pressed("finish")
+        self.assertEqual(done, ["finish", "hide"])
+
+
+class ChooseBuffs(unittest.TestCase):
+    def test_only_the_buff_overlays_have_it(self):
+        from imagine_overlay.buffs import overlay as OV
+        self.assertEqual(set(OV.BUFF_KINDS), {"list", "bar", "target", "party", "focus"})
+        for kind in ("run", "recap", "bag", "supplies", "quests", "guide", "teleport", "gear_sets", "callouts"):
+            self.assertNotIn(kind, OV.BUFF_KINDS)
+
+
+# ---------------------------------------------------------------- the tour
+
+class Tour(Root):
+    def test_versions(self):
+        self.assertGreater(WN.version_key("1.21.0"), WN.version_key("1.20.9"))
+        self.assertGreater(WN.version_key("1.21.0"), WN.version_key(""))
+        self.assertEqual(WN.version_key("1.18.1-wine.2")[:3], (1, 18, 1))
+        steps = [("1.20.0", ("a",), ("x",), "A", ""), ("1.21.0", ("b",), ("x",), "B", "")]
+        self.assertEqual([s[3] for s in WN.pending("", steps)], ["A", "B"])
+        self.assertEqual([s[3] for s in WN.pending("1.20.0", steps)], ["B"])
+        self.assertEqual(WN.pending("1.21.0", steps), [])
+        self.assertEqual([s[3] for s in WN.newest_steps(steps)], ["B"])
+
+    def test_every_step_has_its_place_and_spot(self):
+        from imagine_overlay import app as A
+        tabs = {k for k, _ in A.App.TOP_TABS} | {k for k, _ in A.App.TOOL_TABS} | {"prices", "tank", "hotkeys"}
+        for version, where, spots, title, text in WN.STEPS:
+            self.assertIn(where[0], tabs, title)
+            for spot in spots:
+                self.assertIn(spot, WN.SPOTS, title)
+            self.assertTrue(title and text)
+        self.assertGreaterEqual(WN.version_key(WN.latest()), WN.version_key(A.__version__))
+
+    def app(self, shown):
+        self.root.deiconify()                               # (a window in the tray ends the tour)
+        self.root.geometry("300x200+40+40")
+        frame = tk.Frame(self.root, width=50, height=20)
+        frame.pack()
+        saved = []
+        app = types.SimpleNamespace(root=self.root, settings={WN.SEEN: ""}, save_settings=lambda: saved.append(1),
+                                    _show_tab=lambda key: shown.append(key), _show_overlay_tab=lambda key: shown.append(key),
+                                    tour=None, frame=frame)
+        return app, saved
+
+    def steps(self):
+        WN.SPOTS["test"] = lambda app: app.frame
+        WN.SPOTS["gone"] = lambda app: None
+        self.addCleanup(WN.SPOTS.pop, "test", None)
+        self.addCleanup(WN.SPOTS.pop, "gone", None)
+        return [("9.0.0", ("tools",), ("test",), "One", "a"), ("9.0.0", ("overlays", "general"), ("gone",), "Gone", "b"),
+                ("9.0.0", ("hotkeys",), ("test",), "Two", "c")]
+
+    def test_next_to_the_end_counts_as_seen(self):
+        shown = []
+        app, saved = self.app(shown)
+        tour = WN.start(app, self.steps())
+        self.assertIs(app.tour, tour)
+        self.assertEqual(tour.title.cget("text"), "One")
+        self.assertEqual(tour.count.cget("text"), "1 of 3")
+        tour.next()                                         # (the step whose spot is gone is passed over)
+        self.assertEqual(tour.title.cget("text"), "Two")
+        self.assertEqual(tour.next_button.cget("text"), "Done")
+        tour.next()
+        self.assertEqual(app.settings[WN.SEEN], "9.0.0")
+        self.assertEqual(saved, [1])
+        self.assertIsNone(app.tour)
+        self.assertEqual(shown[:2], ["tools", "overlays"])
+
+    def test_skip_shows_it_again_unless_ticked(self):
+        app, saved = self.app([])
+        WN.start(app, self.steps()).skip()
+        self.assertEqual(app.settings[WN.SEEN], "")
+        self.assertEqual(saved, [])
+        tour = WN.start(app, self.steps())
+        tour.v_done.set(True)
+        tour.skip()
+        self.assertEqual(app.settings[WN.SEEN], "9.0.0")
+
+    def test_show_whats_new_again_remembers_nothing(self):
+        app, saved = self.app([])
+        tour = WN.start(app, self.steps(), remember=False)
+        tour.next()
+        tour.next()
+        self.assertEqual(app.settings[WN.SEEN], "")
+        self.assertEqual(saved, [])
+
+    def test_one_tour_at_a_time(self):
+        app, _ = self.app([])
+        first = WN.start(app, self.steps())
+        self.assertIsNone(WN.start(app, self.steps()))
+        first.skip()
+
+    def test_the_pulse_frames_it(self):
+        app, _ = self.app([])
+        self.root.deiconify()
+        self.root.geometry("300x200+40+40")
+        self.root.update()
+        tour = WN.start(app, self.steps())
+        self.root.update()
+        tour._pulse()
+        self.assertTrue(all(e.winfo_manager() == "place" for e in tour.edges))
+        tour.skip()
+
+
+# ---------------------------------------------------------------- the previews
+
+class Previews(Root):
+    def test_a_preview_takes_no_clicks(self):
+        f = tk.Frame(self.root)
+        entry = tk.Entry(f)
+        entry.pack()
+        TP.block(f)
+        self.assertEqual(entry.bindtags()[0], TP.BLOCK)
+        self.assertEqual(self.root.bind_class(TP.BLOCK, "<Button>").strip() != "", True)
+
+    def test_its_settings_are_never_saved(self):
+        app = types.SimpleNamespace(settings={"bazaar_tab": "listing"}, save_settings=lambda: 1 / 0, current=None,
+                                    item_icon=lambda *a: None)
+        view = TP.AppView(app)
+        view.settings["bazaar_tab"] = "buying"
+        view.save_settings()                                # (no error: nothing is saved)
+        self.assertEqual(app.settings["bazaar_tab"], "listing")
+        self.assertIsNone(view.item_icon(5))               # the rest is the app's
+
+    def test_example_items_by_whole_word(self):
+        found = TP.items_named(("Hat",), 30)
+        self.assertTrue(all(" Hat" in f" {n}" or n.startswith("Hat") for _, n in found))
+        self.assertFalse(any(w in n for _, n in found for w in TP.NOT_THE_ITEM))
+
+    def test_the_fixer_preview_plays(self):
+        from imagine_overlay import app as A
+        app = types.SimpleNamespace(settings={}, current=None, item_icon=lambda *a: None,
+                                    _section=lambda parent, title, sub=None: A.App._section(None, parent, title, sub))
+        self.root.deiconify()
+        page = tk.Frame(self.root, width=600)
+        page.pack(fill="both", expand=True)
+        p = TP.FixerPreview(app, page)
+        self.root.update()
+        p._tick()
+        self.assertTrue(p.built and not p.broken)
+        p.t0 = time.monotonic() - 1.5                      # after the "crash"
+        p._tick()
+        self.assertEqual(p.names[0], "Item Depository 1")
+        p.t0 = time.monotonic() - 14                       # every box fixed
+        p._tick()
+        self.assertEqual(p.names[0], FixerPreviewNames[0])
+
+
+FixerPreviewNames = [n for n, _ in TP.FixerPreview.BOXES]
+
+
+class QuestTab(Root):
+    def test_the_quest_tracker_has_its_own_page(self):
+        from imagine_overlay import app as A
+        from imagine_overlay.guides import page as PG
+        self.assertIn(("quests", "Quest Tracker"), A.App.TOOL_TABS)
+        chars = {"Hero": {"quest_tracker": True, "quests_hidden": [5, 6]}}
+        app = types.SimpleNamespace(root=self.root, settings={}, save_settings=lambda: None, current="Hero",
+                                    char_settings=lambda n: chars[n], item_icon=lambda *a: None,
+                                    _section=lambda parent, title, sub=None: A.App._section(None, parent, title, sub))
+        page = PG.QuestsPage(app, self.root)
+        self.assertIn("2 quests", page.quests_note.cget("text"))
+        page.v_quests.set(False)
+        page.toggle_quests()
+        self.assertFalse(chars["Hero"]["quest_tracker"])
+        page.show_quests()
+        self.assertEqual(chars["Hero"]["quests_hidden"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

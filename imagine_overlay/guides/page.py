@@ -1,7 +1,8 @@
 """Tools, Dungeon Guide: the pop-up's switch, the dungeons hidden from it, and the guides (the
 app's and yours): New guide and Edit open the guide maker (maker.py); Import and Export move a
-guide as one file, to send or to take in. Also the quest tracker's switch (per character), and
-where the dungeon and quest data comes from (BABEL, by Rubito)."""
+guide as one file, to send or to take in; where the dungeon and quest data comes from (BABEL, by
+Rubito). Tools, Quest Tracker (QuestsPage): the quest tracker's switch and hidden quests (per
+character)."""
 import logging
 import os
 import tkinter as tk
@@ -67,34 +68,17 @@ class GuidesPage:
         self.status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
         body.columnconfigure(0, weight=1)
 
-        body = app._section(right, "Quest tracker",
-                            "Your quests in progress over the game, read from the game every few seconds (reading "
-                            "only): the ones with something to do where you are first, marked \"here\". Click a "
-                            "quest for its current step: your kill counts, who to talk to and where, the answers "
-                            "to pick. \"Hide this quest\" moves it to Hidden. Its ⚙ has its width, text size and "
-                            "the switch to turn it off.")
-        self.v_quests = tk.BooleanVar(value=True)
-        ttk.Checkbutton(body, text="Show the quest tracker for this character", style="Card.TCheckbutton",
-                        variable=self.v_quests, command=self.toggle_quests).grid(row=2, column=0, sticky="w",
-                                                                                  pady=(4, 0))
-        row = tk.Frame(body, bg=T.CARD)
-        row.grid(row=3, column=0, sticky="w", pady=(8, 0))
-        self.quests_note = T.label(row, "", fg=T.MUTED)
-        self.quests_note.pack(side="left")
-        self.unhide_quests = ttk.Button(row, text="Show them again", style="Small.TButton", command=self.show_quests)
-        self.unhide_quests.pack(side="left", padx=(8, 0))
-        body.columnconfigure(0, weight=1)
-
-        body = app._section(right, "Where the data comes from",
-                            "The dungeons' mechanics, enemies, affinities and drops, and the quests' steps, come "
-                            "from BABEL (MegaTen Player Tools) by Rubito, with their permission (MIT licence). "
-                            "They're taken from the public server's scripts, not NewMoon's live server, so the "
-                            "game may differ here and there.")
-        body.columnconfigure(0, weight=1)
+        from .. import tool_previews as TP       # (here: it imports the overlays, which import this)
+        self.preview = TP.GuidePreview(app, right)
+        data_source(app, right)
         self.refresh()
         self.load()
 
     # ------------------------------------------------------------ the switch and the hidden ones
+
+    def load(self):
+        """The Dungeon Guide's switch (a ⚙ may have changed it)."""
+        self.v_on.set(bool(self.app.settings.get("dungeon_guide", True)))
 
     def toggle(self):
         self.app.settings["dungeon_guide"] = bool(self.v_on.get())
@@ -105,39 +89,6 @@ class GuidesPage:
         self.app.save_settings()
         self.refresh()
         self.say("The hidden dungeons' guides show again.")
-
-    # ------------------------------------------------------------ the quest tracker (per character)
-
-    def char(self):
-        name = getattr(self.app, "current", None)
-        return self.app.char_settings(name) if name and hasattr(self.app, "char_settings") else None
-
-    def load(self):
-        """The character shown: its quest tracker switch and hidden quests (and the Dungeon
-        Guide's switch, which a ⚙ may have changed)."""
-        self.v_on.set(bool(self.app.settings.get("dungeon_guide", True)))
-        s = self.char()
-        self.v_quests.set(bool(s.get("quest_tracker", True)) if s else True)
-        hidden = (s or {}).get("quests_hidden") or []
-        self.quests_note.configure(text=f"Hidden: {len(hidden)} quest{'s' if len(hidden) != 1 else ''}"
-                                   if hidden else "No quest is hidden.")
-        if hidden:
-            self.unhide_quests.pack(side="left", padx=(8, 0))
-        else:
-            self.unhide_quests.pack_forget()
-
-    def toggle_quests(self):
-        s = self.char()
-        if s is not None:
-            s["quest_tracker"] = bool(self.v_quests.get())
-            self.app.save_settings()
-
-    def show_quests(self):
-        s = self.char()
-        if s is not None:
-            s["quests_hidden"] = []
-            self.app.save_settings()
-        self.load()
 
     # ------------------------------------------------------------ the list
 
@@ -252,3 +203,80 @@ class GuidesPage:
         self.app.reload_guides()
         self.refresh()
         self.say(f"Your guide for {guide['dungeon']} is deleted.")
+
+
+def data_source(app, parent):
+    """Where the dungeon and quest data comes from (the Dungeon Guide's and Quest Tracker's pages)."""
+    body = app._section(parent, "Where the data comes from",
+                        "The dungeons' mechanics, enemies, affinities and drops, and the quests' steps, come "
+                        "from BABEL (MegaTen Player Tools) by Rubito, with their permission (MIT licence). "
+                        "They're taken from the public server's scripts, not NewMoon's live server, so the "
+                        "game may differ here and there.")
+    body.columnconfigure(0, weight=1)
+
+
+class QuestsPage:
+    """Tools, Quest Tracker: its switch and hidden quests (per character), and a preview."""
+
+    def __init__(self, app, parent):
+        self.app = app
+        self.frame, inner = T.scrolled(parent)
+        inner.columnconfigure(0, weight=1, uniform="c")
+        inner.columnconfigure(1, weight=1, uniform="c")
+        left, right = tk.Frame(inner, bg=T.BG), tk.Frame(inner, bg=T.BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        body = app._section(left, "Quest tracker",
+                            "Your quests in progress over the game, read from the game every few seconds (reading "
+                            "only): the ones with something to do where you are first, marked \"here\". Click a "
+                            "quest for its current step: your kill counts, who to talk to and where, the answers "
+                            "to pick. \"Hide this quest\" moves it to Hidden. Its ⚙ has its width, text size and "
+                            "the switch to turn it off.")
+        self.v_quests = tk.BooleanVar(value=True)
+        ttk.Checkbutton(body, text="Show the quest tracker for this character", style="Card.TCheckbutton",
+                        variable=self.v_quests, command=self.toggle_quests).grid(row=2, column=0, sticky="w",
+                                                                                  pady=(4, 0))
+        row = tk.Frame(body, bg=T.CARD)
+        row.grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self.quests_note = T.label(row, "", fg=T.MUTED)
+        self.quests_note.pack(side="left")
+        self.unhide_quests = ttk.Button(row, text="Show them again", style="Small.TButton", command=self.show_quests)
+        self.unhide_quests.pack(side="left", padx=(8, 0))
+        body.columnconfigure(0, weight=1)
+
+        data_source(app, left)
+        from .. import tool_previews as TP
+        self.preview = TP.QuestPreview(app, right)
+        self.load()
+
+    # ------------------------------------------------------------ the quest tracker (per character)
+
+    def char(self):
+        name = getattr(self.app, "current", None)
+        return self.app.char_settings(name) if name and hasattr(self.app, "char_settings") else None
+
+    def load(self):
+        """The character shown: its quest tracker switch and hidden quests."""
+        s = self.char()
+        self.v_quests.set(bool(s.get("quest_tracker", True)) if s else True)
+        hidden = (s or {}).get("quests_hidden") or []
+        self.quests_note.configure(text=f"Hidden: {len(hidden)} quest{'s' if len(hidden) != 1 else ''}"
+                                   if hidden else "No quest is hidden.")
+        if hidden:
+            self.unhide_quests.pack(side="left", padx=(8, 0))
+        else:
+            self.unhide_quests.pack_forget()
+
+    def toggle_quests(self):
+        s = self.char()
+        if s is not None:
+            s["quest_tracker"] = bool(self.v_quests.get())
+            self.app.save_settings()
+
+    def show_quests(self):
+        s = self.char()
+        if s is not None:
+            s["quests_hidden"] = []
+            self.app.save_settings()
+        self.load()

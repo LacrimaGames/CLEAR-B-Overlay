@@ -32,6 +32,9 @@ from ..overlays.focus import FocusFrame
 from ..overlays.callout_banner import CalloutBanner
 from ..overlays.recap import RecapFrame
 from ..overlays.bag_badge import BagBadge
+from ..party_down import PartyDown
+from ..supplies import SupplyBadge
+from ..runs import RunOverlay
 from ..overlays.gear_frame import GearFrame
 from ..teleport.hotbar import Hotbar
 from ..guides.popup import GuidePopup
@@ -203,7 +206,10 @@ class BuffOverlay(HasButtons):
         self.callouts = CalloutBanner(self)      # the callouts' banner (callouts.py)
         self.recap = RecapFrame(self)            # the death recap (death_recap.py)
         self.bag = BagBadge(self)                # the bag space badge (overlays/bag_badge.py)
+        self.supplies = SupplyBadge(self)        # supplies running low (supplies.py)
+        self.run = RunOverlay(self)              # the run's loot, Macca and XP (runs.py)
         self.party = PartyFrames(self)
+        self.party_down = PartyDown(self)        # a party member died: pulse, banner, ping (party_down.py)
         self.durability = GearFrame(self)
         self.hotbar = Hotbar(self)
         self.gear_sets = GearSetsBar(self)
@@ -211,7 +217,8 @@ class BuffOverlay(HasButtons):
         self.quest_panel = QuestPanel(self)
         self.digi_info = DigiInfo(self)          # the box on the game's Digitalize window (digitalize.py)
         self.fixed = (self.bar, self.target, self.focus, self.callouts, self.party, self.durability, self.hotbar,
-                      self.gear_sets, self.dungeon_guide, self.quest_panel, self.recap, self.bag)
+                      self.gear_sets, self.dungeon_guide, self.quest_panel, self.recap, self.bag, self.supplies,
+                      self.run)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -731,6 +738,14 @@ class BuffOverlay(HasButtons):
             return
         s = self.settings()
         self.read_game()
+        try:
+            self.party_down.tick()       # (with the party frames off: the party read for it alone)
+        except Exception as e:
+            log.debug("%s: party down check failed: %s", client.label(), e)
+        try:
+            self.run.tick()              # (a run is kept track of with the overlays shown or not)
+        except Exception as e:
+            log.debug("%s: run tracking failed: %s", client.label(), e)
         self.look_for_talk()
         self.look_for_dungeon()
         self.count_down(s)
@@ -795,7 +810,7 @@ class BuffOverlay(HasButtons):
         self.bar.show_rows(self.bar_rows)
         self.target.show()
         for part in (getattr(self, "focus", None), getattr(self, "callouts", None), getattr(self, "recap", None),
-                     getattr(self, "bag", None)):
+                     getattr(self, "bag", None), getattr(self, "supplies", None), getattr(self, "run", None)):
             if part is not None:
                 part.show()
         self.party.show()
@@ -937,10 +952,6 @@ class BuffOverlay(HasButtons):
                 self.boot_reads.add("buffs")
             except Exception as e:      # memory moving under us, a loading screen, ...
                 log.debug("%s: buff read failed: %s", client.label(), e)
-            try:
-                self.app.easter_egg(client)
-            except Exception as e:
-                log.debug("%s: easter egg failed: %s", client.label(), e)
             return
         try:
             part.read()
@@ -1009,6 +1020,9 @@ SIZES = {
     "guide": [("guide_width", "Width", 240, 700, 10), ("guide_text", "Text", 7, 14, 1)],
     "recap": [("recap_width", "Width", 300, 700, 10), ("recap_text", "Text", 7, 16, 1)],
     "bag": [("bag_text", "Text", 7, 20, 1), ("bag_warn", "Orange at free slots", 0, 30, 1)],
+    "supplies": [("supplies_text", "Text", 7, 20, 1)],
+    "run": [("run_width", "Width", 220, 500, 10), ("run_text", "Text", 7, 16, 1),
+            ("run_gap", "Seconds out before it ends", 10, 900, 10)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Enable my partner's buffs display"),
@@ -1033,27 +1047,35 @@ SWITCHES = {
     "guide": [("dungeon_guide", "Show the Dungeon Guide when entering a dungeon")],
     "recap": [("recap_enabled", "Show a death recap when you die")],
     "bag": [("bag_enabled", "Show the bag space"), ("bag_sound", "A chime when the bag gets low")],
+    "supplies": [("supplies_badge", "A badge over the game while one is low"),
+                 ("supplies_sound", "A chime when one gets low")],
+    "run": [("run_overlay", "Show the run overlay during a run"), ("run_summary", "A summary when a run ends")],
 }
+# The overlays that show buffs or effects you watch: only their panels have Choose buffs.
+BUFF_KINDS = ("list", "bar", "target", "party", "focus")
 # Switches that are for every character (the app's settings, not the character's).
 GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on"}
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
           "focus": "Focus target", "callouts": "Callouts",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
           "teleport": "Teleport hotbar", "gear_sets": "Gear sets", "quests": "Quest tracker",
-          "guide": "Dungeon Guide", "recap": "Death recap", "bag": "Bag space"}
+          "guide": "Dungeon Guide", "recap": "Death recap", "bag": "Bag space",
+          "supplies": "Supplies", "run": "Run"}
 HINTS = {
     "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
     "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
     "focus": "Ctrl+T (Hotkeys tab) makes your target the focus target; again, or the ×, clears it. It looks "
-             "like the target frame (its Style).",
+             "like the target frame (its Style), with the target effects you watch (Target in Choose buffs) first.",
     "callouts": "For every character. Which casts and enemies, and their sounds: Tools, Callouts.",
     "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
     "gear": "When a piece warns: Tools, Repair.",
     "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
-    "quests": "Hidden quests, and the switch to turn it on again: Tools, Dungeon Guide.",
+    "quests": "Hidden quests, and the switch to turn it on again: Tools, Quest Tracker.",
     "guide": "For every character. Your own guides, and the dungeons you hid: Tools, Dungeon Guide.",
     "recap": "What hit you in your last 15 seconds. It goes when you're revived, or with its \u00d7.",
     "bag": "Your bag's size is read while the inventory window is open.",
+    "supplies": "Which items, and how many you want to carry: Overlays, General, Supplies.",
+    "run": "Every run, and what dropped: Tools, Run Log.",
     "gear_sets": "While this is open, a click on a set on the bar picks it to change here. Every piece, and "
                  "where it is: Tools, Gear Swapper.",
 }
@@ -1127,7 +1149,7 @@ class QuickPanel:
             self._watched(s)
         if self.kind == "party":
             self._watched(s, (("party", "PARTY BUFFS"),))
-        if self.kind not in ("gear", "teleport", "gear_sets", "quests", "guide", "callouts"):
+        if self.kind in BUFF_KINDS:
             b = ttk.Button(self.body, text="Choose buffs...", style="Ghost.TButton", command=self._picker)
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)

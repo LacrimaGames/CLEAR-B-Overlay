@@ -5,6 +5,43 @@ publicly released yet, and anything may still change.
 
 ## Unreleased
 
+- **Run Log** (Tools, Run Log): what a dungeon run or a farming session brings in. While it runs,
+  a small overlay shows the time, the Macca, the loot's worth (each drop at its usual bazaar
+  price), the XP with about when you'll level, the total per hour and the last drops; when it
+  ends, a summary lists every drop, best first; the log keeps your runs and this week's totals.
+  A run starts when you enter a dungeon (or with **Start a farming run** / **Ctrl+R**).
+- **Supplies running low** (Overlays, General, Supplies): pick items and how many you want to
+  carry; a badge over the game lists what's short (*Repair Kit 3 / 10*), a chime plays when one
+  gets low, and entering a dungeon with too few shows a banner.
+- **When a party member dies** (Overlays, Party frames): their frame pulses red with *DOWN* until
+  they're revived, a banner says who, and a ping plays once per death. Optionally for their
+  demons too, and only in dungeons.
+- **Fusion Helper** (Tools, Fusion; over the game with **Ctrl+J**): search a demon for every pair
+  that fuses into it, green when you have both demons in your COMP, amber when you have one; its
+  special fusions and the plugins they need; or **What can I fuse?** with your COMP's demons at
+  their levels. The rules are MegaTen Player Tools' (BABEL).
+- **This is new:** after an update, the app goes through what's new: it opens each new setting, hotkey
+  or tool's tab and pulses a frame around it, with a few words on it. Next, Skip, and "Don't show this
+  again for this update's changes". Settings, Show what's new plays it again.
+- **Previews on every tool's page**: the tool at work, played in a loop on the page's right half (the
+  tools' real panels with made-up items; the game's windows as simple stand-ins), like the Overlays
+  tab's previews. The tool pages are laid out to make room for it.
+- **Quest Tracker** has its own tab under Tools (it was on the Dungeon Guide's page).
+- Run Log: **Wait [120] seconds before the run ends** (how long you can be out of the dungeon), and a
+  **Finish run now** button on the run overlay. Magnetite isn't counted as loot; "level in ~..." is left
+  out when it's over 100 hours away.
+- The ⚙ of the death recap, bag space, supplies and run overlays no longer has a Choose buffs button
+  (they don't show buffs).
+- The Tools tab's row of tools goes on a second line when the window is too narrow.
+- Removed the easter egg (the **Activate easter egg** checkbox and its sound).
+- **Wishlist** (Tools, Bazaar Checker, on the right): add items you're looking for, from a
+  search box or with **Add to wishlist** in any price panel, each with an **At most** price (or
+  none: any listing). When one goes on sale at that price or less, a popup over the game (with
+  a sound) says which, its price and where, and **Show stall on map** shows the stall. Each
+  listing is told about once; those already on sale when you add the item show in the list
+  instead. While you're in game with items on it, the prices are checked in the background, a
+  lighter way than the price panels: once per round of the site's readings, without its sales
+  files.
 - **Your items are protected even more**: should the game ever ask whether to discard an item
   (its *"... has been selected for disposal. Are you sure you want to discard this?"*) while the
   app is doing something, on any client, everything the app does in the games stops at once (a repair, Auto Mixing, a warp, a

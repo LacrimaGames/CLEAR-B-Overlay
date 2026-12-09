@@ -19,8 +19,14 @@ class UiFixerPage:
         self.q = queue.Queue()
         self.running = None              # the client a fix runs on
         self.stopping = threading.Event()
-        self.frame, inner = T.scrolled(parent)
-        inner.columnconfigure(0, weight=1)
+        self.frame, outer = T.scrolled(parent)
+        outer.columnconfigure(0, weight=1, uniform="c")
+        outer.columnconfigure(1, weight=1, uniform="c")
+        inner, right = tk.Frame(outer, bg=T.BG), tk.Frame(outer, bg=T.BG)
+        inner.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        from . import tool_previews as TP
+        self.preview = TP.FixerPreview(app, right)
         body = app._section(inner, "Item Depository names and colors",
                             "A client crash can reset your depository boxes' names and window colors. Write "
                             "them here once (Box 1 is the top row of the Item Depository List), or open the "

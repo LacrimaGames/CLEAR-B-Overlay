@@ -96,7 +96,9 @@ class CalloutsPage:
         self.status.grid(row=5, column=0, sticky="ew", pady=(8, 0))
         body.columnconfigure(0, weight=1)
 
-        body = app._section(right, "Seen lately",
+        from . import tool_previews as TP
+        self.preview = TP.CalloutPreview(app, right)
+        body = app._section(left, "Seen lately",
                             "The casts the enemies around you began since the app started, the latest first "
                             "(flies left out). Pick one and press Make a callout.")
         box = tk.Frame(body, bg=T.CARD)

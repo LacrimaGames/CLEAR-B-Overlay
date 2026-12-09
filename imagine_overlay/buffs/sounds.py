@@ -24,6 +24,8 @@ NOTES = {            # (frequency in Hz, length in seconds) per note
     "failed": [(330, 0.14), (220, 0.30)],
     "alarm": [(1319, 0.09), (988, 0.09), (1319, 0.09), (988, 0.09), (1319, 0.2)],
     "spawn": [(659, 0.11), (880, 0.11), (1319, 0.24)],
+    "wish": [(784, 0.09), (988, 0.09), (1175, 0.09), (1568, 0.26)],      # the wishlist: one is on sale
+    "down": [(1568, 0.07), (1175, 0.07), (1568, 0.07), (1175, 0.22)],    # a party member died (party_down.py)
 }
 FOLDER = os.path.join(DATA_DIR, "sounds")
 
@@ -102,7 +104,7 @@ def countdown(left):
 WINDOWS = {"on": False, "low": "SystemAsterisk", "ended": "SystemExclamation"}
 MUTED = {"on": False}      # "Mute all of the app's sounds" (Buffs tab, Sounds; the mute hotkey)
 WINDOWS_SOUNDS = {"low": "SystemAsterisk", "ended": "SystemExclamation", "failed": "SystemHand",
-                  "alarm": "SystemHand", "spawn": "SystemExclamation"}
+                  "alarm": "SystemHand", "spawn": "SystemExclamation", "wish": "SystemAsterisk", "down": "SystemHand"}
 _listed = []
 _found = []            # [whether the system listed any sounds of its own] (Wine on Linux: none)
 
@@ -169,7 +171,7 @@ def play_windows(event):
 
 
 def play(kind, custom="", even_muted=False):
-    """Play `kind` ("low", "ended", "failed", "alarm" or "spawn") without waiting for it to finish: the user's own `custom`
+    """Play `kind` ("low", "ended", "failed", "alarm", "spawn", "wish" or "down") without waiting for it to finish: the user's own `custom`
     .wav file if one is set and still there, else the built-in chime. `even_muted`: also while the
     app's sounds are muted (the callouts: they have a switch of their own)."""
     if MUTED["on"] and not even_muted:

@@ -6,9 +6,12 @@ gzipped). The rules its owner documented, followed here:
 - a User-Agent naming the app and its version (Cloudflare refuses urllib's own), gzip asked for;
 - downloaded only when it changed: its ETag sent back as If-None-Match, an unchanged file is an
   empty 304;
-- one copy for every item, refreshed only while a price panel is open (wanted()): each zone is
+- one copy for every item, refreshed while a price panel is open (wanted()): each zone is
   read from the game every 15 minutes, so the next check is 30 s after the earliest zone is due,
   plus up to 30 s at random (next_check); after errors the waits grow from 1 to 15 minutes;
+- the wishlist's checks in the background (watched(): only while a character is in game and the
+  wishlist has items) are lighter: once per round of the zones' readings, 30 s after the last
+  zone of the round is due (next_round), and without the sales files;
 - a 410 means this API version was retired: no more checks, and the panels say to update;
 - how old the data is comes from each zone's "read", not from when it was downloaded (the site
   warns after 40 minutes).
@@ -102,6 +105,18 @@ def next_check(zones, now=None):
             at += 30
             due.append(now + ((at - now) % ZONE_EVERY or ZONE_EVERY))
     return max(min(due, default=now + ZONE_EVERY), now + 60) + random.uniform(0, 30)
+
+
+def next_round(zones, now=None):
+    """When the wishlist checks next (Unix time): 30 s after every zone has been read again (the
+    last of their next readings), plus up to 30 s at random; at least a minute away."""
+    now = time.time() if now is None else now
+    due = []
+    for zone in zones.values():
+        at = read_time(zone.get("read"))
+        if at is not None:
+            due.append(at + ZONE_EVERY * max(1, -(-(now - at) // ZONE_EVERY)))    # (its next turn)
+    return max(max(due, default=now + ZONE_EVERY) + 30, now + 60) + random.uniform(0, 30)
 
 
 def next_due(zones, now=None):
@@ -298,6 +313,7 @@ class Market:
         self.sold_index = {}                      # item (str) -> [[each, at]] of every zone
         self.data, self.etag = None, None
         self.next_at = 0.0          # Unix time of the next check
+        self.round_at = 0.0         # ... of the wishlist's next one (watched)
         self.backoff = FIRST_BACKOFF
         self.checking = False
         self.retired = False        # a 410: this API version is gone
@@ -396,7 +412,16 @@ class Market:
             self.checking = True
         threading.Thread(target=self._check, daemon=True, name="bazaar prices").start()
 
-    def _check(self):
+    def watched(self):
+        """The wishlist waits for new listings (no price panel needs to show): a lighter check
+        than wanted()'s, once per round of the zones' readings and without the sales files."""
+        with self.lock:
+            if self.retired or self.checking or time.time() < max(self.next_at, self.round_at):
+                return
+            self.checking = True
+        threading.Thread(target=self._check, args=(False,), daemon=True, name="bazaar prices").start()
+
+    def _check(self, sales=True):
         try:
             data, etag = self._fetch(self.etag)
             with self.lock:
@@ -405,10 +430,12 @@ class Market:
                     self._remember(data)
                 self.error, self.backoff = None, FIRST_BACKOFF
                 self.next_at = next_check(self.zones())
+                self.round_at = next_round(self.zones())
             if data is not None:
                 self._save()
-                log.info("bazaar prices: %s items", len(data.get("items") or {}))
-            self._check_sales()
+                log.info("bazaar prices: %s items%s", len(data.get("items") or {}), "" if sales else " (wishlist)")
+            if sales:
+                self._check_sales()
         except urllib.error.HTTPError as e:
             with self.lock:
                 if e.code == 410:

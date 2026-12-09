@@ -454,6 +454,12 @@ class PartyFrames(Floating):
 
     def read(self):
         self.members = world.party(self.overlay.client) if self.enabled() else []
+        down = getattr(self.overlay, "party_down", None)
+        if down is not None and self.enabled():
+            try:
+                down.feed(self.members)      # (a member died: pulse, banner, ping; party_down.py)
+            except Exception as e:
+                log.debug("%s: party down check failed: %s", self.overlay.client.label(), e)
         self.rows = []
         if self.members and self.beside():
             try:
@@ -646,6 +652,30 @@ class PartyFrames(Floating):
             left, top = min(r.rect[0] for r, _ in self.rows), self.rows[0][0].rect[1]
             for row, member in self.rows:
                 self._big_hp(c, row, member, left, top)
+        left, top = min(r.rect[0] for r, _ in self.rows), self.rows[0][0].rect[1]
+        for row, member, x, y, sh in places:          # a member who died: their row and strip pulse
+            if self._pulsing(member):
+                rx, ry, rw, rh = row.rect
+                x0, y0 = min(rx - left, x), min(ry - top, y)
+                row_w = max(r.rect[0] + r.rect[2] for r, _ in self.rows) - left
+                sw = self._strip(None, member, sh, x, y, least=row_w if getattr(self, "under", False) else 0)
+                x1 = max(rx - left + rw, x + sw)
+                y1 = max(ry - top + rh, y + sh)
+                self._pulse(c, x0 + 1, y0 + 1, min(w - 2, max(x1, rx - left + rw)), min(h - 2, y1),
+                            rx - left + 40, ry - top + 21, max(40, rw - 44))
+
+    def _pulsing(self, unit):
+        down = getattr(self.overlay, "party_down", None)
+        return down is not None and down.pulsing(unit)
+
+    def _pulse(self, c, x0, y0, x1, y1, tx, ty, tw):
+        """A dead member's frame: a red edge, bright then dim, and DOWN over their HP."""
+        from ..party_down import pulse_on
+        bright = pulse_on()
+        color = COLORS["blink"] if bright else "#7a2620"
+        c.create_rectangle(x0, y0, x1, y1, outline=color, width=3 if bright else 2)
+        font = self.font(8, True)
+        self.text(c, tx + tw / 2, ty, "DOWN", color, font)
 
     def hp_text(self, member):
         return "?" if member.hp is None else f"{member.hp:,}"
@@ -698,6 +728,7 @@ class PartyFrames(Floating):
         y = PAD
         for unit, demon in self._units():
             x0 = PAD + (10 if demon else 0)
+            top = y
             line = name_font.metrics("linespace")
             c.create_text(x0, y + line / 2, text=self.fit(unit.name, name_font, w - x0 - PAD),
                           anchor="w", fill=COLORS["head"] if demon else COLORS["text"], font=name_font)
@@ -716,4 +747,6 @@ class PartyFrames(Floating):
                 for items in (self._shown(unit), self._debuffs(unit)):    # buffs, then a row of debuffs
                     if items:
                         y = self._grid(c, items, x0, y, w)
+            if self._pulsing(unit):
+                self._pulse(c, x0 - 3, top - 3, w - PAD + 3, y + 2, x0, top + line + 2, w - x0 - PAD)
             y += 6

@@ -104,7 +104,9 @@ class GearPage:
         self.note.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(6, 0))
         body.columnconfigure(0, weight=1)
 
-        self.detail = app._section(right, "Set", None)
+        self.detail = app._section(left, "Set", None)
+        from . import tool_previews as TP        # (here: it imports the overlays, which import this)
+        self.preview = TP.GearPreview(app, right)
         head = tk.Frame(self.detail, bg=T.CARD)
         head.grid(row=0, column=0, columnspan=4, sticky="ew")
         for w in self.detail.grid_slaves(row=0):

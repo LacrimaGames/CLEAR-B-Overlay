@@ -43,7 +43,6 @@ from .feedback import FeedbackWindow, open_link, problem_url
 from . import github_mark
 from .overlays import look as LOOK, placing as PL
 from . import switches as SW
-from . import easter_egg as EE
 from . import layouts as LY
 from . import portrait as PT
 from . import gear as GR
@@ -53,12 +52,18 @@ from .buffs.picker import BuffPicker
 from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
 from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, previews as PV, slots as SL
+from . import tool_previews as TPV, whatsnew as WN
 from .teleport import places as TP
 from .tank import TankSearch
 from .picture_button import PictureButton
 from .store_button import StoreButton
 from .bazaar import DepositoryCheck, PriceCheck
 from .hover_prices import HoverPrice, StallPrices
+from .wishlist import Wishlist, WishlistCard
+from .supplies import SuppliesCard
+from . import runs as RU
+from .runs import RunsPage
+from .fusion import FusionPage, FusionPanel
 from . import problems as PROBLEMS
 from .problems import Problems
 from .equip_page import GearPage
@@ -66,7 +71,7 @@ from .mixer.page import MixerPage
 from .teleport.page import TeleportPage
 from . import zones as ZN
 from .guides import data as GD, tracker as GT
-from .guides.page import GuidesPage
+from .guides.page import GuidesPage, QuestsPage
 from .ui_fixer_page import UiFixerPage
 from .item_guard import ItemGuard
 from .callouts_page import CalloutsPage
@@ -96,6 +101,7 @@ GLOBAL_DEFAULTS = {
     "overlays_themed": True,           # the overlays in the game in that look too (overlays/look.py)
     "buff_tooltips": True,             # pointing at a buff on an overlay shows what it does (overlays/tooltip.py)
     "digi_info": True,                 # pointing at a demon in the game's Digitalize window: its family, your level (digitalize.py)
+    "whats_new_seen": "",              # the newest version whose "This is new:" tour was seen (whatsnew.py)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "problem_popups": True,            # a feature that stops: why, and how to fix it, in a popup (problems.py)
@@ -115,6 +121,10 @@ GLOBAL_DEFAULTS = {
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
+    "wishlist": [],                    # Tools, Bazaar Checker, Wishlist: [{"item", "name", "at_most"}] (wishlist.py)
+    "wishlist_seen": [],               # ... the listings told about already
+    "wishlist_popup": True,            # ... a popup over the game for a new one
+    "wishlist_sound": True,            # ... and a sound with it
     "hotkeys": HK.defaults(),          # {action: [modifiers, Windows key code, as shown]}
     "muted": False,                    # all of the app's sounds off (Sounds; the mute hotkey)
     "hotkeys_offered": list(HK.OFFERED_BEFORE),   # the actions whose first key was given (HK.offer_new)
@@ -130,7 +140,6 @@ GLOBAL_DEFAULTS = {
     "color_blink": "",                 # ... and of those about to end, blinking ("": red)
     "color_short_warn": "",            # the same two for short buffs and debuffs (Rotation bar tab)
     "color_short_blink": "",
-    "easter_egg": False,               # a falling metal pipe when your character or demon dies (easter_egg.py)
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
@@ -224,6 +233,14 @@ CHARACTER_DEFAULTS = {
     "recap_enabled": True, "recap_position": [], "recap_width": 420, "recap_text": 9,
     "bag_enabled": True, "bag_position": [], "bag_text": 10, "bag_warn": 5, "bag_sound": True,
     "bag_size": 0,             # the bag's slots, as last seen in the inventory window (0: not seen yet)
+    # a party member died (party_down.py; Overlays, Party frames)
+    "down_pulse": True, "down_banner": True, "down_sound": True, "down_demons": False, "down_dungeon_only": False,
+    # supplies running low (supplies.py; Overlays, General): [{"item", "name", "want"}]
+    "supplies": [], "supplies_badge": True, "supplies_banner": True, "supplies_sound": True,
+    "supplies_position": [], "supplies_text": 9,
+    # the run log (runs.py; Tools, Run Log)
+    "run_log": True, "run_overlay": True, "run_summary": True, "run_position": [], "run_width": 270, "run_text": 9,
+    "run_gap": 120,            # seconds out of the dungeons before a run ends (and its summary shows)
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -461,10 +478,6 @@ def number(text, current, units=True):
 
 # ---------------------------------------------------------------- one client
 
-EASTER_HINT = ("Next time Black Frost spawns in Babel and you eat one of their knuckle sandwiches, "
-               "you'll find the easter egg.")
-
-
 class Client:
     """One open IMAGINE client, and its overlays."""
 
@@ -486,7 +499,6 @@ class Client:
             self.table_error = None       # why it couldn't be read (for the debug report)
             self._table_search = False    # looked for it (it wasn't in the usual place)
             self._table_found = None      # (records, count) where the search found it
-            self.deaths = EE.Deaths()                         # for the easter egg
             self.switches = SW.Switches(pid, M.Memory(pid))   # its switch skills that are on (own handle:
                                                               # it is looked for in the background)
             self._demons = None
@@ -499,6 +511,7 @@ class Client:
             self.stall_prices = StallPrices(app, self)      # on another player's bazaar stall (hover_prices.py)
             self.hover_price = HoverPrice(app, self)      # by an item pointed at in your bag, a box, the tank
             self.picture = PictureButton(app, self)       # Take picture, under the Information window
+            self.fusion = FusionPanel(app, self)          # the Fusion Helper over the game (its hotkey; fusion.py)
             self.refresh()
         except Exception:
             self.close()   # a client still starting up is retried; don't leak its handles each time
@@ -583,7 +596,7 @@ class Client:
     def close(self):
         for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None),
                      getattr(self, "picture", None), getattr(self, "stall_prices", None),
-                     getattr(self, "hover_price", None)):
+                     getattr(self, "hover_price", None), getattr(self, "fusion", None)):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
@@ -610,7 +623,11 @@ class App:
     def __init__(self):
         setup_logging(False)                     # first, so settings warnings are logged
         CR.start(DATA_DIR, wine_version())       # crash.log, and how the run before ended (crashes.py)
+        fresh = not os.path.exists(SETTINGS_PATH)
         self.settings = load_settings()
+        if fresh:                                 # a new install: no "This is new:" tour (all of it is new)
+            self.settings[WN.SEEN] = WN.latest()
+        self.tour = None
         self.wine = wine_version()                # (None on Windows; first: the window's cards ask)
         WINE["mode"] = bool(self.wine) and not self.settings.get("wine_mode_off", False)
         if self.wine:
@@ -629,7 +646,6 @@ class App:
         updater.clean_old_downloads()            # what earlier updates left in the temp folder
         self.portraits = PT.Watcher(self._portrait_saved)       # pictures for the dashboard
         self.demons = PT.DemonRecorder(self._demon_saved)       # ... and the demon's recording
-        self.pipe = EE.Pipe()                    # the easter egg's sound
         self.item_names = GR.Names()             # gear names, for the durability overlay
         self.zone_names = ZN.Names()             # rooms' names, for the Dungeon Guide (zones.py)
         self.dungeon_rooms = ZN.Rooms()          # ... and their dungeons' difficulty, as the game said it
@@ -672,6 +688,8 @@ class App:
             log.warning("no window icon: %s", e)
         T.setup(self.root)
         self.icons = Icons(self.root)   # loaded from the game folder once a client is found
+        self.wishlist = Wishlist(self)  # items looked for on the bazaars (wishlist.py; its card is built next)
+        self.runs = RU.Log()            # the runs kept (Tools, Run Log; runs.py)
         self._build()
         T.dark_title_bar(self.root)
         self.hotkeys = HK.Hotkeys()
@@ -679,8 +697,8 @@ class App:
         self.hotkeys_live = None                  # whether they're registered now (a game window in front)
         self.hotkeys_refused = []                 # the combinations Windows refused, the last time
         sounds.MUTED["on"] = bool(self.settings.get("muted", False))
-        self.item_guard = ItemGuard(self)
-        self.problems = Problems(self)       # a stopped feature: what went wrong, how to fix it        # the game asking to throw an item away stops everything (item_guard.py)
+        self.item_guard = ItemGuard(self)        # the game asking to throw an item away stops everything (item_guard.py)
+        self.problems = Problems(self)       # a stopped feature: what went wrong, how to fix it
         self.tray = None
         try:
             self.tray = Tray(APP_NAME)
@@ -774,9 +792,6 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        self.v_easter = tk.BooleanVar(value=self.settings["easter_egg"])
-        ttk.Checkbutton(bottom, text="Activate easter egg", style="Side.TCheckbutton", variable=self.v_easter,
-                        command=self._toggle_easter_egg).pack(anchor="w", padx=4, pady=(0, 8))
         ttk.Button(bottom, text="Found issues?\nHave suggestions?", style="Discord.TButton",
                    command=self._show_feedback_section).pack(fill="x", pady=(0, 8))
         ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
@@ -806,9 +821,11 @@ class App:
         for key, text in self.TOOL_TABS:
             b = tk.Label(self.tools_bar, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4,
                          cursor="hand2")
-            b.pack(side="left", padx=(0, 4))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
             self.tool_buttons[key] = b
+        self.tools_flow = None
+        self.tools_bar.bind("<Configure>", lambda e: self._flow_tools(e.width))
+        self._flow_tools(10_000)
         self.tool = self.TOOL_TABS[0][0]          # (the tool the Tools tab opens on: the last one shown)
         self.ov_vars = {}                 # settings shown on the Overlays tab
         self.enable_groups = {}           # {"Enable ..." settings key: the widgets it greys out}
@@ -823,10 +840,16 @@ class App:
         self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
         self.guides_page = GuidesPage(self, main)
         self.pages["guides"] = self.guides_page.frame
+        self.quests_page = QuestsPage(self, main)            # Tools, Quest Tracker
+        self.pages["quests"] = self.quests_page.frame
         self.ui_fixer = UiFixerPage(self, main)
         self.pages["fixer"] = self.ui_fixer.frame
         self.callouts_page = CalloutsPage(self, main)
         self.pages["callouts"] = self.callouts_page.frame
+        self.runs_page = RunsPage(self, main)                # Tools, Run Log (runs.py)
+        self.pages["runs"] = self.runs_page.frame
+        self.fusion_page = FusionPage(self, main)            # Tools, Fusion (fusion.py)
+        self.pages["fusion"] = self.fusion_page.frame
         self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
         self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
                              bg=T.BG, fg=T.MUTED)
@@ -1049,6 +1072,9 @@ class App:
         ttk.Checkbutton(body, text="Check for updates at start", style="Card.TCheckbutton",
                         variable=self.v_updates, command=self._save_app_options).grid(row=3, column=0, sticky="w",
                                                                                       pady=2)
+        ttk.Button(body, text="Show what's new", style="Small.TButton",
+                   command=lambda: WN.start(self, WN.newest_steps(), remember=False)).grid(
+            row=4, column=0, sticky="w", pady=(8, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(content, PROBLEMS.SETTING_SECTION, "When the Gear Swapper, Repair All, Auto Mixing, a "
                                                          "warp, Store in Tank or the UI Fixer stops before it's "
@@ -1138,7 +1164,8 @@ class App:
                 ("settings", "Settings"))
     TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
                  ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"),
-                 ("guides", "Dungeon Guide"), ("callouts", "Callouts"), ("fixer", "UI Fixer"))
+                 ("guides", "Dungeon Guide"), ("quests", "Quest Tracker"), ("callouts", "Callouts"), ("fixer", "UI Fixer"),
+                 ("runs", "Run Log"), ("fusion", "Fusion"))
     TOOLS = tuple(k for k, _ in TOOL_TABS)
 
     def reload_guides(self):
@@ -1188,6 +1215,35 @@ class App:
                 ttk.Button(frame, text=f"Make {name} active, lock {other}", style="Ghost.TButton",
                            command=lambda o=other: self.set_active(name, o)).pack(anchor="w", pady=2)
 
+    def _flow_tools(self, width):
+        """The Tools tab's row of tools, on a second line where the window is too narrow."""
+        rows, row, used = [], [], 0
+        for key, b in self.tool_buttons.items():
+            w = b.winfo_reqwidth() + 4
+            if row and used + w > width:
+                rows.append(row)
+                row, used = [], 0
+            row.append(key)
+            used += w
+        rows.append(row)
+        flow = tuple(tuple(r) for r in rows)
+        if flow == self.tools_flow:
+            return
+        self.tools_flow = flow
+        for b in self.tool_buttons.values():
+            b.pack_forget()
+        for line in getattr(self, "tool_lines", []):
+            line.destroy()
+        self.tool_lines = []
+        for keys in flow:              # (a frame a line, inside the bar: the buttons are packed into it)
+            line = tk.Frame(self.tools_bar, bg=T.BG)
+            line.pack(fill="x", pady=(0, 2))
+            self.tool_lines.append(line)
+            for key in keys:
+                b = self.tool_buttons[key]
+                b.pack(in_=line, side="left", padx=(0, 4))
+                b.lift(line)
+
     def _layout(self):
         for page in self.pages.values():
             page.pack_forget()
@@ -1211,6 +1267,9 @@ class App:
         s = self.char_settings(name)
         self.v_sound.set(s["buff_sound"])
         self._load_overlay_form(s)
+        for page in ("supplies_card", "runs_page", "fusion_page"):      # (the shown character's)
+            if getattr(self, page, None) is not None:
+                getattr(self, page).refresh()
         self.v_max.set(f"{s['max_macca']:,}")
         self.v_close.set(s["close_after"])
         self.v_only_low.set(s["repair_only_low"])
@@ -1226,9 +1285,9 @@ class App:
         self._show_sounds()
         self.teleports.load()
         self.gear.load()
-        guides_page = getattr(self, "guides_page", None)
-        if guides_page is not None:
-            guides_page.load()
+        for page in ("guides_page", "quests_page"):
+            if getattr(self, page, None) is not None:
+                getattr(self, page).load()
         ui_fixer = getattr(self, "ui_fixer", None)
         if ui_fixer is not None:
             ui_fixer.load()
@@ -1546,9 +1605,9 @@ class App:
 
     def settings_changed(self):
         """A quick panel changed the settings: show them in this window too."""
-        guides_page = getattr(self, "guides_page", None)
-        if guides_page is not None:          # (the quest tracker's and Dungeon Guide's switches)
-            guides_page.load()
+        for page in ("guides_page", "quests_page"):     # (the Dungeon Guide's and quest tracker's switches)
+            if getattr(self, page, None) is not None:
+                getattr(self, page).load()
         if self.current:
             s = self.char_settings(self.current)
             self._load_overlay_form(s)
@@ -1594,7 +1653,13 @@ class App:
           ("party_beside", "check", "Merge SMT party window with the overlay"),
           ("party_focus_hp", "check", "Enable HP Focus"),
           ("", "header", INACTIVE),
-          ("off_party", "mode", "Party buffs that are inactive")]),
+          ("off_party", "mode", "Party buffs that are inactive"),
+          ("", "header", "When a party member dies"),
+          ("down_pulse", "check", "Pulse their party frame red until they're revived"),
+          ("down_banner", "check", "Show a banner over the game: \"... is down\""),
+          ("down_sound", "check", "Play a sound (once per death)"),
+          ("down_demons", "check", "Also for their demons"),
+          ("down_dungeon_only", "check", "Only while I'm in a dungeon")]),
     ]
     def _why_not_add_skills(self):
         if not self.current:
@@ -1831,6 +1896,12 @@ class App:
             self._build_wine_card(off)
         self._build_tank_card(columns["tank"])
         self._build_prices_card(columns["prices"])
+        self.wishlist_card = WishlistCard(self, columns["prices"])
+        self.tool_previews = {}
+        for key, kind in (("prices", TPV.BazaarPreview), ("tank", TPV.TankPreview)):     # (their right half)
+            right = tk.Frame(columns[key].master, bg=T.BG)
+            right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+            self.tool_previews[key] = kind(self, right)
         self._option_card(off, "Death recap and bag space", "Over the game, for this character.",
                           [("", "header", "Death recap"),
                            ("recap_enabled", "check", "When you die: what hit you in your last 15 seconds"),
@@ -1838,6 +1909,7 @@ class App:
                            ("bag_enabled", "check", "Show how full your bag is"),
                            ("bag_warn", "number", "Orange at this many free slots or fewer"),
                            ("bag_sound", "check", "A chime when the bag gets low")])
+        self.supplies_card = SuppliesCard(self, off)      # supplies running low (supplies.py)
         body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
                                                   "window is in front.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
@@ -2528,7 +2600,7 @@ class App:
                     for part in (getattr(client, "tank", None), getattr(client, "prices", None),
                                  getattr(client, "depot", None), getattr(client, "store", None),
                                  getattr(client, "picture", None), getattr(client, "stall_prices", None),
-                                 getattr(client, "hover_price", None)):
+                                 getattr(client, "hover_price", None), getattr(client, "fusion", None)):
                         if part:
                             part.hide()
                     continue
@@ -2540,7 +2612,8 @@ class App:
                                                       getattr(client, "depot", None), getattr(client, "store", None),
                                                       getattr(client, "picture", None),
                                                       getattr(client, "stall_prices", None),
-                                                      getattr(client, "hover_price", None))
+                                                      getattr(client, "hover_price", None),
+                                                      getattr(client, "fusion", None))
                                if part)
                 for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
@@ -2550,6 +2623,15 @@ class App:
             if time.monotonic() - self.portrait_at >= 1.0:
                 self.portrait_at = time.monotonic()
                 self._look_at_characters()
+                try:
+                    self.wishlist.tick()         # (new listings of wished-for items; wishlist.py)
+                except Exception:
+                    log.exception("the wishlist failed")
+                if self.tab == "runs" and getattr(self, "runs_page", None) is not None:
+                    try:
+                        self.runs_page.refresh()     # (a run going: its clock)
+                    except Exception:
+                        log.debug("the run log page failed", exc_info=True)
         finally:
             if not self.closing:
                 self.root.after(next_poll(time.perf_counter() - started), self.poll)
@@ -2590,40 +2672,6 @@ class App:
         self.settings["dashboard_layout"] = LY.key_of(self.v_layout.get())
         self.save_settings()
         self.dashboard.refresh(force=True)
-
-    def _toggle_easter_egg(self):
-        self.settings["easter_egg"] = bool(self.v_easter.get())
-        self.save_settings()
-        if self.settings["easter_egg"]:
-            self._easter_hint()
-
-    def _easter_hint(self):
-        """Turned on: a hint where to find it (the sound itself stays a surprise)."""
-        win = tk.Toplevel(self.root)
-        win.title("Easter egg")
-        win.configure(bg=T.BG)
-        win.resizable(False, False)
-        body = tk.Frame(win, bg=T.BG, padx=20, pady=16)
-        body.pack()
-        T.label(body, EASTER_HINT, bg=T.BG, wraplength=380, justify="left").pack(anchor="w")
-        ok = ttk.Button(body, text="OK", style="Accent.TButton", command=win.destroy)
-        ok.pack(anchor="e", pady=(14, 0))
-        win.bind("<Return>", lambda e: win.destroy())
-        win.bind("<Escape>", lambda e: win.destroy())
-        win.transient(self.root)
-        win.update_idletasks()
-        x = self.root.winfo_rootx() + self.root.winfo_width() // 2 - win.winfo_reqwidth() // 2
-        y = self.root.winfo_rooty() + self.root.winfo_height() // 2 - win.winfo_reqheight() // 2
-        win.geometry(f"+{max(0, x)}+{max(0, y)}")
-        popups.dress(win, self)
-        ok.focus_set()
-        return win
-
-    def easter_egg(self, client):
-        """Every read of `client` (BuffOverlay.tick): the pipe when its character or demon died."""
-        if self.settings.get("easter_egg") and client.deaths.died(client):
-            log.info("%s: a death: the pipe", client.label())
-            self.pipe.play()
 
     # ------------------------------------------------------------ all overlays; notifications
 
@@ -2846,6 +2894,16 @@ class App:
         elif action == "focus" and client.buffs:
             name = client.buffs.focus.toggle()
             log.info("%s: focus target %s", client.label(), name or "cleared")
+        elif action == "run" and client.buffs:
+            run = client.buffs.run
+            if run.run is not None:
+                run.finish()
+            else:
+                run.start()
+            if getattr(self, "runs_page", None) is not None:
+                self.runs_page.refresh()
+        elif action == "fusion" and getattr(client, "fusion", None) is not None:
+            client.fusion.toggle()
         elif action == "hp_focus":
             s = self.char_settings(client.name)
             s["party_focus_hp"] = not s.get("party_focus_hp", False)
@@ -3219,6 +3277,7 @@ class App:
         self.item_guard.start()
         self.root.after(1500, self._ask_slots_at_start)
         self.root.after(2500, self._ask_about_last_run)
+        self.root.after(4000, self._whats_new)        # after an update: "This is new:" (whatsnew.py)
         self.root.after(REFRESH.get("poll_ms"), self.poll)
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
@@ -3237,6 +3296,17 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        if WN.pending(self.settings.get(WN.SEEN)) and self.tour is None:
+            self.root.after(800, self._whats_new)
+
+    def _whats_new(self):
+        """After an update: the "This is new:" tour, once the window shows (whatsnew.py)."""
+        try:
+            if self.root.state() in ("withdrawn", "iconic") or not self.root.winfo_viewable():
+                return                         # (in the tray: when it's opened)
+            WN.start(self)
+        except Exception:
+            log.exception("the what's new tour failed")
 
     def toggle_window(self):
         if self.root.state() in ("withdrawn", "iconic"):

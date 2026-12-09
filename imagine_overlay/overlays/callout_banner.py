@@ -27,7 +27,9 @@ class CalloutBanner(Floating):
         self.alerts = []          # [callouts.Alert], the newest first
 
     def enabled(self):
-        return bool(self.app.settings.get("callouts_on", True))
+        """The callouts' switch; banners of other features ("always": a party member down, low
+        supplies) show whatever it says."""
+        return bool(self.app.settings.get("callouts_on", True)) or any(a.rule.get("always") for a in self.alerts)
 
     def add(self, alert):
         self.alerts = [alert] + [a for a in self.alerts if a.key != alert.key]
