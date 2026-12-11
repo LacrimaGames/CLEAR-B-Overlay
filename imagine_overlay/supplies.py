@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from . import callouts as CO, theme as T, zones as Z
+from . import callouts as CO, theme as T, world, zones as Z
 from .bazaar import search
 from .buffs import sounds
 from .gear import _known_names
@@ -80,7 +80,7 @@ class SupplyBadge(Floating):
             return
         reads = self.overlay.client.reads
         try:
-            have = counts(reads.inventory())
+            have = counts(world.bag(self.overlay.client))
         except Exception:
             return
         before = {e.get("item") for e, _ in self.short} if self.have is not None else None

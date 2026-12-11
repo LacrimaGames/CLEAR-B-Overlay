@@ -5,35 +5,6 @@ publicly released yet, and anything may still change.
 
 ## Unreleased
 
-- **Run Log** (Tools, Run Log): what a dungeon run or a farming session brings in. While it runs,
-  a small overlay shows the time, the Macca, the loot's worth (each drop at its usual bazaar
-  price), the XP with about when you'll level, the total per hour and the last drops; when it
-  ends, a summary lists every drop, best first; the log keeps your runs and this week's totals.
-  A run starts when you enter a dungeon (or with **Start a farming run** / **Ctrl+R**).
-- **Supplies running low** (Overlays, General, Supplies): pick items and how many you want to
-  carry; a badge over the game lists what's short (*Repair Kit 3 / 10*), a chime plays when one
-  gets low, and entering a dungeon with too few shows a banner.
-- **When a party member dies** (Overlays, Party frames): their frame pulses red with *DOWN* until
-  they're revived, a banner says who, and a ping plays once per death. Optionally for their
-  demons too, and only in dungeons.
-- **Fusion Helper** (Tools, Fusion; over the game with **Ctrl+J**): search a demon for every pair
-  that fuses into it, green when you have both demons in your COMP, amber when you have one; its
-  special fusions and the plugins they need; or **What can I fuse?** with your COMP's demons at
-  their levels. The rules are MegaTen Player Tools' (BABEL).
-- **This is new:** after an update, the app goes through what's new: it opens each new setting, hotkey
-  or tool's tab and pulses a frame around it, with a few words on it. Next, Skip, and "Don't show this
-  again for this update's changes". Settings, Show what's new plays it again.
-- **Previews on every tool's page**: the tool at work, played in a loop on the page's right half (the
-  tools' real panels with made-up items; the game's windows as simple stand-ins), like the Overlays
-  tab's previews. The tool pages are laid out to make room for it.
-- **Quest Tracker** has its own tab under Tools (it was on the Dungeon Guide's page).
-- Run Log: **Wait [120] seconds before the run ends** (how long you can be out of the dungeon), and a
-  **Finish run now** button on the run overlay. Magnetite isn't counted as loot; "level in ~..." is left
-  out when it's over 100 hours away.
-- The ⚙ of the death recap, bag space, supplies and run overlays no longer has a Choose buffs button
-  (they don't show buffs).
-- The Tools tab's row of tools goes on a second line when the window is too narrow.
-- Removed the easter egg (the **Activate easter egg** checkbox and its sound).
 - **Wishlist** (Tools, Bazaar Checker, on the right): add items you're looking for, from a
   search box or with **Add to wishlist** in any price panel, each with an **At most** price (or
   none: any listing). When one goes on sale at that price or less, a popup over the game (with
@@ -42,6 +13,38 @@ publicly released yet, and anything may still change.
   instead. While you're in game with items on it, the prices are checked in the background, a
   lighter way than the price panels: once per round of the site's readings, without its sales
   files.
+- **Prices on another player's stall** (Tools, Bazaar Checker): on the stall's left, the prices
+  of the listing you point at: what this stall asks, the median, the cheapest in another stall (this one's own
+  listings never count) and where. **Find stall with best price** shows that stall on the map.
+- **Prices where you point** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
+  its own Inventory) or the Material Tank, a small label beside the window: the median of the
+  item you point at and what your stack is worth.
+- **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices where you
+  point): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
+  last 7 days it now gets one from those (the site's recent sales, downloaded with the prices and
+  only when they changed).
+- **Run Log** (Tools, Run Log): what a dungeon run or a farming session brings in. While it runs,
+  a small overlay shows the time, the Macca, the loot's worth (each drop at its usual bazaar
+  price), the XP with about when you'll level, the total per hour and the last drops; when it
+  ends, a summary lists every drop, best first; the log keeps your runs and this week's totals.
+  A run starts when you enter a dungeon (or with **Start a farming run** / **Ctrl+R**).
+- **Fusion Helper** (Tools, Fusion; over the game with **Ctrl+J**): search a demon for every pair
+  that fuses into it, green when you have both demons in your COMP, amber when you have one; its
+  special fusions and the plugins they need; or **What can I fuse?** with your COMP's demons at
+  their levels. The rules are MegaTen Player Tools' (BABEL).
+- **Death recap** (Overlays, General), like WoW's: when you die, what hit you in your last 15
+  seconds: who and which skill (with its element), the damage, your HP after each hit, heals in
+  green, and how far you were from what killed you. It goes when you're revived.
+- **Bag space** (Overlays, General): a small badge, *Bag 41 / 50  9 free*: orange with a chime at
+  5 free slots or fewer, red and blinking when the bag is full.
+- **Supplies running low** (Overlays, General, Supplies): pick items and how many you want to
+  carry; a badge over the game lists what's short (*Repair Kit 3 / 10*), a chime plays when one
+  gets low, and entering a dungeon with too few shows a banner.
+- **When a party member dies** (Overlays, Party frames): their frame pulses red with *DOWN* until
+  they're revived, a banner says who, and a ping plays once per death. Optionally for their
+  demons too, and only in dungeons.
+- **Distance to your target** (Overlays, Target frame): *↔ 38* by its HP percent, green within a
+  range you set, red past it. The focus target shows it too.
 - **Your items are protected even more**: should the game ever ask whether to discard an item
   (its *"... has been selected for disposal. Are you sure you want to discard this?"*) while the
   app is doing something, on any client, everything the app does in the games stops at once (a repair, Auto Mixing, a warp, a
@@ -53,24 +56,6 @@ publicly released yet, and anything may still change.
   under a millisecond), and the app looks about four times a second while a feature runs and for
   5 seconds after its last action. A question you open yourself while the app is idle is yours:
   nothing happens.
-- **Death recap** (Overlays, General), like WoW's: when you die, what hit you in your last 15
-  seconds: who and which skill (with its element), the damage, your HP after each hit, heals in
-  green, and how far you were from what killed you. It goes when you're revived.
-- **Bag space** (Overlays, General): a small badge, *Bag 41 / 50  9 free*: orange with a chime at
-  5 free slots or fewer, red and blinking when the bag is full.
-- **Distance to your target** (Overlays, Target frame): *↔ 38* by its HP percent, green within a
-  range you set, red past it. The focus target shows it too.
-- **Prices on another player's stall** (Tools, Bazaar Checker): on the stall's left, the prices
-  of the listing you point at: what this stall asks, the median, the cheapest in another stall (this one's own
-  listings never count) and where. **Find stall with best price** shows that stall on the map.
-- **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices where you
-  point): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
-  last 7 days it now gets one from those (the site's recent sales, downloaded with the prices and
-  only when they changed).
-- **Prices where you point** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
-  its own Inventory) or the Material Tank, a small label beside the window: the median of the
-  item you point at and what your stack is worth.
-
 - **What went wrong, and how to fix it**: when the Gear Swapper, Depository Setup, Repair All,
   the repair kits, Auto Mixing, adding a recipe, the Teleporter, Store in Tank or the UI Fixer
   stops, an orange popup over the game says what went wrong in plain words and the one thing to do
@@ -78,6 +63,34 @@ publicly released yet, and anything may still change.
   per run. It stays above the game until OK; Settings, When a feature stops turns these off (they
   say where, until you tick Don't show again). Popups over the game (this one, the red one, the
   repair kits question, the Store in Tank list) no longer slip behind the game when you click it.
+- **Error windows read plainly**: every one (a feature that stops, the item-loss guard, a sound file that
+  can't be used, a report not saved, the update check, three clients open) now has a headline that says
+  what came of it (*Farm set: 3 of 4 pieces on*), each piece or box that failed by name with one plain
+  sentence, and a **What to do** box. The program's own wording stays in the log for Debug reports.
+  **Don't show these** in the window turns them off (Settings, When a feature stops, turns them back on).
+- **This is new:** after an update, the app goes through what's new: it opens each new setting, hotkey
+  or tool's tab and pulses a frame around it, with a few words on it. Next, Skip, and "Don't show this
+  again for this update's changes". Settings, Show what's new plays it again.
+- **Previews on every tool's page**: the tool at work, played in a loop on the page's right half (the
+  tools' real panels with made-up items; the game's windows as simple stand-ins), like the Overlays
+  tab's previews. The tool pages are laid out to make room for it.
+
+### Changed
+
+- **Quest Tracker** has its own tab under Tools (it was on the Dungeon Guide's page).
+- Run Log: **Wait [120] seconds before the run ends** (how long you can be out of the dungeon), and a
+  **Finish run now** button on the run overlay. Magnetite isn't counted as loot; "level in ~..." is left
+  out when it's over 100 hours away.
+- Gear Swapper: when a piece of the set was moved to another box since the app last looked (it isn't
+  where it was, or isn't found at all), the popup says so instead of "Something unexpected happened",
+  and has a **Scan depository** button: it opens each box the game hasn't loaded yet once (as the gear
+  sets bar's Setup does), then puts the set on again.
+- The bag is read once for the bag space badge, the supplies badge and the Run Log together.
+- The Gear Swapper's and Run Log's previews use about a third of the CPU they did.
+- The ⚙ of the death recap, bag space, supplies and run overlays no longer has a Choose buffs button
+  (they don't show buffs).
+- The Tools tab's row of tools goes on a second line when the window is too narrow.
+- Removed the easter egg (the **Activate easter egg** checkbox and its sound).
 
 ### Fixed
 
@@ -87,6 +100,20 @@ publicly released yet, and anything may still change.
 - **Callouts' distances** (*IN RANGE: 85 away*, the "too close" callouts): measured on the ground
   both ways now. They took the height for one of the ground's directions, so they counted only
   east to west.
+- Run Log: switching to another character on the same client ends the run (that character's bag was
+  counted as drops), and re-entering the game counts nothing for that moment. The XP shows small gains
+  ("+0.04 %" instead of "+0.0 %"), and "—" for none. Runs logged before Magnetite was left out no
+  longer list it.
+- Store in Tank remembers the items you unticked after a restart (they were ticked again every time).
+- A party member who is still dead after a loading screen isn't announced a second time.
+- A party member is no longer announced as down when you start a dungeon or change zones. Only a
+  member loaded near you whose HP stays at 0 for about a second counts, and nobody is announced
+  in the first 5 seconds after a zone change or loading screen.
+- Wishlist: **At most** understands a decimal comma ("1,5m" is 1.5 million, not 15 million) and turns
+  down prices under 1 Macca. With both its popup and its sound off it no longer checks the prices.
+- A price file from the site in a shape this version can't read is never kept (it was kept, with its
+  ETag, until the site's file changed).
+- A closing game client no longer logs a death recap error.
 
 ## 1.20.0
 

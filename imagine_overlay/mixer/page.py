@@ -414,7 +414,7 @@ class MixerPage:
             problems = getattr(self.app, "problems", None)
             if problems is not None:
                 problems.show("mixing", client, [why],
-                              f"{done:,} mix{'es' if done != 1 else ''} done before it stopped." if done else "")
+                              f"Auto Mixing stopped after {done:,} mix{'es' if done != 1 else ''}" if done else "")
         self.stop_button.configure(state="disabled")
         self.close_bar()
         if done is None:

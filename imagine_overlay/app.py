@@ -105,7 +105,6 @@ GLOBAL_DEFAULTS = {
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "problem_popups": True,            # a feature that stops: why, and how to fix it, in a popup (problems.py)
-    "problem_popups_told": False,      # ... the first one said where to turn them off
     "refresh_speed": "normal",         # how often the overlays follow the game: slow, normal, fast (refresh.py)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
@@ -171,7 +170,6 @@ CHARACTER_DEFAULTS = {
     "buff_place": {},          # {"status ID": "bar" | "list" | "both"}: chosen by hand, over the rule
     "buff_watch_party": [], "buff_watch_target": [],   # watched on party members, on the target
     "list_enabled": True,      # the buff list (long buffs)
-    "list_split_on": True,     # a line between the timed buffs and those that are just on
     "list_switches": True,     # my switch skills that are on, as icons below them (switches.py)
     # Watched buffs that are off: shown "all", "none", or the "chosen" ones (buff_show_off)
     "off_you": "chosen", "off_partner": "chosen", "off_bar": "none", "off_party": "chosen", "off_target": "none",
@@ -241,6 +239,7 @@ CHARACTER_DEFAULTS = {
     # the run log (runs.py; Tools, Run Log)
     "run_log": True, "run_overlay": True, "run_summary": True, "run_position": [], "run_width": 270, "run_text": 9,
     "run_gap": 120,            # seconds out of the dungeons before a run ends (and its summary shows)
+    "tank_store_off": [],      # Store in Tank: the item IDs unticked in its list (store_button.py)
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
 
@@ -318,6 +317,11 @@ def percent(text, current):
     return max(0, min(DIGI_GEAR_MOST, value))
 
 
+def _whole(v):
+    """Whether `v` is a whole number (or its digits, as a hand-edited file may have it)."""
+    return (type(v) is int and v >= 0) or (isinstance(v, str) and v.strip().isdigit() and v.isascii())
+
+
 def _clean(key, value):
     """`value` for `key` with anything malformed dropped."""
     if key in ("classes", "classes_demon"):
@@ -326,6 +330,16 @@ def _clean(key, value):
         return value if value in OFF_MODES else "all"
     if key in CHOICES:
         return value if value in CHOICES[key] else next(iter(CHOICES[key]))
+    if key == "supplies":
+        return [{"item": int(e["item"]), "name": str(e.get("name") or ""), "want": max(0, int(e.get("want") or 0))}
+                for e in value if isinstance(e, dict) and _whole(e.get("item")) and _whole(e.get("want") or 0)]
+    if key == "wishlist":
+        return [{"item": int(e["item"]), "name": str(e.get("name") or ""),
+                 "at_most": int(e["at_most"]) if _whole(e.get("at_most")) and int(e["at_most"]) > 0 else None}
+                | ({"fresh": True} if e.get("fresh") else {})
+                for e in value if isinstance(e, dict) and _whole(e.get("item"))]
+    if key == "tank_store_off":
+        return list(dict.fromkeys(int(v) for v in value if _whole(v)))
     if key.startswith(("buff_watch_", "buff_hidden_", "buff_show_off")) or key == "cooldown_skills":
         return list(dict.fromkeys(v for v in value if type(v) is int and v > 0))
     if key == "digi_gear":
@@ -1532,7 +1546,7 @@ class App:
             return
         problem = sounds.check(path)
         if problem:
-            messagebox.showerror(APP_NAME, f"Can't use this file:\n\n{problem}", parent=self.root)
+            PROBLEMS.bad_sound(self, problem)
             return
         self._set_buff_sound(sid, path)
 
@@ -2234,7 +2248,12 @@ class App:
                     recorder = client.death_recorder = DR.Recorder()
                 had = recorder.recap is not None
                 self.casts.book.load(getattr(self.icons, "game_dir", None))
-                if recorder.look(client, self.casts.book) is not None or (had and recorder.recap is None):
+                try:
+                    looked = recorder.look(client, self.casts.book)
+                except M.ReadFailed as e:     # (the client closing, a read the game moved under: next time)
+                    log.debug("%s: death recap not read: %s", client.label(), e)
+                    continue
+                if looked is not None or (had and recorder.recap is None):
                     ov.recap.show()
         except Exception:
             log.exception("the death recap failed")
@@ -2302,7 +2321,7 @@ class App:
             return
         problem = sounds.check(path)
         if problem:
-            messagebox.showerror(APP_NAME, f"Can't use this file:\n\n{problem}", parent=self.root)
+            PROBLEMS.bad_sound(self, problem)
             return
         self.char_settings(self.current)[f"sound_{kind}"] = path
         self.save_settings()
@@ -2451,11 +2470,12 @@ class App:
         try:
             debug.show_in_folder(debug.save_report(self, error=error))
         except debug.NameLeft:
-            messagebox.showerror(APP_NAME, "The report wasn't saved: a character name couldn't be taken out "
-                                           "of it. Use Create debug dump (Settings) instead.", parent=self.root)
-        except Exception as e:
+            PROBLEMS.error(self, "The report wasn't saved", "A character name couldn't be taken out of it, and a "
+                           "report must never hold one.", "Use Create debug dump (Settings) instead.")
+        except Exception:
             log.exception("debug report failed")
-            messagebox.showerror(APP_NAME, f"The report couldn't be saved: {e}", parent=self.root)
+            PROBLEMS.error(self, "The report wasn't saved", "Something went wrong while it was written.",
+                           "Try Create debug dump (Settings) instead.")
 
     def _ask_slots_at_start(self):
         """Settings from before with more characters than places: ask to delete down to four."""
@@ -2527,7 +2547,9 @@ class App:
         if len(pids) > SL.SLOTS and not getattr(self, "third_warned", False):
             self.third_warned = True             # (once a run)
             log.info("%s game clients are open", len(pids))
-            self.root.after_idle(lambda: messagebox.showwarning(APP_NAME, SL.THIRD_CLIENT, parent=self.root))
+            self.root.after_idle(lambda: PROBLEMS.error(
+                self, "Three game clients are open", SL.THIRD_CLIENT.split(". ", 1)[-1],
+                "Close one of them: the app works with two of your characters at a time."))
         for pid in pids - set(self.clients):
             try:
                 self.clients[pid] = Client(self, pid)
@@ -3407,7 +3429,8 @@ class App:
                 return
             UpdateDialog(self, release)
         elif kind == "error":
-            messagebox.showerror(APP_NAME, f"Couldn't check for updates:\n\n{data[0]}", parent=self.root)
+            PROBLEMS.error(self, "Couldn't check for updates", "The update server couldn't be reached.",
+                           "Check your internet connection, then press Check now again (Settings).")
         elif self.dialog is not None:        # download progress for the open update dialog
             self.dialog.event(kind, *data)
 

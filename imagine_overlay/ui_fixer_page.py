@@ -205,7 +205,7 @@ class UiFixerPage:
                     self.say(text, T.RED if failed else T.GREEN)
                     # (what went wrong and how to fix it, over the game: each box's reason, and the
                     # run's own stop; none when you stopped it)
-                    reasons = [why if i is None else f"box {i + 1}: {why}" for i, why in data
+                    reasons = [why if i is None else (f"Box {i + 1}", why) for i, why in data
                                if why and not why.endswith("fixed") and why != "already right"
                                and why != "stopped"]
                     if reasons and getattr(self.app, "problems", None) is not None:

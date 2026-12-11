@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, callouts as CO, theme as T
+from . import APP_NAME, callouts as CO, problems, theme as T
 from .buffs import sounds
 
 log = logging.getLogger("callouts")
@@ -219,7 +219,7 @@ class CalloutsPage:
             return
         problem = sounds.check(path)
         if problem:
-            messagebox.showerror(APP_NAME, f"Can't use this file:\n\n{problem}", parent=self.app.root)
+            problems.bad_sound(self.app, problem)
             return
         self.v["file"].set(path)
 

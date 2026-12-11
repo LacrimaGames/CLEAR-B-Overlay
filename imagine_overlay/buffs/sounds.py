@@ -79,7 +79,8 @@ def check(file):
             if w.getnframes() / w.getframerate() > 15:
                 return "the sound is over 15 seconds long; alerts should be short"
     except (wave.Error, EOFError, OSError) as e:
-        return f"it isn't a WAV sound Windows can play ({e})"
+        log.info("sound %s can't be used: %s", file, e)
+        return "it isn't a WAV sound Windows can play"
     return None
 
 

@@ -75,59 +75,181 @@ class EveryStopExplained(unittest.TestCase):
 
 
 class OnePopupPerRun(unittest.TestCase):
-    def shown(self, feature, messages, detail=""):
+    COVERED = "not taken out: a window's title bar is covered: move the depository's windows apart"
+
+    def shown(self, feature, messages, headline=""):
         problems = P.Problems(types.SimpleNamespace())
         drawn = []
-        with mock.patch.object(problems, "_draw", lambda *a: drawn.append(a)):
-            problems.show(feature, types.SimpleNamespace(label=lambda: "Hero"), messages, detail)
+        with mock.patch.object(problems, "_draw", lambda *a, **k: drawn.append(a)):
+            problems.show(feature, types.SimpleNamespace(label=lambda: "Hero"), messages, headline)
         return drawn
 
-    def test_the_same_reason_once(self):
-        covered = "not taken out: a window's title bar is covered: move the depository's windows apart"
-        drawn = self.shown("gear", [covered] * 5, "Set: 5 of 5 pieces not put on.")
+    def test_the_same_reason_once_with_its_items_named_together(self):
+        drawn = self.shown("gear", [("Steel Helm", self.COVERED), ("Iron Gauntlets", self.COVERED), self.COVERED],
+                           "Farm set: 2 of 4 pieces on")
         self.assertEqual(len(drawn), 1)
-        feature, _, who, items, more, detail, first = drawn[0]
-        self.assertEqual((feature, who, len(items), more), ("gear", "Hero", 1, 1 - P.MOST_SHOWN))
-        self.assertEqual(detail, "Set: 5 of 5 pieces not put on.")
+        feature, _, who, items, more, headline = drawn[0]
+        self.assertEqual((feature, who, len(items), more, headline),
+                         ("gear", "Hero", 1, 1 - P.MOST_SHOWN, "Farm set: 2 of 4 pieces on"))
+        self.assertEqual(items[0][1], "Steel Helm, Iron Gauntlets")
+        self.assertEqual(self.shown("repair", ["timed out"])[0][5], P.HEADLINES["repair"])
 
-    def test_the_setting_and_the_note_till_dont_show_again(self):
+    def test_the_card_reads_plainly(self):
+        """A headline, each item by name with one sentence, one "What to do" box (each fix once);
+        never the code's own words (those stay in the log)."""
+        problems = P.Problems(types.SimpleNamespace(settings={}))
+        cards = []
+        with mock.patch.object(P, "card", lambda *a, **k: cards.append((a, k))):
+            problems.show("gear", types.SimpleNamespace(label=lambda: "Hero"),
+                          [("Steel Helm", self.COVERED), ("Iron Gauntlets", "it didn't come into the bag"),
+                           ("Gold Ring", self.COVERED)], "Farm set: 1 of 4 pieces on")
+        (app, headline, sub, items, todo), k = cards[0]
+        self.assertEqual((headline, sub), ("Farm set: 1 of 4 pieces on", "Gear Swapper · Hero"))
+        self.assertEqual([name for name, _ in items], ["Steel Helm, Gold Ring", "Iron Gauntlets"])
+        self.assertEqual(len(todo), 2)
+        shown = " ".join([headline, sub, *(t for _, t in items), *todo])
+        self.assertNotIn("not taken out", shown)
+        self.assertNotIn("WHAT WENT WRONG", shown)
+        self.assertEqual([b[0] for b in k["buttons"]], ["OK"])
+        self.assertEqual(k["check"][0], P.DONT_SHOW)
+
+    def test_dont_show_these_turns_them_off(self):
         saved = []
-        app = types.SimpleNamespace(settings={"problem_popups": True, "problem_popups_told": False},
-                                    save_settings=lambda: saved.append(dict(app.settings)))
+        app = types.SimpleNamespace(settings={"problem_popups": True},
+                                    save_settings=lambda: saved.append(dict(app.settings)),
+                                    v_problem_popups=mock.Mock())
         problems = P.Problems(app)
         drawn = []
-        with mock.patch.object(problems, "_draw", lambda *a: drawn.append(a)):
+        with mock.patch.object(problems, "_draw", lambda *a, **k: drawn.append(a)):
             problems.show("store", None, ["timed out waiting for the tank"])
+            self.assertEqual(problems.dont_show(True), P.TURNED_OFF)     # (ticked in the popup)
             problems.show("store", None, ["timed out waiting for the tank"])
-            problems.dont_tell_again(True)                          # ("Don't show again" ticked)
-            problems.show("store", None, ["timed out waiting for the tank"])
-            app.settings["problem_popups"] = False                  # (Settings: turned off)
-            problems.show("store", None, ["timed out waiting for the tank"])
-        self.assertEqual([a[-1] for a in drawn], [True, True, False])   # (the note: till ticked)
-        self.assertEqual(len(saved), 1)
-        self.assertTrue(saved[0]["problem_popups_told"])
-        self.assertIn(P.SETTING_SECTION, P.TOLD_TEXT)
+        self.assertEqual(len(drawn), 1)
+        self.assertEqual(saved, [{"problem_popups": False}])
+        app.v_problem_popups.set.assert_called_with(False)                 # (Settings' tick too)
+        self.assertEqual(problems.dont_show(False), "")
+        self.assertTrue(app.settings["problem_popups"])
+        self.assertIn(P.SETTING_SECTION, P.TURNED_OFF)
 
     def test_none_for_the_discard_guard_or_nothing(self):
         self.assertEqual(self.shown("gear", [S.LOSS_MESSAGE]), [])
         self.assertEqual(self.shown("gear", []), [])
 
-    def test_the_gear_swap_leaves_out_what_you_cancelled(self):
+    def test_the_gear_swap_names_its_pieces_and_leaves_out_what_you_cancelled(self):
         from imagine_overlay import equip as E, equip_page as EP
         page = EP.GearPage.__new__(EP.GearPage)
         seen = []
-        page.app = types.SimpleNamespace(problems=types.SimpleNamespace(show=lambda *a: seen.append(a)))
-        piece = types.SimpleNamespace(status=E.BOX)
-        page._problems("gear", None, "Set", [(piece, "cancelled")])
+        page.app = types.SimpleNamespace(problems=types.SimpleNamespace(show=lambda *a, **k: seen.append(a)))
+        piece = types.SimpleNamespace(status=E.BOX, item=1234)
+        page._problems("gear", None, "Farm set", [(piece, "cancelled")])
         self.assertEqual(seen, [])
-        page._problems("gear", None, "Set", [(piece, "it didn't come into the bag"), (piece, None)])
-        self.assertEqual(seen[0][2], ["it didn't come into the bag"])
-        self.assertEqual(seen[0][3], "Set: 1 of 2 pieces not put on.")
+        with mock.patch.object(EP, "item_name", lambda item: "Steel Helm"):
+            page._problems("gear", None, "Farm set", [(piece, "it didn't come into the bag"), (piece, None),
+                                                      (piece, None)])
+        self.assertEqual(seen[0][2], [("Steel Helm", "it didn't come into the bag")])
+        self.assertEqual(seen[0][3], "Farm set: 2 of 3 pieces on")
+        page._problems("gear", None, "Farm set", [(piece, "it didn't come into the bag")])
+        self.assertEqual(seen[1][3], "Farm set wasn't put on")
 
     def test_mixing_tells_a_stop_from_the_normal_end(self):
         from imagine_overlay.mixer import core
         self.assertIsInstance(core.Stopped("the inventory is full"), str)
         self.assertEqual(core.Stopped("x"), "x")
+
+
+class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
+    """A set's piece moved to another box since the app last looked: the popup says so and offers
+    Scan depository (the depository setup), which then puts the set on again."""
+    MOVED = ["not in box Gear any more (moved since you last opened it)",
+             "not in your bag, depository or bazaar",
+             "not in your bag or bazaar; if it's in a depository box, open that box once (and the Bazaar Post, "
+             "if it still isn't found)"]
+
+    def test_every_note_of_the_plan_explained(self):
+        from imagine_overlay import equip as E
+        for note in ("in your bazaar: take it out first", "no free slot in your bag", *self.MOVED[1:]):
+            self.assertNotEqual(P.explain("gear", note).kind, "other", note)
+        self.assertIn("bazaar", P.explain("gear", "in your bazaar: take it out first").what)
+        self.assertIn("free slot", P.explain("gear", "no free slot in your bag").what)
+        self.assertTrue(E.POSTED and E.MISSING)
+
+    def shown(self, messages, actions=None):
+        problems = P.Problems(types.SimpleNamespace())
+        drawn = []
+        with mock.patch.object(problems, "_draw", lambda *a, **k: drawn.append((a, k))):
+            problems.show("gear", None, messages, "Set: 1 of 3 pieces not put on.", actions=actions)
+        return drawn
+
+    def test_explained_with_the_scan(self):
+        for text in self.MOVED:
+            e = P.explain("gear", text)
+            self.assertEqual((e.kind, e.action, e.fix), ("game", P.SCAN, P.SCAN_FIX), text)
+            self.assertTrue(e.no_action and "{" not in e.no_action, text)
+        self.assertIn("box Gear", P.explain("gear", self.MOVED[0]).what)
+
+    def test_the_button_when_offered(self):
+        scanned = []
+        (args, extra), = self.shown([self.MOVED[1], "it didn't come into the bag"], {P.SCAN: lambda: scanned.append(1)})
+        label, do = extra["action"]
+        self.assertEqual(label, "Scan depository")
+        self.assertEqual(args[3][0][0].fix, P.SCAN_FIX)
+        problems = P.Problems(types.SimpleNamespace())
+        problems.act(do)                                    # (pressed: the popup closes, the scan starts)
+        self.assertEqual(scanned, [1])
+
+    def test_the_other_fix_when_not_offered(self):
+        (args, extra), = self.shown([self.MOVED[1]])
+        self.assertEqual(extra, {})
+        self.assertNotIn("Scan depository", args[3][0][0].fix)
+        self.assertIn("another character", args[3][0][0].fix)
+        self.assertEqual(self.shown(["box Gear didn't open: open it yourself"], {P.SCAN: print})[0][1], {})
+
+    def page(self, loaded=(True, False)):
+        from imagine_overlay import equip_page as EP
+        page = EP.GearPage.__new__(EP.GearPage)
+        page.seen = []
+        page.app = types.SimpleNamespace(problems=types.SimpleNamespace(show=lambda *a, **k: page.seen.append((a, k))))
+        page.running = page.running_set = page.notify = None
+        page.equip_button = types.SimpleNamespace(state=lambda *a: None)
+        page._read = lambda client: None
+        page._say = lambda text: None
+        post = types.SimpleNamespace(boxes_state=lambda: (None, list(loaded)))
+        client = types.SimpleNamespace(prices=types.SimpleNamespace(post=post), label=lambda: "Hero", pid=1)
+        return page, client
+
+    def test_offered_while_a_box_isnt_loaded(self):
+        from imagine_overlay import equip as E
+        piece = types.SimpleNamespace(status=E.MISSING)
+        s = {"name": "Set", "pieces": []}
+        for loaded, offered in (((True, False), True), ((True, True), False)):
+            page, client = self.page(loaded)
+            page._problems("gear", client, "Set", [(piece, self.MOVED[1])], (client, s, None))
+            self.assertEqual(P.SCAN in page.seen[0][1].get("actions", {}), offered, loaded)
+
+    def test_scan_then_the_set_put_on_again(self):
+        from imagine_overlay import equip_page as EP
+        page, client = self.page()
+        s, said = {"name": "Set", "pieces": []}, []
+        equipped = []
+        page.equip = lambda *a: equipped.append(a)
+
+        def setup(c, notify):                               # (the setup started)
+            page.running, page.running_set = c, EP.SETUP
+        page.setup_depository = setup
+        page.scan_then_equip(client, s, lambda text, failed=False: said.append(text))
+        page._setup_done(client, (10, []))
+        self.assertEqual([a[:2] for a in equipped], [(client, s)])
+        # (a box that didn't open, or cancelled: not put on; the setup's own popup says why)
+        equipped.clear()
+        page.scan_then_equip(client, s)
+        page._setup_done(client, (9, [(4, "it didn't open")]))
+        page.scan_then_equip(client, s)
+        page._setup_done(client, (0, [(None, "cancelled")]))
+        self.assertEqual(equipped, [])
+        # (the setup didn't start: busy, or still finding the depository: nothing waits for it)
+        page.setup_depository = lambda c, notify: None
+        page.scan_then_equip(client, s)
+        self.assertNotIn("then_equip", page.__dict__)
 
 
 if __name__ == "__main__":

@@ -155,6 +155,7 @@ class Preview:
     cursor, `clicks` [seconds] shows a click where it is then."""
 
     LOOP = 12.0
+    FRAME_MS = 0                    # redrawn at most this often (and right after a step); 0: every frame
     TEXT = ""
 
     def __init__(self, app, parent, text=None):
@@ -174,6 +175,7 @@ class Preview:
         self.built = self.broken = False
         self.job, self.hidden = None, True
         self.t0, self.ran = 0.0, set()
+        self.drawn_at = -1e9
         self.w = W                     # as wide as the page has room for (at most W)
         self.scene.after(400, self._tick)
 
@@ -205,14 +207,18 @@ class Preview:
         now = time.monotonic()
         if self.hidden or now - self.t0 >= self.LOOP:
             self.hidden = False
-            self.t0, self.ran = now, set()
+            self.t0, self.ran, self.drawn_at = now, set(), -1e9
             self._safe(self.reset, True)
         t = now - self.t0
+        stepped = False
         for i, (at, fn) in enumerate(self.script):
             if at <= t and i not in self.ran:
                 self.ran.add(i)
                 self._safe(fn, True)
-        self._safe(lambda: self.frame(t))
+                stepped = True
+        if stepped or now - self.drawn_at >= self.FRAME_MS / 1000:
+            self.drawn_at = now
+            self._safe(lambda: self.frame(t))
         self._safe(lambda: self._cursor(t))
         self.job = self.scene.after(EVERY_MS, self._tick)
 
@@ -361,6 +367,7 @@ PILLOW_SHOT = 2059
 class GearPreview(Preview):
     TEXT = "One click on a set (on the bar over the game, or Equip set here) and its pieces go on, one by one."
     LOOP = 11.0
+    FRAME_MS = 250
     SLOTS = (("Head", ("Helmet", "Hat", "Crown", "Mask", "Cap")), ("Body", ("Armor", "Coat", "Jacket", "Gusoku")),
              ("Arms", ("Gloves", "Gauntlet", "Armguard")), ("Legs", ("Pants", "Leggings", "Greaves")),
              ("Feet", ("Boots", "Shoes")), ("Weapon", ("Sword", "Blade", "Katana")), ("Ring", ("Ring",)),
@@ -901,6 +908,7 @@ RUN_DROPS = (7546, 21488, 7559)
 class RunPreview(Preview):
     TEXT = "A run counts what it brings in while it goes; when it ends (or with Finish run now), its summary."
     LOOP = 17.0
+    FRAME_MS = 250
 
     def build(self):
         from . import runs as RU

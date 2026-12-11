@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import ready as R
-from . import depot_memory as DM, enchants, equip as E, safety as S, theme as T
+from . import depot_memory as DM, enchants, equip as E, problems as P, safety as S, theme as T
 from .gear import _known_names
 
 log = logging.getLogger("equip")
@@ -516,6 +516,7 @@ class GearPage:
         self.stopping = stop = threading.Event()
         self.running_set = s["name"]
         self.notify = notify
+        self.run_args = (client, s, notify)      # (the popup's Scan depository puts it on again)
         self.equip_button.state(["disabled"])
         names = [self.box_name(b, client.name) for b in range(10)]
         q, pid, worn_reader = self.q, client.pid, self.worn[client.pid]
@@ -663,7 +664,28 @@ class GearPage:
         log.info("%s: depository setup", client.label())
         threading.Thread(target=work, name="depository setup", daemon=True).start()
 
+    def can_scan(self, client):
+        """Whether the depository setup can show more of `client`'s boxes: one the game hasn't
+        loaded this session (where a moved piece may be), or it can't tell."""
+        post = getattr(getattr(client, "prices", None), "post", None)
+        if post is None:
+            return False
+        try:
+            _, loaded = post.boxes_state()
+        except Exception:
+            return True
+        return loaded is None or not all(loaded)
+
+    def scan_then_equip(self, client, s, notify=None):
+        """The problem popup's Scan depository: the depository setup (every box the game hasn't
+        loaded opened once), then set `s` put on again with where its pieces are now."""
+        notify = notify or (lambda text, failed=False: self._say(text))
+        self.setup_depository(client, notify)
+        if self.running is client and self.running_set == SETUP:          # (started)
+            self.then_equip = (client, s, notify)
+
     def _setup_done(self, client, result):
+        then = self.__dict__.pop("then_equip", None)
         self.running, self.running_set = None, None
         self.equip_button.state(["!disabled"])
         self.__dict__.get("ready_cache", {}).pop(getattr(client, "pid", None), None)
@@ -683,21 +705,43 @@ class GearPage:
         if self.notify:
             self.notify(status, bool(failed))
             self.notify = None
-        self._problems("setup", client, None, [(None, why) for _, why in failed])
+        self._problems("setup", client, None, [(box, why) for box, why in failed])
+        if then is not None and not failed and then[0] is client:
+            log.info("%s: the boxes scanned: %s put on again", client.label(), then[1]["name"])
+            self.equip(*then)
 
-    def _problems(self, feature, client, name, report):
+    def _problems(self, feature, client, name, report, again=None):
         """A popup over the game for what a run couldn't do (each reason once, with its fix);
-        none for pieces you cancelled."""
-        reasons = [why for _, why in report if why and why != "cancelled"]
+        none for pieces you cancelled. `again`: (client, set, notify) of the run, for the popup's
+        Scan depository (offered while a box the game hasn't loaded may hold a moved piece)."""
+        reasons = [(self._named(feature, client, x), why) for x, why in report if why and why != "cancelled"]
         if not reasons:
             return
-        detail = ""
+        headline = ""
         if feature == "gear":
-            tried = [p for p, why in report if getattr(p, "status", None) != E.WORN]
-            detail = f"{name or 'The set'}: {len(reasons)} of {len(tried) or len(reasons)} pieces not put on."
+            on = sum(1 for _, why in report if not why)
+            title = name or "The set"
+            headline = f"{title}: {on} of {len(report)} pieces on" if on else f"{title} wasn't put on"
+        elif feature == "setup":
+            stopped = any(x is None for x, _ in report)
+            boxes = f"{len(reasons)} box{'es' if len(reasons) != 1 else ''}"
+            headline = "The depository scan stopped" if stopped else f"The depository scan: {boxes} not opened"
         problems = getattr(self.app, "problems", None)
-        if problems is not None:
-            problems.show(feature, client, reasons, detail)
+        if problems is None:
+            return
+        if again is not None and self.can_scan(client):
+            problems.show(feature, client, reasons, headline, actions={P.SCAN: lambda: self.scan_then_equip(*again)})
+        else:
+            problems.show(feature, client, reasons, headline)
+
+    def _named(self, feature, client, what):
+        """The name the popup gives a run's failed piece (gear: the Planned piece) or box (setup:
+        its number), "" if none."""
+        if feature == "setup" and isinstance(what, int):
+            who = getattr(client, "name", None)
+            return self.box_name(what, who) if who else f"Box {what + 1}"
+        item = getattr(what, "item", None)
+        return item_name(item) if item else ""
 
     def cancel(self):
         """Cancel the run under way: it stops before its next step (a drag under way still lets go
@@ -731,7 +775,7 @@ class GearPage:
                         status = result(name or "The set", data[0])
                         self.notify(status, status.kind == E.FAILED)
                         self.notify = None
-                    self._problems("gear", client, name, data[0])
+                    self._problems("gear", client, name, data[0], self.__dict__.pop("run_args", None))
         except queue.Empty:
             pass
         if self.app.tab == "gear":

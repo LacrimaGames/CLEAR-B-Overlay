@@ -30,6 +30,17 @@ def overlay(settings=None, zone=10101):
                                  party=types.SimpleNamespace(enabled=lambda: True))
 
 
+def settled(d, now=0.0):
+    """`d` past the start's settling (its zone read once, SETTLE seconds ago)."""
+    d.feed([], now=now - PD.SETTLE - 1)
+    return d
+
+
+def dies(d, members, now=100.0):
+    """Feed `members` (one of them at 0 HP) for CONFIRM seconds: [(unit)] newly down."""
+    return d.feed(members, now=now) + d.feed(members, now=now + PD.CONFIRM)
+
+
 class PartyDown(unittest.TestCase):
     def setUp(self):
         self.played = []
@@ -38,46 +49,85 @@ class PartyDown(unittest.TestCase):
         self.addCleanup(setattr, PD.sounds, "play", real)
 
     def members(self, hp=100, demon_hp=50):
-        demon = Unit(11, "Pixie", hp=demon_hp, max_hp=50)
-        return [Unit(1, "Ally", hp=300, max_hp=300), Unit(2, "Friend", hp=hp, max_hp=100, demon=demon)]
+        demon = Unit(11, "Pixie", hp=demon_hp, max_hp=50, record=0x110)
+        return [Unit(1, "Ally", hp=300, max_hp=300, record=0x100),
+                Unit(2, "Friend", hp=hp, max_hp=100, demon=demon, record=0x200)]
 
     def test_down_is_hp_0_with_a_maximum(self):
-        self.assertTrue(PD.is_down(Unit(1, "a", hp=0, max_hp=10)))
-        self.assertFalse(PD.is_down(Unit(1, "a", hp=0, max_hp=0)))       # (offline: nothing known)
-        self.assertFalse(PD.is_down(Unit(1, "a", hp=None, max_hp=10)))
-        self.assertFalse(PD.is_down(Unit(1, "a", hp=5, max_hp=10)))
+        self.assertTrue(PD.is_down(Unit(1, "a", hp=0, max_hp=10, record=1)))
+        self.assertFalse(PD.is_down(Unit(1, "a", hp=0, max_hp=0, record=1)))    # (offline: nothing known)
+        self.assertFalse(PD.is_down(Unit(1, "a", hp=None, max_hp=10, record=1)))
+        self.assertFalse(PD.is_down(Unit(1, "a", hp=5, max_hp=10, record=1)))
+        # the party list's numbers alone (loading, in another zone, out of reach): not known
+        self.assertFalse(PD.is_down(Unit(1, "a", hp=0, max_hp=10)))
 
     def test_told_once_per_death(self):
         ov = overlay()
-        d = PD.PartyDown(ov)
-        self.assertEqual(d.feed(self.members()), [])
-        self.assertEqual([u.name for u in d.feed(self.members(hp=0))], ["Friend"])
-        self.assertEqual(d.feed(self.members(hp=0)), [])                 # still down: not again
+        d = settled(PD.PartyDown(ov))
+        self.assertEqual(d.feed(self.members(), now=10), [])
+        self.assertEqual(d.feed(self.members(hp=0), now=11), [])         # 0 HP just now: not yet
+        self.assertEqual([u.name for u in d.feed(self.members(hp=0), now=11 + PD.CONFIRM)], ["Friend"])
+        self.assertEqual(d.feed(self.members(hp=0), now=13), [])         # still down: not again
         self.assertEqual((len(ov.callouts.alerts), self.played), (1, ["down"]))
         self.assertTrue(ov.callouts.alerts[0].rule["always"])            # (shows with the callouts off)
         self.assertEqual(ov.callouts.alerts[0].title, "Friend is down")
         self.assertTrue(d.pulsing(self.members()[1]))
-        d.feed(self.members(hp=40))                                      # revived
+        d.feed(self.members(hp=40), now=14)                              # revived
         self.assertFalse(d.pulsing(self.members()[1]))
-        d.feed(self.members(hp=0))                                       # died again: told again
+        dies(d, self.members(hp=0), now=15)                              # died again: told again
         self.assertEqual(len(ov.callouts.alerts), 2)
 
+    def test_a_blip_of_0_isnt_a_death(self):
+        d = settled(PD.PartyDown(overlay()))
+        self.assertEqual(d.feed(self.members(hp=0), now=10), [])
+        self.assertEqual(d.feed(self.members(hp=80), now=10.5), [])      # (a read as they loaded)
+        self.assertEqual(d.feed(self.members(hp=0), now=11), [])         # 0 again: counted anew
+        self.assertFalse(d.pulsing(self.members()[1]))
+
+    def test_the_party_lists_numbers_alone_arent_a_death(self):
+        d = settled(PD.PartyDown(overlay()))
+        far = [Unit(2, "Friend", hp=0, max_hp=100)]                      # (no record: loading, elsewhere)
+        self.assertEqual(dies(d, far) + dies(d, far, now=200), [])
+
+    def test_nobody_told_about_while_the_zone_settles(self):
+        zone = {"now": 10101}
+        ov = overlay()
+        ov.client.reads.zone = lambda: zone["now"]
+        d = settled(PD.PartyDown(ov), now=10)
+        zone["now"] = Z.DUNGEON_FROM * 10000 + 101                       # into a dungeon
+        self.assertEqual(dies(d, self.members(hp=0), now=10), [])        # (still loading in)
+        self.assertEqual(d.feed(self.members(hp=0), now=12), [])
+        self.assertFalse(d.pulsing(self.members()[1]))
+        # still down once it has settled: told then
+        self.assertEqual([u.name for u in d.feed(self.members(hp=0), now=10 + PD.SETTLE)], ["Friend"])
+
+    def test_a_loading_screen_settles_too(self):
+        zone = {"now": 10101}
+        ov = overlay()
+        ov.client.reads.zone = lambda: zone["now"]
+        d = settled(PD.PartyDown(ov), now=10)
+        zone["now"] = None                                               # (zone not read: loading)
+        self.assertEqual(dies(d, self.members(hp=0), now=10), [])
+        zone["now"] = 10101                                              # back in the same zone
+        self.assertEqual(d.feed(self.members(hp=0), now=12), [])
+        self.assertEqual(len(d.feed(self.members(hp=0), now=12 + PD.SETTLE)), 1)
+
     def test_demons_only_when_asked(self):
-        d = PD.PartyDown(overlay())
-        self.assertEqual(d.feed(self.members(demon_hp=0)), [])
-        d = PD.PartyDown(overlay({"down_demons": True}))
-        self.assertEqual([u.name for u in d.feed(self.members(demon_hp=0))], ["Pixie"])
+        d = settled(PD.PartyDown(overlay()))
+        self.assertEqual(dies(d, self.members(demon_hp=0)), [])
+        d = settled(PD.PartyDown(overlay({"down_demons": True})))
+        self.assertEqual([u.name for u in dies(d, self.members(demon_hp=0))], ["Pixie"])
 
     def test_only_in_a_dungeon(self):
-        d = PD.PartyDown(overlay({"down_dungeon_only": True}, zone=10101))
-        self.assertEqual(d.feed(self.members(hp=0)), [])
-        d = PD.PartyDown(overlay({"down_dungeon_only": True}, zone=Z.DUNGEON_FROM * 10000 + 101))
-        self.assertEqual(len(d.feed(self.members(hp=0))), 1)
+        d = settled(PD.PartyDown(overlay({"down_dungeon_only": True}, zone=10101)))
+        self.assertEqual(dies(d, self.members(hp=0)), [])
+        d = settled(PD.PartyDown(overlay({"down_dungeon_only": True}, zone=Z.DUNGEON_FROM * 10000 + 101)))
+        self.assertEqual(len(dies(d, self.members(hp=0))), 1)
 
     def test_switched_off(self):
         ov = overlay({"down_banner": False, "down_sound": False, "down_pulse": False})
-        d = PD.PartyDown(ov)
-        d.feed(self.members(hp=0))
+        d = settled(PD.PartyDown(ov))
+        dies(d, self.members(hp=0))
         self.assertEqual((ov.callouts.alerts, self.played, d.pulsing(self.members()[1])), ([], [], False))
 
     def test_the_banner_shows_its_own_with_the_callouts_off(self):
@@ -90,7 +140,18 @@ class PartyDown(unittest.TestCase):
         self.assertTrue(b.enabled())
 
 
+def fresh_bag_reads(test):
+    """Every read of the bag made anew (these tests change the bag between reads at once)."""
+    from imagine_overlay import world
+    real = world.BAG_SHARED
+    world.BAG_SHARED = 0
+    test.addCleanup(setattr, world, "BAG_SHARED", real)
+
+
 class Supplies(unittest.TestCase):
+    def setUp(self):
+        fresh_bag_reads(self)
+
     def test_counted_over_the_stacks(self):
         self.assertEqual(SU.counts({0: (339, 3), 4: (339, 2), 7: (106, 1)}), {339: 5, 106: 1})
 
@@ -142,6 +203,9 @@ class Market:
 
 
 class Runs(unittest.TestCase):
+    def setUp(self):
+        fresh_bag_reads(self)
+
     def test_what_came_in_counts(self):
         run = RU.Run("Hero", "Abaddon", {1: 2, RU.MACCA: 100, 5: 3}, (97, 10, 100), now=0)
         run.feed({1: 5, RU.MACCA: 600, RU.MACCA_NOTE: 1, 5: 1}, (97, 30, 100))       # a potion used: not loot

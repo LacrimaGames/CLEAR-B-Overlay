@@ -13,6 +13,7 @@ internal readers, so a bundle update can change them; every reader here fails so
 """
 import logging
 import struct
+import time
 from dataclasses import dataclass, field
 
 log = logging.getLogger("world")
@@ -104,15 +105,22 @@ def xp(client):
         return None
 
 
-def hp_of(client, eid):
-    """Just the HP of entity `eid` (None if it can't be read): much cheaper than entity()."""
-    base = _record(client.reads, eid)
-    if base is None:
-        return None
+BAG_SHARED = 1.0            # seconds a read of the bag serves every overlay that wants one
+
+
+def bag(client, now=None):
+    """client.reads.inventory(), read once for all that want it within BAG_SHARED seconds (the bag
+    space badge, the supplies badge, the run log). Don't change what it returns: it is shared."""
+    now = time.monotonic() if now is None else now
+    kept = getattr(client, "bag_read", None)
+    if kept is not None and kept[2] is client.reads and 0 <= now - kept[0] < BAG_SHARED:
+        return kept[1]
+    held = client.reads.inventory()
     try:
-        return struct.unpack("<i", client.mem.read(base + HP_AT, 4))[0]
-    except Exception:
-        return None
+        client.bag_read = (now, held, client.reads)
+    except AttributeError:
+        pass
+    return held
 
 
 def target(client):

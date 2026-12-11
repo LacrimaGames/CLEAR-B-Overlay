@@ -2565,3 +2565,181 @@ class FixerReader(FixerInput):
     open_settings = set_name = set_color = press_settings_button = close_settings = _no
     open_box = open_box_at = close_open_box = close_all = close_depository = close_boxes = arrange = _no
     close_box_window = _no
+
+
+# ---------------------------------------------------------------- Restock (a separate program)
+# CLEAR-B Restock buys one item, round after round, from a vendor's Buy list that the player
+# opened (talked to the vendor, picked Buy, clicked the item). It never talks to anyone and never
+# picks a menu choice, so no other choice of a vendor's can ever be reached. Its clicks, all
+# single left clicks:
+#   - on the Buy list's own Buy button (captioned exactly "Buy", the leftmost of its row), in the
+#     very Buy list the player picked the item in: it opens the amount window for the next round;
+#   - on an entry of that Buy list, the very one the player clicked (only to select it again,
+#     should the Buy button be greyed out);
+#   - on the amount window's keys (its keypad) and its Confirm and Close buttons (AMOUNT_CLASS),
+#     and only while that window shows the item picked, its two buttons are captioned exactly
+#     "Confirm" | "Close", AND the Buy list it was opened from is still open with its own row of
+#     buttons exactly Buy | Preview | Send Present | View Inventory | Details | Close (a vendor's
+#     Buy list, nothing else: the game uses the amount window elsewhere too).
+# No keys, no drags, no held buttons, nothing in the inventory window.
+
+RESTOCK_GAME_READS = GAME_READS | {"inventory_slots"}
+RESTOCK_ENTRY_CLASS = 0x174FB54        # an entry of the Buy list
+RESTOCK_KEY_CLASS = 0x174F7AC          # the amount window's keys (7 8 9 Max / 4 5 6 Back / 1 2 3 Clear / 0 00)
+RESTOCK_BUTTON_CLASS = 0x174C20C       # its two text buttons
+RESTOCK_BUTTONS = ("Confirm", "Close")                  # their exact captions, left to right
+RESTOCK_LIST_BUTTONS = ("Buy", "Preview", "Send Present", "View Inventory", "Details", "Close")   # the Buy list's
+BUTTON_CAPTION_AT = 0x110              # a text button's caption (-> +0x1C: u32 length, then UTF-16)
+RESTOCK_MOST = 4000                    # the most one Buy takes (the amount window's limit)
+
+
+def button_caption(g, button):
+    """A text button's caption ("Confirm", "Close", ...: the spaces around it left out), or ""."""
+    try:
+        text = g.m.ptr(g.m.ptr(button + BUTTON_CAPTION_AT) + 0x1C)
+        size = g.m.u32(text)
+        if 0 < size <= 32:
+            return g.m.read(text + 4, 2 * size).decode("utf-16-le", "replace").strip()
+    except Exception:
+        pass
+    return ""
+
+
+def buttons_in(g, gui, window, depth=3):
+    """The shown text buttons in `window` (to `depth` levels in)."""
+    found, level = [], [window]
+    for _ in range(depth):
+        level = [k for o in level for k in (g.reads.children(o) or ())]
+        found += [k for k in level if _is(gui, k, RESTOCK_BUTTON_CLASS) and g.reads.shown(k) is True
+                  and "(hidden)" not in describe(gui, k)]
+    return found
+
+
+def captions_in(g, gui, window, depth=3):
+    """The captions of the shown text buttons in `window` (to `depth` levels in), left to right."""
+    found = sorted(buttons_in(g, gui, window, depth), key=lambda b: gui.geometry(b)[0][0])
+    return tuple(button_caption(g, b) for b in found)
+
+
+def is_buy_list(g, gui, window):
+    """Whether `window` is a shown vendor's Buy list (its class, and its own row of buttons)."""
+    return (bool(window) and _is(gui, window, VENDOR_CLASS) and g.reads.shown(window) is True
+            and captions_in(g, gui, window) == RESTOCK_LIST_BUTTONS)
+
+
+class RestockGame(ReadOnlyGame):
+    """Restock's Game: reading only (its clicks are RestockInput's)."""
+
+    def __getattr__(self, name):
+        _check_name(name, RESTOCK_GAME_READS, "Game (restock)")
+        return self._pass(name)
+
+
+def restock_input(g, item, notify=None):
+    """Restock's mouse for the RestockGame `g`, for buying `item` only, with the game in front."""
+    if type(g) is not RestockGame:
+        raise Forbidden("Restock's mouse needs Restock's Game")
+    game = object.__getattribute__(g, "_game")
+    inp = RestockInput(g, game._input or I.Input(game.m, notify=notify), item)
+    if notify is not None:
+        inp._inp.notify = notify               # (what it says while it waits, e.g. for the game in front)
+    inp.bring_to_front()
+    return inp
+
+
+class RestockInput:
+    """The bundle's Input, for Restock: single left clicks on one Buy list entry, and on the
+    amount window's keys and its Confirm and Close buttons while it shows the item picked (and
+    the Buy list is open)."""
+
+    def __init__(self, g, inp, item, gui=None):
+        if type(item) is not int or item <= 0:
+            raise Forbidden(f"{item!r} isn't an item to buy")
+        self._g, self._item = g, item
+        self._gui = gui or I.Gui(g.m)
+        self._inp = _gate(g, inp, self._gui)
+        self._vendor = self._entry = None       # the Buy list and the entry the player clicked
+
+    def __getattr__(self, name):
+        _check_name(name, INPUT_ALLOWED, "Input")
+        return getattr(self._inp, name)
+
+    def _shown(self, obj):
+        return bool(obj) and self._g.reads.shown(obj) is True and "(hidden)" not in describe(self._gui, obj)
+
+    def _not_on_inventory(self, control):
+        if shown(self._g, INVENTORY_WINDOW) and _inside(self._g, control, INVENTORY_WINDOW):
+            raise Forbidden("clicks on the inventory window are not allowed")
+
+    def remember(self, vendor, entry):
+        """The Buy list `vendor` and its entry `entry` the player clicked to open the amount window
+        (the only entry ever clicked)."""
+        if not self._shown(vendor) or not is_buy_list(self._g, self._gui, vendor):
+            raise Forbidden("that isn't a shown Buy list")
+        if not _is(self._gui, entry, RESTOCK_ENTRY_CLASS) or not _within(self._g, vendor, entry):
+            raise Forbidden("that isn't an entry of the Buy list")
+        self._vendor, self._entry = vendor, entry
+
+    def amount_buttons(self, amount):
+        """(Confirm, Close) of the amount window `amount`, or Forbidden unless it is shown, shows
+        the item picked, its buttons are captioned exactly Confirm | Close, and the Buy list the
+        item was picked in is still open (remember)."""
+        vendor = self._vendor
+        if vendor is None or not self._shown(vendor) or not is_buy_list(self._g, self._gui, vendor):
+            raise Forbidden("the Buy list the item was picked in isn't open: not clicking in the amount window")
+        if not _is(self._gui, amount, AMOUNT_CLASS) or not self._shown(amount):
+            raise Forbidden("that isn't a shown amount window")
+        if self._g.m.u32(amount + AMOUNT_ITEM_AT) != self._item:
+            raise Forbidden("the amount window doesn't show the item picked: not clicking in it")
+        buttons = sorted(buttons_in(self._g, self._gui, amount), key=lambda b: self._gui.geometry(b)[0][0])
+        if tuple(button_caption(self._g, b) for b in buttons) != RESTOCK_BUTTONS:
+            raise Forbidden("the amount window's buttons aren't exactly Confirm | Close: not clicking in it")
+        return buttons[0], buttons[1]
+
+    def click_entry(self, x, y):
+        """One left click at (x, y) on the entry the player clicked (remember), in its Buy list."""
+        vendor, entry = self._vendor, self._entry
+        if vendor is None or not self._shown(vendor) or not is_buy_list(self._g, self._gui, vendor):
+            raise Forbidden("the Buy list the item was picked in isn't open")
+        if not _is(self._gui, entry, RESTOCK_ENTRY_CLASS) or not _within(self._g, vendor, entry):
+            raise Forbidden("the entry picked isn't in the Buy list any more")
+        self._not_on_inventory(entry)
+        (cx, cy, w, h), _ = self._gui.geometry(entry)
+        if not (cx <= x < cx + w and cy <= y < cy + h):
+            raise Forbidden(f"({x}, {y}) is not on the entry picked")
+        over = lambda *_: bool(self._gui.hovered()) and _within(self._g, entry, self._gui.hovered())
+        return self._inp.click_at(x, y, over, what="the item in the Buy list")
+
+    def press_list_buy(self):
+        """The Buy list's own Buy button (it opens the amount window for the item selected). False
+        if it is greyed out (nothing selected)."""
+        vendor = self._vendor
+        if vendor is None or not self._shown(vendor) or not is_buy_list(self._g, self._gui, vendor):
+            raise Forbidden("the Buy list the item was picked in isn't open")
+        buttons = sorted(buttons_in(self._g, self._gui, vendor), key=lambda b: self._gui.geometry(b)[0][0])
+        buy = buttons[0]
+        if button_caption(self._g, buy) != RESTOCK_LIST_BUTTONS[0]:
+            raise Forbidden("the Buy list's first button isn't Buy: not clicking it")
+        if "(greyed out)" in describe(self._gui, buy):
+            return False
+        self._not_on_inventory(buy)
+        self._inp.click_control(buy, what="Buy")
+        return True
+
+    def tap_key(self, key, amount, what):
+        """One of the amount window's keys."""
+        self.amount_buttons(amount)
+        if not _is(self._gui, key, RESTOCK_KEY_CLASS) or not _within(self._g, amount, key):
+            raise Forbidden("that isn't a key of the amount window")
+        self._not_on_inventory(key)
+        return self._inp.click_control(key, what=what)
+
+    def press_confirm(self, amount, what):
+        confirm, _ = self.amount_buttons(amount)
+        self._not_on_inventory(confirm)
+        return self._inp.click_control(confirm, what=what)
+
+    def press_close(self, amount):
+        _, close = self.amount_buttons(amount)
+        self._not_on_inventory(close)
+        return self._inp.click_control(close, what="Close")

@@ -64,7 +64,7 @@ class Prices(unittest.TestCase):
         for text, value in (("800000", 800000), ("800,000", 800000), (" 800k ", 800000), ("1.5m", 1500000),
                             ("2M", 2000000), ("", None), ("  ", None)):
             self.assertEqual(WL.parse_price(text), value, text)
-        for text in ("abc", "-5", "0", "1.2.3", "5x"):
+        for text in ("abc", "-5", "0", "1.2.3", "5x", "0.4", "1.5", "1,5", "12."):
             with self.assertRaises(ValueError, msg=text):
                 WL.parse_price(text)
 

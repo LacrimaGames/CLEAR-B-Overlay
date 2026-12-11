@@ -58,10 +58,6 @@ STEPS = [
 ]
 
 
-def _page(app, name):
-    return getattr(app, name, None)
-
-
 # {spot name: app -> the widget, or a list of widgets, to frame}
 SPOTS = {
     "wishlist": lambda app: app.wishlist_card.body.master,

@@ -35,6 +35,7 @@ SHORTEST = 60.0              # a run shorter than this with nothing gained isn't
 MACCA, MACCA_NOTE, NOTE_WORTH = 799, 699, 50_000
 MAGNETITE = 800              # not loot: it comes and goes with your demons
 NOT_LOOT = (MACCA, MACCA_NOTE, MAGNETITE)
+NOT_LOOT_KEYS = {str(i) for i in NOT_LOOT}
 LEVEL_IN_MAX = 100 * 3600    # "level in ~..." isn't shown when it's further away than this
 FINISH_H = 26                # the overlay's Finish run now button's row
 LAST_DROPS = 3               # drops the overlay lists
@@ -58,7 +59,7 @@ def levels(xp):
     if not xp:
         return None
     level, have, need = xp
-    return level + have / need
+    return level + have / need if need > 0 else None
 
 
 def value_of(market, item):
@@ -98,6 +99,7 @@ class Run:
         self.xp0 = levels(xp)
         self.xp = 0.0               # levels gained (0.148: 14.8 % of a level)
         self.out_since = None       # when it left the dungeons (the run ends RUN_GAP later)
+        self.me = None              # your character's entity number when last read (a new one: re-entered)
 
     def feed(self, have, xp):
         """A new count of the bag and the XP."""
@@ -121,7 +123,7 @@ class Run:
         now = time.time() if now is None else now
         loot = total_value(market, self.items)
         return {"who": self.who, "where": self.where, "started": self.started, "seconds": round(self.seconds(now)),
-                "macca": self.macca, "loot": round(loot), "xp": round(self.xp, 4),
+                "macca": self.macca, "loot": round(loot), "xp": round(self.xp, 6),
                 "items": {str(i): n for i, n in self.items.items()}}
 
     def worth_keeping(self, now=None):
@@ -143,6 +145,9 @@ class Log:
             self.runs = [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else []
         except (OSError, ValueError):
             self.runs = []
+        for r in self.runs:             # (runs logged before Magnetite was left out: without it)
+            if isinstance(r.get("items"), dict):
+                r["items"] = {i: n for i, n in r["items"].items() if str(i) not in NOT_LOOT_KEYS}
 
     def add(self, run):
         self.runs = ([run] + self.runs)[:KEEP]
@@ -201,7 +206,7 @@ class RunOverlay(Floating):
         client = self.overlay.client
         try:
             zone = int(client.reads.zone())
-            held = client.reads.inventory()
+            held = world.bag(client)
         except Exception:
             return                              # (a loading screen: next time)
         if not held:
@@ -212,8 +217,17 @@ class RunOverlay(Floating):
         inside = area >= Z.DUNGEON_FROM
         name = self._dungeon_name(zone) if inside else None
         run = self.run
-        if run is not None:
+        if run is not None and client.name and run.who != client.name:
+            log.info("%s: another character on this client: the run of %s ends", client.label(), run.who)
+            self.finish()                       # (its bag isn't this run's loot)
+            run = None
+        me = getattr(self.overlay, "me", None)
+        if run is not None and me is not None and run.me is not None and me != run.me:
+            run.last = dict(have)               # (re-entered the game: the bag taken as it is now, nothing counted)
+        elif run is not None:
             run.feed(have, xp)
+        if run is not None:
+            run.me = me
             if run.manual:
                 return
             if inside and name and run.where != name and area != getattr(run, "area", area):
@@ -229,6 +243,7 @@ class RunOverlay(Floating):
         if run is None and inside:
             self.run = Run(client.name, name or "Dungeon", have, xp)
             self.run.area = area
+            self.run.me = getattr(self.overlay, "me", None)
             log.info("%s: run started in %s", client.label(), self.run.where)
 
     def _dungeon_name(self, zone):
@@ -252,6 +267,7 @@ class RunOverlay(Floating):
         if self.run is not None:
             self.finish()
         self.run = Run(client.name, FARMING, have, world.xp(client), manual=manual)
+        self.run.me = getattr(self.overlay, "me", None)
         try:
             area = Z.area(int(client.reads.zone())) or 0
             if area >= Z.DUNGEON_FROM:
@@ -273,7 +289,7 @@ class RunOverlay(Floating):
         runs = getattr(self.app, "runs", None)
         if runs is not None:
             runs.add(record)
-        log.info("%s: run in %s ended: %s, Macca %+d, loot ~%s, XP +%.1f %%", self.overlay.client.label(),
+        log.info("%s: run in %s ended: %s, Macca %+d, loot ~%s, XP +%.2f %%", self.overlay.client.label(),
                  run.where, clock(record["seconds"]), record["macca"], record["loot"], record["xp"] * 100)
         page = getattr(self.app, "runs_page", None)
         if page is not None:
@@ -364,13 +380,21 @@ class RunOverlay(Floating):
     def _xp_line(run, seconds):
         if run.xp0 is None:
             return "—"
-        line = f"+{run.xp * 100:.1f} %"
+        line = xp_text(run.xp)
         rate = run.xp / seconds if seconds >= 120 and run.xp > 0 else None
         if rate:
             left = (1 - (run.xp0 + run.xp) % 1) / rate
             if left <= LEVEL_IN_MAX:
                 line += f"  ·  level in ~{clock_words(left)}"
         return line
+
+
+def xp_text(levels_gained):
+    """"+3.2 %" of a level; under 1 %, two decimals ("+0.04 %"); none gained: "—"."""
+    pct = levels_gained * 100
+    if pct <= 0:
+        return "—"
+    return f"+{pct:.1f} %" if pct >= 1 else f"+{max(pct, 0.01):.2f} %"
 
 
 def clock_words(seconds):
@@ -406,7 +430,7 @@ def fill_summary(app, inner, record):
     cells = [("TIME", clock(seconds), T.TEXT), ("MACCA", f"{record.get('macca', 0):+,}", T.TEXT),
              ("LOOT", f"≈ {loot:,.0f}" if loot else "—", T.GREEN if loot else T.MUTED),
              ("PER HOUR", f"≈ {money(hourly)}" if hourly else "—", T.GREEN if hourly else T.MUTED),
-             ("XP", f"+{record.get('xp', 0) * 100:.1f} %", T.TEXT)]
+             ("XP", xp_text(record.get("xp") or 0), T.TEXT)]
     for i, (k, v, col) in enumerate(cells):
         cell = tk.Frame(stats, bg=T.CARD)
         cell.grid(row=0, column=i, sticky="w", padx=(0, 18))

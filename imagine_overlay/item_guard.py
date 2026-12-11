@@ -23,12 +23,10 @@ import logging
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk
 
-from . import popups, ready, safety as S, theme as T
+from . import ready, safety as S, theme as T
 from .bundle import input_ as I, memory as M, reads as RD
 from .buffs import sounds
-from .winutil import stay_on_top
 
 log = logging.getLogger("item guard")
 
@@ -177,40 +175,19 @@ class ItemGuard:
                 log.debug("Store in Tank's cancel failed", exc_info=True)
 
     def _show(self):
+        from . import problems
         app = self.app
         seen = S.loss_seen() or (None, None)
-        win = self.window = tk.Toplevel(app.root)
-        win.title(TITLE)
-        win.configure(bg=T.CARD)
-        win.resizable(False, False)
-        win.attributes("-topmost", True)
-        T.dark_title_bar(win)
-        tk.Frame(win, bg=T.RED, height=4).pack(fill="x")
-        T.label(win, S.LOSS_TITLE, fg=T.RED, font=T.FONT_TITLE).pack(
-            anchor="w", padx=16, pady=(12, 4))
-        T.label(win, S.LOSS_MESSAGE, wraplength=420, justify="left").pack(anchor="w", padx=16)
-        if seen[0]:
-            T.label(win, f"Seen on {seen[0]}.", fg=T.MUTED, wraplength=420, justify="left").pack(
-                anchor="w", padx=16, pady=(6, 0))
-        T.label(win, "The app didn't answer it. Answer it yourself in the game (No keeps the item), "
-                     "then press OK to use the app's features again.", fg=T.MUTED, wraplength=420,
-                justify="left").pack(anchor="w", padx=16, pady=(6, 0))
-        self.note = T.label(win, "", fg=T.RED, wraplength=420, justify="left")
-        self.note.pack(anchor="w", padx=16, pady=(6, 0))
-        buttons = tk.Frame(win, bg=T.CARD)
-        buttons.pack(fill="x", padx=16, pady=(10, 14))
-        ttk.Button(buttons, text="OK", style="Accent.TButton", command=self.ok).pack(side="right")
-        win.protocol("WM_DELETE_WINDOW", self.ok)
-        win.bind("<Return>", lambda e: self.ok())
-        win.update_idletasks()
-        x, y = win.winfo_screenwidth() // 2, 80
-        rect = ctypes.wintypes.RECT()
         client = next((c for c in list(app.clients.values()) if c.label() == seen[0]), None)
-        if client is not None and client.hwnd and ctypes.windll.user32.GetWindowRect(client.hwnd, ctypes.byref(rect)):
-            x, y = (rect.left + rect.right) // 2, rect.top + 60     # (top of the game: not over its question)
-        win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
-        popups.dress(win, app)
-        stay_on_top(win)                          # (over the game: answering its question there doesn't hide it)
+        # (over the top of that game: not over its question; answering it there doesn't hide this)
+        win = self.window = problems.card(
+            app, S.LOSS_TITLE, " · ".join(x for x in ("Every function is stopped", seen[0]) if x),
+            [("", "The game asked whether to throw an item away. To protect your items, the app stopped "
+                  "everything and didn't answer it.")],
+            ["Answer the question yourself in the game (No keeps the item), then press OK to use the app's "
+             "features again."],
+            color=T.RED, client=client, title=TITLE, on_close=self.ok)
+        self.note = win.note
 
     def ok(self):
         """OK: the features work again, once no game asks to throw an item away any more."""

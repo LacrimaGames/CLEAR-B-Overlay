@@ -4,6 +4,7 @@ contents (Reads.inventory) once a second, and its size from the inventory window
 that is open (kept for when it's closed; BAG_SLOTS until first seen)."""
 import time
 
+from .. import world
 from ..buffs import sounds
 from .floating import COLORS, GEAR, Floating
 
@@ -52,7 +53,7 @@ class BagBadge(Floating):
         self.read_at = now
         reads = self.overlay.client.reads
         try:
-            held = reads.inventory() or {}
+            held = world.bag(self.overlay.client) or {}
             self.used = sum(1 for slot in held if 0 <= slot < self._size())
         except Exception:
             self.used = None

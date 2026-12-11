@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import debug
-from . import popups, theme as T
+from . import popups, problems, theme as T
 
 log = logging.getLogger("debug")
 DISCORD = ".lacrima"
@@ -147,13 +147,14 @@ class DebugWizard:
             self.path, self.about = debug.make_report(self.app, description=text, character=self.character)
         except debug.NameLeft as e:
             log.error("debug log not saved: %s", e)
-            messagebox.showerror("Debug dump", "The debug log wasn't saved: a character name could not be "
-                                 "taken out of it, and it must not hold any. Please tell Lacrima on Discord "
-                                 f"(username {DISCORD}).", parent=self.top)
+            problems.error(self.app, "The debug log wasn't saved", "A character name couldn't be taken out of "
+                           "it, and a debug log must never hold one.",
+                           f"Please tell Lacrima on Discord (username {DISCORD}).")
             return
-        except Exception as e:
+        except Exception:
             log.exception("debug log failed")
-            messagebox.showerror("Debug dump", f"Couldn't save the debug log: {e}", parent=self.top)
+            problems.error(self.app, "The debug log wasn't saved", "Something went wrong while it was written.",
+                           f"Try once more. If it keeps happening, tell Lacrima on Discord (username {DISCORD}).")
             return
         self.step_saved()
 

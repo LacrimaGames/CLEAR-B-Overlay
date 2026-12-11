@@ -3,8 +3,9 @@
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, a target frame that shows what your target is casting, party frames and your
 gear's durability over the game; a Dungeon Guide when you enter a dungeon, a quest tracker,
-Digitalize info, callouts for dangerous casts and a focus target; a dashboard for each of your characters, with its demon; a Repair All button,
-Auto mixing and a teleport hotbar. One window for all your open clients.
+Digitalize info, callouts for dangerous casts and a focus target, a death recap; a dashboard for each of your
+characters, with its demon; a Repair All button, Auto mixing, a teleport hotbar, bazaar prices with a
+wishlist, a Run Log and a Fusion Helper. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
 
@@ -91,6 +92,10 @@ The first tab inside the Overlays tab.
 - **Every tool shows itself at work**: each tool's page has a preview of it, like the overlays'.
 - **This is new:** after an update, the app walks you through what's new, pulsing each new setting
   where it is.
+- **When a feature stops, it says why**: the Gear Swapper, Repair All, the repair kits, Auto mixing,
+  the Teleporter, Store in Tank and the UI Fixer show a popup over the game with what went wrong in
+  plain words and the one thing to do about it (*Drag that box (or your inventory) a little so the
+  box's title bar is free*). Settings, When a feature stops, turns them off.
 - **Sounds**: a chime when a watched buff runs low, and another when it ends (your own WAV
   files if you like). Buffs that last a minute or less never play one.
 
@@ -394,8 +399,8 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   warning ([guide](GUIDE.md#character-slots)).
 - **Nothing about you leaves your PC.** The only network access is the update check, which asks
   GitHub for this repository's latest release (and, if you agree, downloads it, checking its
-  SHA-256), and, while a price panel shows, the bazaar prices from new-moon-bazaars.link (only
-  when they changed). Settings, learned durations, what enemy skills did to you, your own teleport
+  SHA-256), and, while a price panel shows or your wishlist has items, the bazaar prices from
+  new-moon-bazaars.link (only when they changed). Settings, learned durations, what enemy skills did to you, your own teleport
   pictures, and the log stay in `%LOCALAPPDATA%\CLEAR-B Overlay`.
 
 ## Development

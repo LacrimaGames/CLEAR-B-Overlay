@@ -39,16 +39,18 @@ MAP_EVERY = 1.0              # seconds between redraws of the popup's map (you o
 
 
 def parse_price(text):
-    """A price typed in: "800000", "800,000", "800k", "1.5m" -> int; "" -> None (any price).
-    ValueError for anything else."""
-    t = str(text).strip().lower().replace(",", "").replace(" ", "").replace("_", "")
+    """A price typed in: "800000", "800,000", "800k", "1.5m", "1,5m" -> int; "" -> None (any
+    price). ValueError for anything else (and for a price under 1 Macca, or a fraction of one)."""
+    t = str(text).strip().lower().replace(" ", "").replace("_", "")
     if not t:
         return None
+    t = re.sub(r",(?=\d{3}(?:\D|$))", "", t)       # thousands: 800,000
+    t = t.replace(",", ".")                            # a decimal comma: 1,5m
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([km]?)", t)
-    if not m:
+    if not m or ("." in m.group(1) and not m.group(2)):
         raise ValueError(text)
     value = float(m.group(1)) * {"": 1, "k": 1_000, "m": 1_000_000}[m.group(2)]
-    if value <= 0:
+    if value < 1:
         raise ValueError(text)
     return int(round(value))
 
@@ -65,7 +67,7 @@ def grouped(found):
     for entry, l in found:
         groups.setdefault(entry.get("item"), (entry, []))[1].append(l)
     out = [(e, sorted(ls, key=lambda l: l.each)) for e, ls in groups.values()]
-    return sorted(out, key=lambda g: g[1][0].each / (g[0].get("at_most") or g[1][0].each))
+    return sorted(out, key=lambda g: g[1][0].each / max(1, g[0].get("at_most") or g[1][0].each))
 
 
 def short(text, most=TITLE_MOST):
@@ -163,6 +165,9 @@ class Wishlist:
             self.alert.tick()
         if not self.entries:
             return
+        settings = self.app.settings
+        if not settings.get(POPUP, True) and not settings.get(SOUND, True):
+            return                        # (nothing would tell you: the site isn't asked for it)
         client = self.in_game()
         if client is None:
             return

@@ -161,6 +161,15 @@ class Sales:
     high: float = None
 
 
+def usable(data):
+    """Whether the site's prices have the shape read here: {"items": {...}, "zones": {zone: {...}}}.
+    Any other is never kept (nor its ETag, so it is fetched whole again next time)."""
+    if not isinstance(data, dict) or not isinstance(data.get("items"), dict):
+        return False
+    zones = data.get("zones")
+    return zones is None or (isinstance(zones, dict) and all(isinstance(z, dict) for z in zones.values()))
+
+
 def median(values):
     values = sorted(values)
     if not values:
@@ -328,7 +337,7 @@ class Market:
         try:
             with open(self.path, encoding="utf-8") as f:
                 kept = json.load(f)
-            if isinstance(kept, dict) and isinstance(kept.get("data"), dict):
+            if isinstance(kept, dict) and usable(kept.get("data")):
                 self.data, self.etag = kept["data"], kept.get("etag")
             if isinstance(kept, dict) and isinstance(kept.get("stalls"), dict):
                 self.seen = {str(z): {str(s): list(p) for s, p in v.items()
@@ -424,6 +433,8 @@ class Market:
     def _check(self, sales=True):
         try:
             data, etag = self._fetch(self.etag)
+            if data is not None and not usable(data):
+                raise ValueError("the site sent the prices in a shape this version can't read")
             with self.lock:
                 if data is not None:
                     self.data, self.etag = data, etag

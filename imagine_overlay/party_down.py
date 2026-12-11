@@ -4,8 +4,12 @@ are revived, a banner over the game says who (the callouts' own banner), and a p
 per death. Optionally for their demons too, and only while you're in a dungeon.
 
 Read from what the party frames read (world.party: each member's HP, their demon's); a member
-is down while their HP is 0 (with a known maximum). When the party frames are off, the party is
-read for this alone, once a second. It only reads: nothing is clicked, reviving stays yours.
+is down while their HP is 0 (with a known maximum), read from their own character, loaded near
+you: the party list's numbers alone (a member loading, in another zone, out of reach) don't count.
+They're told about once they've read 0 for CONFIRM seconds, and not in the first SETTLE seconds
+after your zone changed (a loading screen reads 0 for those still loading). When the party frames
+are off, the party is read for this alone, once a second. It only reads: nothing is clicked,
+reviving stays yours.
 """
 import logging
 import time
@@ -18,12 +22,16 @@ log = logging.getLogger("party_down")
 BANNER_SHOW = 8.0           # seconds the banner shows
 PULSE_EVERY = 0.5           # the frame's pulse: bright, then dim, this long each
 READ_EVERY = 1.0            # seconds between reads of the party while the party frames are off
+CONFIRM = 0.9               # seconds a member reads 0 HP before they count as down
+SETTLE = 5.0                # seconds after your zone changed (or couldn't be read) before anyone is told about
 KEYS = ("down_pulse", "down_banner", "down_sound", "down_demons", "down_dungeon_only")
 
 
 def is_down(unit):
-    """Whether this party member (or demon) is dead: HP 0, with a maximum known."""
-    return bool(unit is not None and unit.max_hp and unit.hp is not None and unit.hp <= 0)
+    """Whether this party member (or demon) is dead: HP 0, with a maximum known, read from their
+    own character (loaded near you), not from the party list's numbers alone."""
+    return bool(unit is not None and unit.record is not None and unit.max_hp and unit.hp is not None
+                and unit.hp <= 0)
 
 
 def pulse_on(now=None):
@@ -37,7 +45,10 @@ class PartyDown:
 
     def __init__(self, overlay):
         self.overlay = overlay
-        self.down = set()           # entity numbers of those down now
+        self.down = set()           # entity numbers of those down now (told about)
+        self.zero_since = {}        # {entity number: when it first read 0 HP}, not yet down
+        self.zone = None            # your zone at the last read
+        self.settle_until = -1e9    # until when nobody is told about (just after a zone change)
         self.read_at = -1e9
 
     def settings(self):
@@ -72,9 +83,19 @@ class PartyDown:
     def feed(self, members, now=None):
         """The party as just read: those newly down are told about. [(unit)] newly down."""
         now = time.monotonic() if now is None else now
-        down = {u.eid: u for u in self._units(members) if is_down(u)}
+        self._watch_zone(now)
+        units = list(self._units(members))
+        zero = {u.eid: u for u in units if is_down(u)}
+        self.zero_since = {eid: self.zero_since.get(eid, now) for eid in zero}
+        # down: 0 HP for CONFIRM seconds (a read of 0 just as they load isn't a death); and nobody
+        # new is told about while your zone settles (then those still down are)
+        down = {eid: u for eid, u in zero.items()
+                if eid in self.down or (now - self.zero_since[eid] >= CONFIRM and now >= self.settle_until)}
         new = [u for eid, u in down.items() if eid not in self.down]
-        self.down = set(down)
+        # only those seen alive leave the list: a member not in this read, or whose HP isn't known
+        # (a loading screen, out of reach, a read that failed), isn't told about again
+        alive = {u.eid for u in units if u.max_hp and u.hp is not None and u.hp > 0}
+        self.down = set(down) | (self.down - alive - set(down))
         if not new or not self.wanted():
             return []
         s = self.settings()
@@ -91,6 +112,17 @@ class PartyDown:
         if s.get("down_sound", True) and self.overlay.sounds_allowed():
             sounds.play("down")
         return new
+
+    def _watch_zone(self, now):
+        """Your zone changed, or couldn't be read (a loading screen): nobody new is told about for
+        SETTLE seconds."""
+        try:
+            zone = int(self.overlay.client.reads.zone())
+        except Exception:
+            zone = None
+        if zone is None or zone != self.zone:
+            self.settle_until = now + SETTLE
+        self.zone = zone
 
     def _in_dungeon(self):
         try:
