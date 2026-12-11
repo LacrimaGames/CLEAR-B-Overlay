@@ -1094,9 +1094,11 @@ class App:
                                                          "warp, Store in Tank or the UI Fixer stops before it's "
                                                          "done. It always says why in its own place in the app.")
         self.v_problem_popups = tk.BooleanVar(value=self.settings.get("problem_popups", True))
-        ttk.Checkbutton(body, text=PROBLEMS.SETTING_TEXT, style="Card.TCheckbutton", variable=self.v_problem_popups,
-                        command=lambda: self._toggle_app_option("problem_popups", self.v_problem_popups)).grid(
-            row=2, column=0, sticky="w", pady=2)
+        self.problem_tick = ttk.Checkbutton(body, text=PROBLEMS.SETTING_TEXT, style="Card.TCheckbutton",
+                                            variable=self.v_problem_popups,
+                                            command=lambda: self._toggle_app_option("problem_popups",
+                                                                                    self.v_problem_popups))
+        self.problem_tick.grid(row=2, column=0, sticky="w", pady=2)
         body.columnconfigure(0, weight=1)
         body = self._section(content, "Dashboard", "How the Dashboard tab looks, and, if you like, the "
                                                    "overlays in the game.")
@@ -2803,9 +2805,10 @@ class App:
                 start=4):
             var = tk.BooleanVar(value=self.settings.get(key, True))
             setattr(self, f"v_{key}", var)
-            ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
-                            command=lambda k=key, v=var: self._toggle_app_option(k, v)).grid(
-                row=row, column=0, sticky="w", pady=(2, 0))
+            tick = ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
+                                   command=lambda k=key, v=var: self._toggle_app_option(k, v))
+            tick.grid(row=row, column=0, sticky="w", pady=(2, 0))
+            self.__dict__.setdefault("price_ticks", {})[key] = tick     # (the "This is new:" tour frames them)
         body.columnconfigure(0, weight=1)
 
     def _show_hotkeys(self, note=""):

@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
-## Unreleased
+## 1.21.0
 
 - **Wishlist** (Tools, Bazaar Checker, on the right): add items you're looking for, from a
   search box or with **Add to wishlist** in any price panel, each with an **At most** price (or

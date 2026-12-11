@@ -32,6 +32,10 @@ STEPS = [
      "Items you're looking for, each with the most you'd pay. When one goes on sale at that price or "
      "less, a popup over the game says where, with the stall on the map. Add items here, or with Add to "
      "wishlist on any item's prices."),
+    ("1.21.0", ("prices",), ("point_prices",), "Prices where you point",
+     "In another player's stall: the listing you point at against the rest of the bazaar (the median, the "
+     "cheapest elsewhere, and Find stall with best price). In your bag, the depository or the Material "
+     "Tank: the price of the item you point at and what your stack is worth."),
     ("1.21.0", ("runs",), ("run_log",), "Run Log",
      "What a dungeon run or a farming session brings in: the Macca, every drop at its usual bazaar price, "
      "the XP and the total per hour. A small overlay shows it while it runs (with Finish run now), a "
@@ -44,17 +48,30 @@ STEPS = [
      "when one is. Or What can I fuse? with your COMP's demons. Over the game too, with Ctrl+J."),
     ("1.21.0", ("hotkeys",), ("new_hotkeys",), "Two new hotkeys",
      "Ctrl+R starts or ends a farming run (Run Log); Ctrl+J opens the Fusion Helper over the game."),
+    ("1.21.0", ("overlays", "general"), ("recap",), "Death recap",
+     "When you die, what hit you in your last 15 seconds: who and which skill, the damage and your HP "
+     "after each hit, heals in green, and how far you were from what killed you."),
+    ("1.21.0", ("overlays", "general"), ("bag",), "Bag space",
+     "A small badge with how full your bag is: orange with a chime at 5 free slots or fewer, red and "
+     "blinking when it's full."),
     ("1.21.0", ("overlays", "general"), ("supplies",), "Supplies",
      "Items you never want to run out of, and how many to carry. A badge over the game lists what's "
      "short, a chime plays when one gets low, and entering a dungeon with too few shows a banner."),
     ("1.21.0", ("overlays", "party"), ("party_down",), "When a party member dies",
      "Their party frame pulses red with DOWN until they're revived, a banner says who, and a ping plays "
      "once per death. For healers and supports."),
+    ("1.21.0", ("overlays", "target"), ("target_distance",), "Distance to your target",
+     "↔ 38 by its HP percent: green within the range you set under it, red past it. The focus target "
+     "shows it too."),
     ("1.21.0", ("quests",), ("quest_tab",), "Quest Tracker has its own tab",
      "Its switch and your hidden quests moved here from the Dungeon Guide's page."),
     ("1.21.0", ("gear",), ("previews",), "Every tool shows itself at work",
      "Each tool's page has a preview on its right now, like the overlays': the tool doing its job, with "
      "made-up items."),
+    ("1.21.0", ("settings",), ("problem_popups",), "When a feature stops",
+     "When the Gear Swapper, Repair All, Auto Mixing, a warp, Store in Tank or the UI Fixer stops, a popup "
+     "over the game says what went wrong in plain words and what to do about it. Untick this to turn "
+     "them off."),
 ]
 
 
@@ -70,6 +87,11 @@ SPOTS = {
                                                           "down_dungeon_only") if k in app.ov_ticks],
     "quest_tab": lambda app: app.tool_buttons["quests"],
     "previews": lambda app: app.gear.preview.card,
+    "point_prices": lambda app: [app.price_ticks[k] for k in ("stall_prices", "hover_prices") if k in app.price_ticks],
+    "recap": lambda app: app.ov_ticks["recap_enabled"],
+    "bag": lambda app: [app.ov_ticks[k] for k in ("bag_enabled", "bag_sound") if k in app.ov_ticks],
+    "target_distance": lambda app: app.ov_ticks["target_distance"],
+    "problem_popups": lambda app: app.problem_tick,
 }
 
 
