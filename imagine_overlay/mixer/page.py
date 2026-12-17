@@ -136,12 +136,13 @@ class MixerPage:
         s = app.settings
         self.frame, content = T.scrolled(parent)
         body = app._section(content, "Auto Mixing",
-                            "Repeats an Item Mix recipe on this character until the ingredients run out, at "
-                            "about a second a mix: it opens Item Mix (from the inventory, or PC → Item Mix), puts "
-                            "the two ingredients in, mixes and starts again. It uses your mouse in the game, so "
-                            "hands off while it mixes. It only ever clicks in the mix window, the PC menu, the "
-                            "Taurine Drink vendor's windows and, in your inventory, the Item Mix, Split and Close "
-                            "buttons and the stack it splits. It never drags an item.")
+                            "Repeats an Item Mix recipe for this character until the ingredients run out, at "
+                            "roughly one mix per second. It opens Item Mix (from the inventory or PC → Item "
+                            "Mix), inserts the ingredients, performs the mix, and repeats. The automation "
+                            "controls your in-game mouse, so do not use the mouse while it is running. It only "
+                            "clicks the Item Mix window, the PC menu, the Taurine Drink vendor windows, and the "
+                            "Item Mix and Split controls in your inventory, plus the stack being split. "
+                            "It never drags items.")
         T.label(body, "Recipe").grid(row=2, column=0, sticky="w", pady=3)
         self.v_recipe = tk.StringVar()
         self.recipe_box = ttk.Combobox(body, textvariable=self.v_recipe, state="readonly", width=30)
@@ -159,8 +160,8 @@ class MixerPage:
         entry.bind("<FocusOut>", lambda _: self.save())
         entry.bind("<Return>", lambda _: self.save())
         self.v_buy = tk.BooleanVar(value=s.get("mix_buy_taurine", True))
-        self.buy_box = ttk.Checkbutton(body, text="Buy the Taurine Drinks it needs first (stand next to the "
-                                                  "Taurine Drink vendor)", style="Card.TCheckbutton",
+        self.buy_box = ttk.Checkbutton(body, text="Buy the required Taurine Drinks first. Stand next to the "
+                                                  "Taurine Drink vendor.", style="Card.TCheckbutton",
                                        variable=self.v_buy, command=self.save)
         self.buy_box.grid(row=4, column=0, columnspan=4, sticky="w", pady=3)
         self.hint = T.paragraph(body, "", fg=T.FAINT, font=T.FONT_SMALL)
@@ -274,7 +275,8 @@ class MixerPage:
             return
         name, mixes = self.v_recipe.get(), self.mixes()
         can = self.can = core.possible(slots, name)
-        lines = [f"Enough for {can:,} mix{'es' if can != 1 else ''}." if can else "Not enough for one mix."]
+        lines = [(f"Enough for {can:,} mixes." if can != 1 else
+                  f"Enough for {can:,} mix.") if can else "Not enough for one mix."]
         if core.RECIPES[name] == core.BUILT_IN["Hyper Gemstone"]:
             short = core.missing(slots, name, mixes)
             if short.get(core.PRECIOUS_EGG):
@@ -295,10 +297,11 @@ class MixerPage:
     # ---------------------------------------------------------------- learned recipes
     def add_recipe(self):
         client = self.client()
+        why = R.busy(self.app, "mixing")
         if self.busy():
             self.write("Wait for the mixing to finish first.")
-        elif self.app.busy is not None:
-            self.write("Wait for Repair All to finish first.")
+        elif why:
+            self.write(f"{why} first.")
         elif not client or not client.name:
             self.write("Log in with this character first.")
         else:
@@ -313,12 +316,12 @@ class MixerPage:
             core.save_recipe(RECIPES_PATH, name, info["a"], info["na"], info["b"], info["nb"], info["result"],
                              atomic_write)
         except OSError as e:
-            self.write(f"Couldn't save the recipe: {e}")
+            self.write(f"Could not save the recipe: {e}")
             core.RECIPES[name] = (((info["a"], info["na"]), (info["b"], info["nb"])), info["result"])
         self.fill_recipes(name)
         self.save()
-        self.write(f"New recipe: {name} = {info['na']} {core.item_name(info['a'])} + {info['nb']} "
-                   f"{core.item_name(info['b'])} (the test mix made {info['made']}).")
+        self.write(f"New recipe saved: {name} = {info['na']} {core.item_name(info['a'])} + {info['nb']} "
+                   f"{core.item_name(info['b'])} (test result: {info['made']}).")
 
     def forget(self):
         name = self.v_recipe.get()
@@ -414,13 +417,15 @@ class MixerPage:
             problems = getattr(self.app, "problems", None)
             if problems is not None:
                 problems.show("mixing", client, [why],
-                              f"Auto Mixing stopped after {done:,} mix{'es' if done != 1 else ''}" if done else "")
+                              (f"Auto Mixing stopped after {done:,} mixes" if done != 1 else
+                               f"Auto Mixing stopped after {done:,} mix") if done else "")
         self.stop_button.configure(state="disabled")
         self.close_bar()
         if done is None:
             self.status.configure(text=f"Stopped: {why}")
         else:
-            self.status.configure(text=f"{done:,} mix{'es' if done != 1 else ''}: {why}")
+            self.status.configure(text=(f"{done:,} mixes: {why}" if done != 1 else
+                                        f"{done:,} mix: {why}"))
         self.show_needed()
 
     def show_bar(self, client, text):
@@ -617,14 +622,14 @@ class LearnWindow(tk.Toplevel):
 
     def show_steps(self):
         if self.same.get():
-            first = (f"1. On {self.client.label()}, put the stack to mix in inventory slot 1 (the first slot, top "
-                     "left), and keep two slots free: one for the split, one for the new item.")
+            first = (f"1. On {self.client.label()}, place the stack to be mixed in inventory slot 1 (top-left). "
+                     "Leave two free slots: one for the split stack and one for the result.")
         else:
-            first = (f"1. On {self.client.label()}, put the two items to mix in inventory slots 1 and 2 (the first "
-                     "two slots, top left), and keep one slot free for the new item.")
-        self.steps.configure(text=first + "\n2. Enter how many of each one mix takes.\n3. OK does ONE item mix "
-                                          "with them to find out what they make. If that works, the recipe is "
-                                          "added to the list. The picture shows your inventory now.")
+            first = (f"1. On {self.client.label()}, place the two ingredients in inventory slots 1 and 2 (the "
+                     "top-left slots). Leave one free slot for the result.")
+        self.steps.configure(text=first + "\n2. Enter the quantity of each ingredient required for one mix.\n3. "
+                                          "Select OK to perform ONE test mix. If it succeeds, the recipe is "
+                                          "added to the list. The image shows your current inventory.")
 
     def amounts(self):
         try:
@@ -668,14 +673,16 @@ class LearnWindow(tk.Toplevel):
             self.status.configure(text="Enter whole numbers.", fg=T.RED)
             return
         if na < 1 or nb < 1:
-            self.status.configure(text="Both need at least 1.", fg=T.RED)
+            self.status.configure(text="Each quantity must be at least 1.", fg=T.RED)
             return
-        if self.page.busy() or self.page.app.busy is not None:
-            self.status.configure(text="Wait for the mixing or Repair All to finish first.", fg=T.RED)
+        why = R.busy(self.page.app, "mixing")
+        if self.page.busy() or why:
+            self.status.configure(text=f"{why or 'Wait for the mixing to finish'} first.", fg=T.RED)
             return
         self.ok.configure(state="disabled")
         self.status.configure(text="Test mixing, hands off...", fg=popups.color(self, T.TEXT))
         self.page.running = self.client            # nothing else starts meanwhile (and the overlays hide)
+        self.page.stop = stop = threading.Event()  # (Escape: the split before it stops)
         self.page.start_button.configure(state="disabled")
         self.page.show_bar(self.client, "Test mix, hands off...")
         done, pid, same = queue.Queue(), self.client.pid, bool(self.same.get())
@@ -684,7 +691,7 @@ class LearnWindow(tk.Toplevel):
             g = None
             try:
                 g = core.attach(pid)
-                done.put(("ok", core.learn(g, na, nb, same=same)))
+                done.put(("ok", core.learn(g, na, nb, same=same, stop=stop)))
             except Exception as e:
                 log.warning("the test mix stopped: %s", str(e) or type(e).__name__)
                 done.put(("error", str(e) or type(e).__name__))
@@ -703,7 +710,7 @@ class LearnWindow(tk.Toplevel):
             except queue.Empty:
                 self.page.frame.after(100, wait)
                 return
-            self.page.running = None
+            self.page.running = self.page.stop = None
             self.page.close_bar()
             self.page.show_needed()
             if kind == "ok":
@@ -714,8 +721,8 @@ class LearnWindow(tk.Toplevel):
                 self.status.configure(text=f"Didn't work: {data}", fg=T.RED)
                 self.ok.configure(state="normal")
             else:
-                self.page.write(f"The test mix didn't work: {data}")
-            if kind != "ok" and getattr(self.page.app, "problems", None) is not None:
+                self.page.write(f"Test mix failed: {data}")
+            if kind != "ok" and data != "stopped by you" and getattr(self.page.app, "problems", None) is not None:
                 self.page.app.problems.show("recipe", self.client, [data])
 
         self.page.frame.after(100, wait)

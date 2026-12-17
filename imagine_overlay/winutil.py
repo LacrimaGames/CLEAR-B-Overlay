@@ -224,12 +224,35 @@ def keep_on_top(toplevel):
 KEEP_ON_TOP_MS = 1000           # how often a popup that stays on top is put back there
 
 
-def stay_on_top(toplevel):
+def at_game_top(win, client):
+    """Put popup `win` at the top middle of `client`'s game window (60 px down), or of the
+    screen when that window can't be found."""
+    win.update_idletasks()
+    x, y = win.winfo_screenwidth() // 2, 80
+    try:
+        rect = W.RECT()
+        hwnd = getattr(client, "hwnd", None)
+        if hwnd and ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            x, y = (rect.left + rect.right) // 2, rect.top + 60
+    except Exception:
+        pass
+    win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
+
+
+def stay_on_top(toplevel, focus=True):
     """bring_to_front, and then keep a popup above the game for as long as it is open: topmost
     (bring_to_front's lasts only 300 ms, so a click into the game, its own question's No say,
     hid the popup behind it), put back on top every KEEP_ON_TOP_MS without taking the focus (a
-    game made active can cover it, and through Wine it can lose its place)."""
-    bring_to_front(toplevel)
+    game made active can cover it, and through Wine it can lose its place). Not `focus`: shown
+    on top without taking the keyboard from the game (news mid-fight: the Wishlist, a run's
+    summary); a click on it activates it."""
+    if focus:
+        bring_to_front(toplevel)
+    else:
+        toplevel.update_idletasks()
+        toplevel.deiconify()
+        toplevel.attributes("-topmost", True)
+        keep_on_top(toplevel)
 
     def keep():
         try:

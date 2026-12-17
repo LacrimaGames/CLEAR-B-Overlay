@@ -1,5 +1,6 @@
 """The item-loss guard (safety.py, item_guard.py): a discard question open in a game stops
 everything the app does in the games, until it is gone and the player pressed OK."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import ctypes
 import struct
 import threading
@@ -170,8 +171,8 @@ class Tripping(Base):
         app = types.SimpleNamespace()
         self.assertIsNone(ready.busy(app))
         S.trip(QUESTION)
-        self.assertIn("discard question", ready.busy(app))
-        self.assertIn("discard question", ready.busy(app, "gear"))
+        self.assertIn("item-discard prompt", ready.busy(app))
+        self.assertIn("item-discard prompt", ready.busy(app, "gear"))
 
 
 class EveryActionStops(Base):
@@ -365,7 +366,9 @@ class TrippedInARun(Base):
 
             def start(self):
                 self.go()
-        with mock.patch.object(IG.threading, "Thread", Now),                 mock.patch.object(IG.ItemGuard, "_pointer_away", staticmethod(moved.append)),                 mock.patch.object(IG.ctypes.windll.user32, "GetForegroundWindow", lambda: 0x9999):
+        with mock.patch.object(IG.threading, "Thread", Now), \
+            mock.patch.object(IG.ItemGuard, "_pointer_away", staticmethod(moved.append)), \
+            mock.patch.object(IG.ctypes.windll.user32, "GetForegroundWindow", lambda: 0x9999):
             S.on_trip(guard._tripped)
             g = FakeGame()
             g.add_question(15, QUESTION)
@@ -445,6 +448,77 @@ class OkButton(Base):
             guard.question_open = lambda: None
             guard.ok()
         self.assertFalse(S.items_at_risk())
+
+
+class WindowAndAlarmOff(Base):
+    """Settings, Item protection: the red window and the alarm can be turned off; the stop can't."""
+
+    def guard(self, on):
+        from imagine_overlay import item_guard as IG
+        guard = IG.ItemGuard.__new__(IG.ItemGuard)
+        stop = threading.Event()
+        guard.app = types.SimpleNamespace(settings={IG.POPUP_SETTING: on}, mixer=types.SimpleNamespace(stop=stop),
+                                          gear=None, ui_fixer=None, teleports=None, storing=None, clients={})
+        guard.window, guard.note, guard.stopped, guard.watches, guard.checked_at = None, None, False, {}, -1e9
+        guard.shown = []
+        guard._show = lambda: guard.shown.append(1)
+        return guard, stop
+
+    def test_on_by_default(self):
+        from imagine_overlay import app as A, item_guard as IG
+        self.assertIs(A.GLOBAL_DEFAULTS[IG.POPUP_SETTING], True)
+        self.assertTrue(IG.popup_on(types.SimpleNamespace(settings={})))
+        self.assertFalse(IG.popup_on(types.SimpleNamespace(settings={IG.POPUP_SETTING: False})))
+
+    def test_on_the_window_and_the_alarm(self):
+        from imagine_overlay import item_guard as IG
+        guard, stop = self.guard(True)
+        played = []
+        S.trip(QUESTION, "Hero")
+        with mock.patch.object(IG.sounds, "play", lambda *a, **k: played.append(a[0])):
+            guard.tick()
+        self.assertTrue(stop.is_set())
+        self.assertEqual((played, guard.shown), (["alarm"], [1]))
+        self.assertTrue(S.items_at_risk())
+
+    def test_off_everything_still_stops_without_window_or_alarm(self):
+        from imagine_overlay import item_guard as IG
+        guard, stop = self.guard(False)
+        played = []
+        guard.question_open = lambda: "Hero"
+        S.trip(QUESTION, "Hero")
+        with mock.patch.object(IG.sounds, "play", lambda *a, **k: played.append(a[0])):
+            guard.tick()
+        self.assertTrue(stop.is_set())                       # (the runs stopped all the same)
+        self.assertEqual((played, guard.shown), ([], []))
+        self.assertTrue(S.items_at_risk())                   # (the question is still open: still stopped)
+        with self.assertRaises(S.ItemsAtRisk):
+            S._guard()                                       # (no action of the app goes out)
+
+    def test_off_it_lets_go_once_the_question_is_gone(self):
+        guard, _ = self.guard(False)
+        guard.question_open = lambda: "Hero"
+        S.trip(QUESTION, "Hero")
+        guard.tick()
+        self.assertTrue(S.items_at_risk())
+        guard.question_open = lambda: None
+        guard.tick()                                         # (looked less than RELEASE_EVERY ago: not yet)
+        self.assertTrue(S.items_at_risk())
+        guard.checked_at = -1e9
+        guard.tick()
+        self.assertFalse(S.items_at_risk())
+
+    def test_the_settings_card_and_the_tour(self):
+        from imagine_overlay import whatsnew as WN
+        steps = [s for s in WN.STEPS if "item_guard" in s[2]]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0][1], ("settings",))
+        self.assertIn("item_guard", WN.SPOTS)
+        import inspect
+        from imagine_overlay import app as A
+        source = inspect.getsource(A.App)
+        self.assertIn("self.guard_tick", source)
+        self.assertIn("IG.WARNING, fg=T.RED", source)
 
 
 if __name__ == "__main__":

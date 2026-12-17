@@ -1,5 +1,6 @@
 """The "This is new:" tour, the Tools pages' previews, and this update's smaller changes (the Run Log's
 end wait, its Finish button, Magnetite, the XP estimate, Choose buffs, the Quest Tracker tab)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import time
@@ -140,7 +141,7 @@ class Tour(Root):
         tour = WN.start(app, self.steps())
         self.assertIs(app.tour, tour)
         self.assertEqual(tour.title.cget("text"), "One")
-        self.assertEqual(tour.count.cget("text"), "1 of 3")
+        self.assertEqual(tour.count.cget("text"), "step 1 of 3")       # (as the plugin guides say it: translated)
         tour.next()                                         # (the step whose spot is gone is passed over)
         self.assertEqual(tour.title.cget("text"), "Two")
         self.assertEqual(tour.next_button.cget("text"), "Done")
@@ -253,3 +254,69 @@ class QuestTab(Root):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- the class first, the tour after
+
+class ClassFirst(Root):
+    """A new character's class (and the character places) come before the tour and the guides,
+    and the tour's card stays above the app's window."""
+
+    def app(self, classes=(), plugins=None, picker=None):
+        from imagine_overlay import app as A
+        settings = {"characters": {"Hero": {"classes": list(classes)}}, WN.SEEN: "", "plugin_guides_due": []}
+        if plugins is not None:
+            settings.update({"plugins_on": plugins, "plugins_chosen": True})
+        later = []
+        fake = types.SimpleNamespace(
+            settings=settings, class_picker=picker, slots_window=None, closing=False, tour=None,
+            clients={1: types.SimpleNamespace(name="Hero")}, allowed=lambda name: True,
+            root=types.SimpleNamespace(after=lambda ms, f: later.append(f), state=lambda: "normal",
+                                       winfo_viewable=lambda: True))
+        fake._asking_first = types.MethodType(A.App._asking_first, fake)
+        fake._plugin_guides = lambda *a, **k: None
+        fake._whats_new = types.MethodType(A.App._whats_new, fake)
+        return A, fake, later
+
+    def test_waits_for_a_class(self):
+        A, app, later = self.app()
+        self.assertTrue(app._asking_first())
+        started = []
+        real = WN.start
+        WN.start = lambda a: started.append(a)
+        try:
+            A.App._whats_new(app)
+        finally:
+            WN.start = real
+        self.assertEqual(started, [])
+        self.assertEqual(len(later), 1)                      # (it looks again later)
+
+    def test_goes_once_the_class_is_picked(self):
+        _, app, _ = self.app(classes=["vanguard"])
+        self.assertFalse(app._asking_first())
+
+    def test_waits_while_the_picker_is_open(self):
+        _, app, _ = self.app(classes=["vanguard"], picker=object())
+        self.assertTrue(app._asking_first())
+
+    def test_no_class_asked_without_combat_overlays(self):
+        _, app, _ = self.app(plugins=["bazaar"])
+        self.assertFalse(app._asking_first())
+
+    def test_the_card_is_owned_by_the_window(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows only")
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.GetAncestor.restype = ctypes.c_void_p
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        user32.GetWindow.restype = ctypes.c_void_p
+        user32.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        card = tk.Toplevel(self.root)
+        card.withdraw()
+        card.overrideredirect(True)
+        self.root.update_idletasks()
+        WN.keep_above(card, self.root)
+        own, owner = (user32.GetAncestor(w.winfo_id(), 2) for w in (card, self.root))
+        self.assertEqual(user32.GetWindow(own, 4), owner)    # GW_OWNER
+        card.destroy()

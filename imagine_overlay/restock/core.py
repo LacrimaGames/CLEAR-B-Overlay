@@ -208,17 +208,17 @@ class Restocker:
             return None
         self.amount_seen = amount
         if not vendor or not S.is_buy_list(self.g, self.ui.gui, vendor):
-            return "That amount window isn't over a vendor's Buy list."
+            return "The quantity window is not associated with a vendor Buy list."
         if self.captions(amount) != S.RESTOCK_BUTTONS:
-            return "That amount window isn't for buying (its buttons don't say Confirm | Close)."
+            return "This is not a purchase quantity window (the buttons are not Confirm and Close)."
         item = self.g.m.u32(amount + S.AMOUNT_ITEM_AT)
         time.sleep(0.3)                  # (its labels fill in a moment after it opens)
         unit = money(self._label(amount, UNIT_AT))
         if not item or not unit:
-            return "The amount window's item or price can't be read."
+            return "Could not read the item or price in the quantity window."
         if not (self.hovered and now - self.hovered[0] <= PICK_WAIT and self.hovered[2] == vendor):
-            return ("Restock didn't see you click an item in the Buy list: press Close in the amount window, "
-                    "then click the item again.")
+            return ("Restock did not detect an item selection in the Buy list. Close the quantity window, then "
+                    "select the item again.")
         return Picked(item, unit, vendor, self.hovered[1], most_of(self._label(amount, RANGE_AT)))
 
     def _entry_under(self, vendor, h):
@@ -257,11 +257,11 @@ class Restocker:
                 return amount
             if not self._buy_ready(inp):
                 if picked.entry is None:
-                    raise Stop("the item isn't selected in the Buy list: click it, then Start again")
+                    raise Stop("The item is not selected in the Buy list. Select it, then start Restock again.")
                 x, y, w, h = self.ui.rect(picked.entry)
                 inp.click_entry(x + w // 2, y + min(h, 59) // 2)
                 if not self._wait_buy(inp, SELECT_WAIT):
-                    raise Stop("the item didn't get selected in the Buy list: click it, then Start again")
+                    raise Stop("The item was not selected in the Buy list. Select it, then start Restock again.")
             try:
                 if not inp.press_list_buy():
                     continue                   # (greyed out again just now)
@@ -274,7 +274,7 @@ class Restocker:
                 return self.until(self.amount_window, "the amount window", BUY_WAIT)
             except Stop:
                 log.info("Buy didn't open the amount window (press %d of %d)", attempt + 1, BUY_TRIES)
-        raise Stop(f"the amount window didn't open after pressing Buy {BUY_TRIES} times")
+        raise Stop(f"The quantity window did not open after {BUY_TRIES} attempts to select Buy.")
 
     def _wait_buy(self, inp, seconds):
         """Whether Buy can be pressed within `seconds` (or the amount window opened meanwhile)."""
@@ -326,14 +326,14 @@ class Restocker:
         unit = money(self._label(amount, UNIT_AT))
         if unit != picked.unit:
             inp.press_close(amount)
-            raise Stop(f"the price is {unit:,} now, not {picked.unit:,}: not buying")
+            raise Stop(f"The price is now {unit:,}, not {picked.unit:,}. Purchase cancelled.")
         try:
             n = self._amount(inp, amount, n)
         except Stop:
             n = 0
         if not n or money(self._label(amount, AMOUNT_AT)) != n:
             inp.press_close(amount)
-            raise Stop("the amount window didn't take the amount: not buying")
+            raise Stop("The quantity window did not accept the requested amount. Purchase cancelled.")
         total = money(self._label(amount, TOTAL_AT))
         if total != n * unit:
             inp.press_close(amount)
@@ -344,7 +344,7 @@ class Restocker:
             raise Stop(f"not enough Macca for {n:,} ({total:,})")
         had = count_of(before, picked.item)
         t_set = time.monotonic()
-        inp.press_confirm(amount, f"Confirm: buy {n} {picked.name}")
+        inp.press_confirm(amount, f"Confirm purchase: {n} × {picked.name}")
         t_confirm = time.monotonic()
         try:
             self.until(lambda: count_of(self.bag(), picked.item) >= had + n, f"{n:,} {picked.name} to arrive")
@@ -383,7 +383,8 @@ class Restocker:
                     break
                 fit = room(bag, picked.item, self.size, keep, stack, tops_up)
                 if fit <= 0:
-                    why = f"your bag is full (keeping {keep} slot{'s' if keep != 1 else ''} free)"
+                    why = (f"your bag is full (keeping {keep} slots free)" if keep != 1 else
+                           f"your bag is full (keeping {keep} slot free)")
                     break
                 n = min(fit, S.RESTOCK_MOST, picked.most or S.RESTOCK_MOST, self.wallet() // picked.unit)
                 if n <= 0:

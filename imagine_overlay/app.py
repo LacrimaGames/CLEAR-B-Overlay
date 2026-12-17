@@ -21,6 +21,8 @@ import math
 import logging.handlers
 import os
 import queue
+import re
+import subprocess
 import sys
 import threading
 import types
@@ -29,6 +31,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
+from . import i18n as L
 from . import ready as READY
 from . import refresh as REFRESH
 from . import APP_NAME, REPO, __version__, affinities as AF, crashes as CR, debug, safety as S, theme as T, updater, world
@@ -53,17 +56,20 @@ from .repair import bot as RB, kits as KITS
 from .repair.button import RepairButton
 from . import cooldowns as CD, enemy_casts as EC, hotkeys as HK, popups, previews as PV, slots as SL
 from . import tool_previews as TPV, whatsnew as WN
+from . import plugins as PG
+from .plugins_page import FirstStart, PluginsPage, PluginTour
 from .teleport import places as TP
 from .tank import TankSearch
 from .picture_button import PictureButton
 from .store_button import StoreButton
-from .bazaar import DepositoryCheck, PriceCheck
+from .bazaar import DepositoryCheck, PostOnly, PriceCheck
 from .hover_prices import HoverPrice, StallPrices
 from .wishlist import Wishlist, WishlistCard
 from .supplies import SuppliesCard
 from . import runs as RU
 from .runs import RunsPage
 from .fusion import FusionPage, FusionPanel
+from .item_lookup import HoverSlots, LookupPage, LookupPanel, start_loading as start_lookup
 from . import problems as PROBLEMS
 from .problems import Problems
 from .equip_page import GearPage
@@ -73,6 +79,7 @@ from . import zones as ZN
 from .guides import data as GD, tracker as GT
 from .guides.page import GuidesPage, QuestsPage
 from .ui_fixer_page import UiFixerPage
+from . import item_guard as IG
 from .item_guard import ItemGuard
 from .callouts_page import CalloutsPage
 from . import callouts as CO
@@ -105,6 +112,10 @@ GLOBAL_DEFAULTS = {
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "problem_popups": True,            # a feature that stops: why, and how to fix it, in a popup (problems.py)
+    "item_guard_popup": True,          # the item-loss guard's red window and alarm (item_guard.py; the stop stays)
+    "lookup_panel": True,              # the Item Lookup over the game, by its hotkey (item_lookup.py)
+    "lookup_point": True,              # an item's slots by the item pointed at in a stall, the Analyze window
+    "lookup_point_own": False,         # ... and in your own bag, boxes and Tank (item_lookup.HoverSlots)
     "refresh_speed": "normal",         # how often the overlays follow the game: slow, normal, fast (refresh.py)
     "sounds_when_hidden": True,        # buff sounds play while all overlays are hidden
     "teleport_double_click": True,     # the hotbar picks a place with a double click (else: click and Warp)
@@ -119,6 +130,8 @@ GLOBAL_DEFAULTS = {
     "guide_hidden": [],                # dungeons (guides.data.key) whose guide was told not to show again
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
+    "stall_prices": True,              # the prices of the item pointed at in another player's stall (hover_prices.py)
+    "hover_prices": True,              # ... and in your own bag, depository and Material Tank
     "bazaar_tab": "listing",           # the price check's tab last used: "buying" or "listing" (Selling)
     "wishlist": [],                    # Tools, Bazaar Checker, Wishlist: [{"item", "name", "at_most"}] (wishlist.py)
     "wishlist_seen": [],               # ... the listings told about already
@@ -146,6 +159,10 @@ GLOBAL_DEFAULTS = {
     "overlays_all_clients": False,
     "active_characters": [],   # the (at most two) characters with overlays and features (slots.py)
     "active_chosen": False,    # the list was set up (from the two played last, for settings from before)
+    "language": "en",                  # the app's texts: English, or a translation (i18n.py; Settings, Language)
+    # the Plugins tab (plugins.py): those on, whether the player chose (until then: all of them),
+    # the guides seen, and those to show next time the window shows
+    **PG.DEFAULTS,
 }
 # Each character has its own copy of these.
 CHARACTER_DEFAULTS = {
@@ -239,6 +256,8 @@ CHARACTER_DEFAULTS = {
     # the run log (runs.py; Tools, Run Log)
     "run_log": True, "run_overlay": True, "run_summary": True, "run_position": [], "run_width": 270, "run_text": 9,
     "run_gap": 120,            # seconds out of the dungeons before a run ends (and its summary shows)
+    # the Item Lookup over the game (item_lookup.py): its place, width, text size and results shown
+    "lookup_position": [], "lookup_width": 440, "lookup_text": 9, "lookup_rows": 6,
     "tank_store_off": [],      # Store in Tank: the item IDs unticked in its list (store_button.py)
     "last_seen": 0,            # when it was last logged in with a slot (slots.py), Unix seconds
 }
@@ -275,10 +294,9 @@ def small_warn_from_share(share):
 # Settings picked from a list: {key: {value: what the window shows}}.
 # Settings picked from a list: {key: {value: what the list says}}
 CHOICES = {"target_style": {"slim": "Slim bar", "cast": "Cast on top", "minimal": "Minimal"}}
-OFF_MODES = {"all": "Greyed out", "none": "Hide", "chosen": "Reminders"}
+OFF_MODES = {"all": "Dimmed", "none": "Hide", "chosen": "Reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 GUARDS_EVERY = 0.5                  # seconds between updates of the greyed-out buttons
-POLL_MS = 100            # how often the overlays follow the game (Normal; refresh.py: the Refresh speed's)
 KITS_NOTE_SECONDS = 10   # how long the durability line shows how a kits run started there ended
 TABLE_RETRY = 30         # seconds between tries to read a client's status table that failed
 POLL_MOST_MS = 500       # the slowest the overlays follow the game (on a slow PC, in a crowd)
@@ -286,14 +304,13 @@ POLL_MOST_MS = 500       # the slowest the overlays follow the game (on a slow P
 
 def next_poll(took):
     """Milliseconds until the next update, given how long this one `took` (seconds): the Refresh
-    speed's (refresh.py; Normal: POLL_MS), but at least twice as long as an update takes, so a slow
+    speed's (refresh.py), but at least twice as long as an update takes, so a slow
     PC spends at most about a third of a CPU core on the overlays; they just follow the game less
     often then."""
     return min(POLL_MOST_MS, max(REFRESH.get("poll_ms"), int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 CALLOUT_MS = 200         # how often the enemies around you are looked at for the callouts (callouts.py)
 RECAP_MS = 200           # how often your HP and what lands on you are looked at (death_recap.py)
-CAST_MS = 33             # how often the target's cast is looked at (one small read; Normal: refresh.py)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
@@ -479,13 +496,19 @@ def apply_verbose(verbose):
         logging.getLogger(name).setLevel(logging.DEBUG if verbose else logging.INFO)
 
 
-def number(text, current, units=True):
-    """A positive whole number from what was typed (500,000 / 500k / 1.5m), else `current`."""
+ZERO_OK = {"target_range", "bag_warn"}     # number settings where 0 means something ("never", "full")
+
+
+def number(text, current, units=True, zero=False):
+    """A positive whole number from what was typed (500,000 / 500k / 1.5m), else `current` (with
+    `zero`, 0 too)."""
     text = text.replace(",", "").replace("'", "").replace(" ", "").lower()
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", text):
+        text = text.replace(".", "")          # 800.000: thousands, as Spanish and Portuguese write them
     try:
         mult = 1_000_000 if units and text.endswith("m") else 1_000 if units and text.endswith("k") else 1
         value = int(float(text.rstrip("mk") if units else text) * mult)
-        return value if 0 < value < 10 ** 12 else current
+        return value if (0 <= value if zero else 0 < value) and value < 10 ** 12 else current
     except (ValueError, OverflowError):     # not a number, "nan", "inf", ...
         return current
 
@@ -516,16 +539,24 @@ class Client:
             self.switches = SW.Switches(pid, M.Memory(pid))   # its switch skills that are on (own handle:
                                                               # it is looked for in the background)
             self._demons = None
+            # (a plugin that's off: its parts aren't made, plugins.py; the price check's search for your
+            # depository stays, for the Gear Swapper and Item Lookup)
+            on = lambda part: PG.part_on(app, part)
             self.repair = RepairButton(app, self)
             self.buffs = BuffOverlay(app, self)
-            self.tank = TankSearch(app, self)
-            self.prices = PriceCheck(app, self)
-            self.depot = DepositoryCheck(app, self, self.prices.post)
-            self.store = StoreButton(app, self)
-            self.stall_prices = StallPrices(app, self)      # on another player's bazaar stall (hover_prices.py)
-            self.hover_price = HoverPrice(app, self)      # by an item pointed at in your bag, a box, the tank
+            self.tank = TankSearch(app, self) if on("tank") else None
+            self.prices = PriceCheck(app, self) if on("prices") else PostOnly(self)
+            self.depot = DepositoryCheck(app, self, self.prices.post) if on("depot") else None
+            self.store = StoreButton(app, self) if on("store") else None
+            # on another player's bazaar stall, and by an item pointed at in your bag, a box, the tank (hover_prices.py)
+            self.stall_prices = StallPrices(app, self) if on("stall_prices") else None
+            self.hover_price = HoverPrice(app, self) if on("hover_price") else None
             self.picture = PictureButton(app, self)       # Take picture, under the Information window
-            self.fusion = FusionPanel(app, self)          # the Fusion Helper over the game (its hotkey; fusion.py)
+            # the Fusion Helper and the Item Lookup over the game (their hotkeys), an item's slots by the
+            # item pointed at (fusion.py, item_lookup.py)
+            self.fusion = FusionPanel(app, self) if on("fusion") else None
+            self.lookup = LookupPanel(app, self) if on("lookup") else None
+            self.hover_slots = HoverSlots(app, self) if on("hover_slots") else None
             self.refresh()
         except Exception:
             self.close()   # a client still starting up is retried; don't leak its handles each time
@@ -586,7 +617,7 @@ class Client:
                 self.table_error = str(e)
         if self.app.table:
             return self.app.table
-        raise RuntimeError(f"no status table: {self.table_error}")
+        raise RuntimeError(f"Status table unavailable: {self.table_error}")
 
     def _find_table(self):
         """In the background: look through the client's memory for its status table."""
@@ -610,7 +641,8 @@ class Client:
     def close(self):
         for part in (self.repair, self.buffs, self.tank, self.prices, self.depot, getattr(self, "store", None),
                      getattr(self, "picture", None), getattr(self, "stall_prices", None),
-                     getattr(self, "hover_price", None), getattr(self, "fusion", None)):
+                     getattr(self, "hover_price", None), getattr(self, "fusion", None),
+                     getattr(self, "lookup", None), getattr(self, "hover_slots", None)):
             if part is not None:
                 part.close()
         teleports = getattr(self.app, "teleports", None)
@@ -619,6 +651,13 @@ class Client:
         tracker = getattr(self.app, "guide_tracker", None)
         if tracker is not None:
             tracker.forget(self.pid)          # (its dungeon runs: the other client's now)
+        pointed = getattr(self, "shared_pointed", None)       # (its own Memory for the bag's records)
+        own = getattr(pointed, "own", None)
+        if own:
+            try:
+                own[0].close()
+            except Exception:
+                pass
         game = self.game
         switches = getattr(self, "switches", None)
         process, self.process = getattr(self, "process", None), None
@@ -633,12 +672,22 @@ class Client:
 
 # ---------------------------------------------------------------- the app
 
+SIDEBAR_TRANSLATED = 200    # the sidebar's width in a translation (English: as wide as its texts)
+
+
+HOTKEY_LISTEN_MS = 15000        # Set waits this long for a combination, then gives up
+HOTKEY_NAME_WRAP = (240, 180)    # a hotkey's name wraps at (English, translated: wider buttons) pixels
+ASK_FIRST_MS = 1500
+EXIT_WAIT = 5.0                 # seconds the app waits at exit for a running tool to stop          # how often the tour and guides look again while a first question is open
+
+
 class App:
-    def __init__(self):
+    def __init__(self, show=False):
         setup_logging(False)                     # first, so settings warnings are logged
         CR.start(DATA_DIR, wine_version())       # crash.log, and how the run before ended (crashes.py)
         fresh = not os.path.exists(SETTINGS_PATH)
         self.settings = load_settings()
+        L.use(self.settings.get(L.SETTING, L.DEFAULT))    # (before any window: its texts are translated as shown)
         if fresh:                                 # a new install: no "This is new:" tour (all of it is new)
             self.settings[WN.SEEN] = WN.latest()
         self.tour = None
@@ -664,7 +713,7 @@ class App:
         self.zone_names = ZN.Names()             # rooms' names, for the Dungeon Guide (zones.py)
         self.dungeon_rooms = ZN.Rooms()          # ... and their dungeons' difficulty, as the game said it
         self.guide_tracker = GT.Tracker()        # when the Dungeon Guide shows (guides/tracker.py)
-        self.reload_guides()
+        self.show_now = show                      # restarted (plugins, language): the window shows, on that tab
         self.portrait_at = 0.0
         self.portrait_asked = None               # the character whose Refresh picture is waiting
         self.portrait_asked_at = 0.0
@@ -701,6 +750,12 @@ class App:
         except tk.TclError as e:
             log.warning("no window icon: %s", e)
         T.setup(self.root)
+        if not self.settings.get(PG.CHOSEN):     # once: which plugins (plugins_page.FirstStart)
+            self._choose_plugins(returning=not fresh)
+        if PG.on(self, "guide"):
+            self.reload_guides()
+        else:
+            self.guide_files, self.guides = {}, {}
         self.icons = Icons(self.root)   # loaded from the game folder once a client is found
         self.wishlist = Wishlist(self)  # items looked for on the bazaars (wishlist.py; its card is built next)
         self.runs = RU.Log()            # the runs kept (Tools, Run Log; runs.py)
@@ -717,8 +772,10 @@ class App:
         try:
             self.tray = Tray(APP_NAME)
             self.tray.overlays_on = bool(self.settings.get("overlays_on", True))
-            # Minimizing sends the window to the tray (the icon there brings it back).
+            # Minimizing sends the window to the tray (the icon there brings it back) - only while
+            # the icon is there: without it (no system tray) it stays on the taskbar
             self.root.bind("<Unmap>", lambda e: e.widget is self.root and self.root.state() == "iconic"
+                           and self.tray is not None and self.tray.shown
                            and self.root.after(0, self.root.withdraw))
         except Exception:
             log.exception("no tray icon; minimizing goes to the taskbar")
@@ -793,9 +850,15 @@ class App:
         self.root.columnconfigure(1, weight=1)
         self.root.rowconfigure(0, weight=1)
 
-        side = tk.Frame(self.root, bg=T.SIDEBAR, width=210)
+        translated = L.current() != L.DEFAULT
+        side = tk.Frame(self.root, bg=T.SIDEBAR, width=SIDEBAR_TRANSLATED)
         side.grid(row=0, column=0, sticky="ns")
         side.grid_propagate(False)
+        if translated:
+            # (as wide as in English: its longer texts wrap instead of pushing the pages off the window)
+            side.pack_propagate(False)
+            ttk.Style(self.root).configure("Side.Discord.TButton", wraplength=SIDEBAR_TRANSLATED - 40)
+            ttk.Style(self.root).configure("Side.Small.TButton", wraplength=SIDEBAR_TRANSLATED - 40)
         brand = tk.Frame(side, bg=T.SIDEBAR)
         brand.pack(fill="x", padx=14, pady=(14, 18))
         T.label(brand, "◆", bg=T.SIDEBAR, fg=T.ACCENT_HI, font=("Segoe UI", 15)).pack(side="left")
@@ -806,16 +869,21 @@ class App:
         self.char_rows = {}
         bottom = tk.Frame(side, bg=T.SIDEBAR)
         bottom.pack(side="bottom", fill="x", padx=14, pady=12)
-        ttk.Button(bottom, text="Found issues?\nHave suggestions?", style="Discord.TButton",
+        ttk.Button(bottom, text="Found a bug?\nHave a suggestion?",
+                   style="Side.Discord.TButton" if translated else "Discord.TButton",
                    command=self._show_feedback_section).pack(fill="x", pady=(0, 8))
-        ttk.Button(bottom, text="Guide: what every setting does", style="Small.TButton",
+        ttk.Button(bottom, text="Guide to all settings", style="Side.Small.TButton" if translated else "Small.TButton",
                    command=self._open_guide).pack(fill="x", pady=(0, 8))
         version = tk.Frame(bottom, bg=T.SIDEBAR)
         version.pack(fill="x", pady=(0, 8))
-        T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
+        T.label(version, f"Version {__version__}", bg=T.SIDEBAR, fg=T.MUTED, font=T.FONT_SMALL).pack(
+            side="top" if translated else "left", anchor="w")
         self.check_button = ttk.Button(version, text="Check now", style="Small.TButton",
                                        command=lambda: self.check_updates(manual=True))
-        self.check_button.pack(side="right")
+        if translated:
+            self.check_button.pack(side="top", fill="x", pady=(4, 0))    # (its longer text: a row of its own)
+        else:
+            self.check_button.pack(side="right")
         self.pulse_at = None             # while a newer version is out: the pulse's frame
 
         main = tk.Frame(self.root, bg=T.BG, padx=22, pady=18)
@@ -825,6 +893,8 @@ class App:
         tabs.pack(fill="x", pady=(14, 10))
         self.tab_buttons = {}
         for key, text in self.TOP_TABS:
+            if key == "tools" and not any(PG.tool_on(self, k) for k in self.TOOLS):
+                continue                          # (no plugin with a tool on: no Tools tab)
             b = tk.Label(tabs, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=14, pady=5, cursor="hand2")
             b.pack(side="left", padx=(0, 6))
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
@@ -833,6 +903,8 @@ class App:
         self.tools_bar = tk.Frame(main, bg=T.BG)
         self.tool_buttons = {}
         for key, text in self.TOOL_TABS:
+            if not PG.tool_on(self, key):
+                continue                          # (its plugin is off: plugins.py)
             b = tk.Label(self.tools_bar, text=text, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4,
                          cursor="hand2")
             b.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
@@ -840,32 +912,31 @@ class App:
         self.tools_flow = None
         self.tools_bar.bind("<Configure>", lambda e: self._flow_tools(e.width))
         self._flow_tools(10_000)
-        self.tool = self.TOOL_TABS[0][0]          # (the tool the Tools tab opens on: the last one shown)
+        # (the tool the Tools tab opens on: the last one shown)
+        self.tool = next((k for k in self.TOOLS if PG.tool_on(self, k)), None)
         self.ov_vars = {}                 # settings shown on the Overlays tab
         self.enable_groups = {}           # {"Enable ..." settings key: the widgets it greys out}
         self.dashboard = Dashboard(self, main)
+        # (the Repair tab's settings are always made: the overlays' durability, the header use them)
         self.pages = {"home": self.dashboard.frame, "overlays": self._build_overlays_page(main),
-                      "repair": self._build_repair_page(main)}
-        self.mixer = MixerPage(self, main)
-        self.teleports = TeleportPage(self, main)
-        self.pages["teleport"] = self.teleports.frame
-        self.gear = GearPage(self, main)
-        self.pages["gear"] = self.gear.frame
-        self.pages.update(mixing=self.mixer.frame, settings=self._build_settings_page(main))
-        self.guides_page = GuidesPage(self, main)
-        self.pages["guides"] = self.guides_page.frame
-        self.quests_page = QuestsPage(self, main)            # Tools, Quest Tracker
-        self.pages["quests"] = self.quests_page.frame
-        self.ui_fixer = UiFixerPage(self, main)
-        self.pages["fixer"] = self.ui_fixer.frame
-        self.callouts_page = CalloutsPage(self, main)
-        self.pages["callouts"] = self.callouts_page.frame
-        self.runs_page = RunsPage(self, main)                # Tools, Run Log (runs.py)
-        self.pages["runs"] = self.runs_page.frame
-        self.fusion_page = FusionPage(self, main)            # Tools, Fusion (fusion.py)
-        self.pages["fusion"] = self.fusion_page.frame
+                      "repair": self._build_repair_page(main), "settings": self._build_settings_page(main)}
+        # The tools' pages: only those of plugins that are on (plugins.py); the others stay None
+        self.mixer = self.teleports = self.gear = self.guides_page = self.quests_page = None
+        self.ui_fixer = self.callouts_page = self.runs_page = self.fusion_page = self.lookup_page = None
+        for tool, attr, make in (("mixing", "mixer", MixerPage), ("teleport", "teleports", TeleportPage),
+                                 ("gear", "gear", GearPage), ("guides", "guides_page", GuidesPage),
+                                 ("quests", "quests_page", QuestsPage),            # Tools, Quest Tracker
+                                 ("fixer", "ui_fixer", UiFixerPage), ("callouts", "callouts_page", CalloutsPage),
+                                 ("runs", "runs_page", RunsPage),                  # Tools, Run Log (runs.py)
+                                 ("fusion", "fusion_page", FusionPage),            # Tools, Fusion (fusion.py)
+                                 ("lookup", "lookup_page", LookupPage)):           # Tools, Item Lookup
+            if PG.tool_on(self, tool):
+                setattr(self, attr, make(self, main))
+                self.pages[tool] = getattr(self, attr).frame
         self.pages.update(self.own_pages)                  # (Hotkeys, Material Tank, Price checker)
-        self.empty = T.label(main, "Start the game and log in: your characters show up on the left.",
+        self.plugins_page = PluginsPage(self, main)        # the Plugins tab (plugins_page.py)
+        self.pages["plugins"] = self.plugins_page.frame
+        self.empty = T.label(main, "Launch the game and log in. Your characters will appear on the left.",
                              bg=T.BG, fg=T.MUTED)
         self._show_tab("home")
 
@@ -948,10 +1019,11 @@ class App:
                        command=lambda k=kind: sounds.play_windows(sounds.WINDOWS[k])).grid(
                 row=i, column=2, sticky="w", padx=(6, 0))
             self.v_win_sounds[kind] = var
-        T.paragraph(body, "A sound file you chose above still wins. For all characters." +
+        T.paragraph(body, ("Your selected sound file takes priority over the app’s chimes. Applies to all "
+                           "characters.") +
                     ("" if sounds.system_sounds_available() else
-                     " This system has no sounds of its own to pick from (Linux, through Wine): the app's "
-                     "chimes play instead."),
+                     " No system sounds are available on this machine (Linux/Wine), so the app’s chimes will be "
+                     "used instead."),
                     fg=T.FAINT, font=T.FONT_SMALL).grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
         T.set_enabled([self.win_sound_rows], bool(self.settings.get("windows_sounds", False)))
         ttk.Checkbutton(body, text="Play sounds for watched buffs", style="Card.TCheckbutton",
@@ -980,10 +1052,10 @@ class App:
         top.pack(fill="x")
         T.label(top, "Watched buffs", font=T.FONT_HEAD).pack(side="left")
         ttk.Button(top, text="Choose buffs", style="Accent.TButton", command=self._open_picker).pack(side="right")
-        T.paragraph(body, "About the bars: the game only tells how long a buff has left, not how long it "
-                          "lasts. So a buff's full duration is learned: once the buff is put on or refreshed "
-                          "while this app is running, its length is noted and remembered from then on, for "
-                          "all characters. Until then it shows 'no bar yet'.", fg=T.FAINT, font=T.FONT_SMALL).pack(
+        T.paragraph(body, "About buff timers: the game reports how much time is left, but not a buff’s full "
+                          "duration. CLEAR-B learns the duration the first time a buff is applied or refreshed "
+                          "while the app is running, then remembers it for all characters. Until a duration has "
+                          "been recorded, the bar displays “No timer yet.”", fg=T.FAINT, font=T.FONT_SMALL).pack(
             side="bottom", fill="x", pady=(10, 0))
         self.watch_box = tk.Frame(body, bg=T.CARD)
         self.watch_key = None            # what the watched-buffs list was built from
@@ -993,8 +1065,8 @@ class App:
     def _build_repair_page(self, parent):
         page, content = T.scrolled(parent)
         body = self._section(content, "Repair All",
-                             "A button next to Repair in any repair window. It repairs every item the "
-                             "window offers, one by one, and checks each payment.")
+                             "Adds a Repair All button beside Repair in every repair window. Repairs each listed "
+                             "item in sequence and verifies every payment.")
         self.v_max, self.v_close = tk.StringVar(), tk.BooleanVar()
         self.v_repair_on = tk.BooleanVar()
         ttk.Checkbutton(body, text="Enable Repair All button", style="Card.TCheckbutton",
@@ -1012,16 +1084,17 @@ class App:
                         variable=self.v_close, command=self._save_form).grid(row=4, column=0, columnspan=2,
                                                                              sticky="w", pady=3)
         self.v_only_low = tk.BooleanVar()
-        ttk.Checkbutton(body, text="Only repair pieces at or below their warning (see Equipment durability)",
+        ttk.Checkbutton(body, text=("Repair only items that have reached their durability warning threshold (see "
+                                    "Equipment Durability)."),
                         style="Card.TCheckbutton", variable=self.v_only_low, command=self._save_form).grid(
             row=5, column=0, columnspan=2, sticky="w", pady=3)
         body.columnconfigure(0, weight=1)
         self.enable_groups["repair_button"] = self._below(body, 2)
         body = self._section(content, "Equipment durability",
-                             "The durability overlay over the game lists every item with a durability; a "
-                             "piece warns (blinking, in red) once its durability is at or below its "
-                             "warning, which depends on the piece's maximum durability. The list's "
-                             "Restore durability with Repair kits uses your kits right away.")
+                             "The Equipment Durability overlay lists every item with a durability value. An item "
+                             "flashes red when its durability reaches or falls below its warning threshold, "
+                             "which is based on its maximum durability. Select Restore durability with Repair "
+                             "kits in the list to use your kits immediately.")
         self.v_gear_on = tk.BooleanVar()
 
         ttk.Checkbutton(body, text="Enable Equipment Durability overlay", style="Card.TCheckbutton",
@@ -1045,27 +1118,25 @@ class App:
         body.columnconfigure(0, weight=1)
         self.enable_groups["gear_enabled"] = self._below(body, 2)
         body = self._section(content, "Repair kits",
-                             "A repair can fail on single durability points, and each failed point "
-                             "lowers the item's maximum durability. Repair kits win it back. Using one "
-                             "lists only the items that lost some, so when the list is empty, nothing "
-                             "was lost and no kit is spent.")
+                             "A repair can fail on individual durability points. Each failed point permanently "
+                             "reduces the item’s maximum durability; Repair Kits restore that lost durability. "
+                             "The kit list includes only items that have lost maximum durability. If the list is "
+                             "empty, there is nothing to restore and no kit will be used.")
         self.v_kits, self.v_hyper, self.v_kits_most = tk.BooleanVar(), tk.BooleanVar(), tk.StringVar()
         ttk.Checkbutton(body, text="Ask to use repair kits after Repair All", style="Card.TCheckbutton",
                         variable=self.v_kits, command=self._save_form).grid(row=2, column=0, columnspan=2,
                                                                             sticky="w", pady=3)
-        ttk.Checkbutton(body, text="Also use Hyper repair tools, once the other kits run out",
+        ttk.Checkbutton(body, text="Use Hyper Repair Tools when all other kits have run out",
                         style="Card.TCheckbutton", variable=self.v_hyper, command=self._save_form).grid(
             row=3, column=0, columnspan=2, sticky="w", pady=3)
-        T.label(body, "Most kits per run").grid(row=4, column=0, sticky="w", pady=3)
+        T.label(body, "Maximum Repair Kits per run").grid(row=4, column=0, sticky="w", pady=3)
         self._entry(body, self.v_kits_most, 6, 4, 1)
-        T.paragraph(body, "After Repair All, once the repair window is closed, if you hold kits, a small "
-                          "window asks whether to use them now: OK opens the inventory (kits only work from "
-                          "there) and starts. Or start them yourself: Restore durability with Repair kits, "
-                          "in the durability overlay's list (its ▾). Repair Kits come first (they restore a "
-                          "random amount), then Repair Tools (Non-Trade first). Repair Tool (Hyper) and "
-                          "(Hyper, Non-Trade) always restore 5. Kits "
-                          "are used on the first item the list shows, until the list is empty, the kits run "
-                          "out, or the most per run is reached.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "After Repair All finishes and the repair window closes, CLEAR-B asks whether you want "
+                          "to use your Repair Kits, if you have any. Select OK to open your inventory and start "
+                          "using them (kits can only be used from the inventory). Repair Kits are used first, "
+                          "followed by Repair Tools (Non-Trade first), then Hyper Repair Tools. Kits are applied "
+                          "to the first item in the list until the list is empty, you run out of kits, or the "
+                          "per-run limit is reached.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(content, "Last Repair All")
@@ -1077,8 +1148,22 @@ class App:
         """The app's own settings (not a character's): start, updates, the dashboard's look, and
         help with problems."""
         page, content = T.scrolled(parent)
-        body = self._section(content, "Starting", "Minimizing the window sends it to the tray; closing it "
-                                                  f"quits {APP_NAME}.")
+        body = self._section(content, "Language", "The language of the app’s windows and overlays. Game names "
+                                                  "(items, demons, skills, places) stay as the game shows them, "
+                                                  "and any text not translated yet stays in English.")
+        row = tk.Frame(body, bg=T.CARD)
+        row.grid(row=2, column=0, sticky="w", pady=3)
+        T.label(row, "Language").pack(side="left")
+        self.v_language = tk.StringVar(value=L.NAMES[L.normal(self.settings.get(L.SETTING, L.DEFAULT))])
+        self.language_box = ttk.Combobox(row, textvariable=self.v_language, state="readonly", width=18,
+                                         values=[name for _, name in L.LANGS])
+        self.language_box.pack(side="left", padx=(12, 0))
+        self.language_box.bind("<<ComboboxSelected>>", lambda e: self._pick_language())
+        self.language_note = T.label(body, "", fg=T.FAINT, font=T.FONT_SMALL)
+        self.language_note.grid(row=3, column=0, sticky="w", pady=(2, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(content, "Starting", f"Minimize the window to send {APP_NAME} to the system tray. "
+                                                  "Close the window to exit the app.")
         self.v_tray = tk.BooleanVar(value=self.settings["start_in_tray"])
         ttk.Checkbutton(body, text="Start minimized to tray", style="Card.TCheckbutton", variable=self.v_tray,
                         command=self._save_app_options).grid(row=2, column=0, sticky="w", pady=2)
@@ -1090,9 +1175,11 @@ class App:
                    command=lambda: WN.start(self, WN.newest_steps(), remember=False)).grid(
             row=4, column=0, sticky="w", pady=(8, 0))
         body.columnconfigure(0, weight=1)
-        body = self._section(content, PROBLEMS.SETTING_SECTION, "When the Gear Swapper, Repair All, Auto Mixing, a "
-                                                         "warp, Store in Tank or the UI Fixer stops before it's "
-                                                         "done. It always says why in its own place in the app.")
+        body = self._section(content, PROBLEMS.SETTING_SECTION, "Show a notification when Gear Swapper, Repair "
+                                                                "All, Auto Mixing, a warp, Store in Tank, or UI "
+                                                                "Fixer stops before finishing. The notification "
+                                                                "explains the reason and appears in the relevant "
+                                                                "part of the app.")
         self.v_problem_popups = tk.BooleanVar(value=self.settings.get("problem_popups", True))
         self.problem_tick = ttk.Checkbutton(body, text=PROBLEMS.SETTING_TEXT, style="Card.TCheckbutton",
                                             variable=self.v_problem_popups,
@@ -1100,8 +1187,21 @@ class App:
                                                                                     self.v_problem_popups))
         self.problem_tick.grid(row=2, column=0, sticky="w", pady=2)
         body.columnconfigure(0, weight=1)
-        body = self._section(content, "Dashboard", "How the Dashboard tab looks, and, if you like, the "
-                                                   "overlays in the game.")
+        body = self._section(content, "Item protection", S.GUARD_WHEN)
+        self.v_guard_popup = tk.BooleanVar(value=self.settings.get(IG.POPUP_SETTING, True))
+        self.guard_tick = ttk.Checkbutton(body, text=S.GUARD_TICK,
+                                          style="Card.TCheckbutton", variable=self.v_guard_popup,
+                                          command=lambda: self._toggle_app_option(IG.POPUP_SETTING,
+                                                                                  self.v_guard_popup))
+        self.guard_tick.grid(row=2, column=0, sticky="w", pady=2)
+        T.label(body, IG.WARNING, fg=T.RED, font=T.FONT_BOLD, wraplength=480, justify="left").grid(
+            row=3, column=0, sticky="w", pady=(6, 2))
+        T.label(body, S.GUARD_OFF_NOTE,
+                fg=T.FAINT, font=T.FONT_SMALL, wraplength=480, justify="left").grid(row=4, column=0, sticky="w",
+                                                                                   pady=(6, 0))
+        body.columnconfigure(0, weight=1)
+        body = self._section(content, "Dashboard", "Choose the appearance of the Dashboard and, optionally, the "
+                                                   "in-game overlays.")
         row = tk.Frame(body, bg=T.CARD)
         row.grid(row=2, column=0, sticky="w", pady=3)
         T.label(row, "Theme").pack(side="left")
@@ -1120,19 +1220,19 @@ class App:
         ttk.Checkbutton(body, text="Overlays in the game follow this theme", style="Card.TCheckbutton",
                         variable=self.v_overlays_themed, command=self._toggle_overlays_themed).grid(
             row=3, column=0, sticky="w", pady=(6, 0))
-        T.paragraph(body, "Their backgrounds, borders, headings and text take the theme's colours, and their "
-                          "headings its font. Warnings keep their colours in every theme: running low, critical "
-                          "and missing, HP and MP bars, debuffs.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "Overlay backgrounds, borders, headings, and text use the selected theme’s colours and "
+                          "fonts. Status colours remain consistent across themes: low, critical, and missing "
+                          "warnings; HP and MP bars; and debuffs.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(2, 0))
         body.columnconfigure(0, weight=1)
         self.settings_page = page
         body = self._section(content, "Problems, suggestions, feedback",
-                             "Open an issue: a new issue on GitHub, its layout filled in (needs a GitHub "
-                             "account; issues are public). Create debug dump and send it: the app records in "
-                             "detail what it sees and does while you make the problem happen, then saves it "
-                             "in a zip on your Desktop with your description and no names in it, to attach to "
-                             "an issue or send to Lacrima on Discord (.lacrima). Send suggestions or "
-                             "feedback: on GitHub, or to Lacrima on Discord. Nothing is sent by the app.")
+                             "Report a bug: opens a pre-filled GitHub issue (a GitHub account is required; "
+                             "issues are public). Create a debug report: records what the app sees and does "
+                             "while you reproduce the problem, then saves a ZIP file to your Desktop with your "
+                             "description and identifying names removed. Attach it to a GitHub issue or send it "
+                             "to Lacrima on Discord (.lacrima). Send a suggestion or feedback on GitHub or to "
+                             "Lacrima on Discord. The app never sends anything automatically.")
         buttons = tk.Frame(body, bg=T.CARD)
         buttons.grid(row=2, column=0, sticky="w", pady=(4, 0))
         try:
@@ -1142,7 +1242,7 @@ class App:
             self.github_icon = None
         ttk.Button(buttons, text="Open an issue ", image=self.github_icon or "", compound="right",
                    style="Accent.TButton", command=lambda: open_link(problem_url())).pack(side="left")
-        ttk.Button(buttons, text="Create debug dump and send it", style="Ghost.TButton",
+        ttk.Button(buttons, text="Create debug report", style="Ghost.TButton",
                    command=self._debug_wizard).pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text="Send suggestions or feedback", style="Ghost.TButton",
                    command=self._feedback).pack(side="left", padx=(8, 0))
@@ -1177,11 +1277,11 @@ class App:
 
     # the tabs along the top; Tools: a row of tools, each its own page
     TOP_TABS = (("home", "Dashboard"), ("overlays", "Overlays"), ("tools", "Tools"), ("hotkeys", "Hotkeys"),
-                ("settings", "Settings"))
+                ("settings", "Settings"), ("plugins", "Plugins"))
     TOOL_TABS = (("repair", "Repair"), ("mixing", "Auto Mixing"), ("teleport", "Teleporter"),
                  ("gear", "Gear Swapper"), ("prices", "Bazaar Checker"), ("tank", "Material Tank Lookup"),
                  ("guides", "Dungeon Guide"), ("quests", "Quest Tracker"), ("callouts", "Callouts"), ("fixer", "UI Fixer"),
-                 ("runs", "Run Log"), ("fusion", "Fusion"))
+                 ("runs", "Run Log"), ("fusion", "Fusion"), ("lookup", "Item Lookup"))
     TOOLS = tuple(k for k, _ in TOOL_TABS)
 
     def reload_guides(self):
@@ -1198,8 +1298,12 @@ class App:
         """Show a page: a top tab's, or a tool's ("tools": the tool shown last)."""
         if key == "tools":
             key = self.tool
+        if key is None or key not in self.pages or (key in self.TOOLS and not PG.tool_on(self, key)):
+            return                                # (a tool whose plugin is off: plugins.py)
         if key in self.TOOLS:
             self.tool = key
+        if key != "hotkeys":
+            self._cancel_hotkey_listening()       # (Set waits only while its tab shows)
         self.tab = key
         top = "tools" if key in self.TOOLS else key
         for k, b in self.tab_buttons.items():
@@ -1218,9 +1322,9 @@ class App:
             w.destroy()
         frame.pack(fill="both", expand=True, pady=20)
         T.label(frame, f"{name} is locked", bg=T.BG, font=T.FONT_HEAD).pack(anchor="w")
-        T.label(frame, f"CLEAR-B Overlay keeps up to {SL.MOST} characters, and works with {SL.SLOTS} of them "
-                       f"at a time: only two characters may be logged in at once. {name} gets no overlays and "
-                       f"no other features while it is locked, and its settings can't be changed.",
+        T.label(frame, f"CLEAR-B Overlay can store up to {SL.MOST} characters and keep {SL.SLOTS} active at a "
+                       f"time. Only two characters can be logged in simultaneously. While {name} is locked, its "
+                       "overlays and other features are disabled, and its settings cannot be changed.",
                 bg=T.BG, fg=T.MUTED, wraplength=520, justify="left").pack(anchor="w", pady=(8, 12))
         active = [n for n in self.active_list() if n in self.settings["characters"]]
         if len(active) < SL.SLOTS:
@@ -1228,7 +1332,7 @@ class App:
                        command=lambda: self.set_active(name)).pack(anchor="w")
         else:
             for other in active:
-                ttk.Button(frame, text=f"Make {name} active, lock {other}", style="Ghost.TButton",
+                ttk.Button(frame, text=f"Activate {name} and lock {other}", style="Ghost.TButton",
                            command=lambda o=other: self.set_active(name, o)).pack(anchor="w", pady=2)
 
     def _flow_tools(self, width):
@@ -1269,7 +1373,7 @@ class App:
             self.locked_page.pack_forget()
         if self.current and self.tab != "settings" and self.is_locked(self.current):
             self._show_locked(self.current)          # (no settings to change while locked)
-        elif self.current or self.tab == "settings":           # the app's settings need no character
+        elif self.current or self.tab in ("settings", "plugins"):   # the app's settings need no character
             if self.tab in self.TOOLS:
                 self.tools_bar.pack(fill="x", pady=(0, 10))
             self.pages[self.tab].pack(fill="both", expand=True)
@@ -1283,7 +1387,7 @@ class App:
         s = self.char_settings(name)
         self.v_sound.set(s["buff_sound"])
         self._load_overlay_form(s)
-        for page in ("supplies_card", "runs_page", "fusion_page"):      # (the shown character's)
+        for page in ("supplies_card", "runs_page", "fusion_page", "lookup_page"):      # (the shown character's)
             if getattr(self, page, None) is not None:
                 getattr(self, page).refresh()
         self.v_max.set(f"{s['max_macca']:,}")
@@ -1299,9 +1403,7 @@ class App:
         if hasattr(self, "v_digi_gear"):
             self.v_digi_gear.set(str(s["digi_gear"]))
         self._show_sounds()
-        self.teleports.load()
-        self.gear.load()
-        for page in ("guides_page", "quests_page"):
+        for page in ("teleports", "gear", "guides_page", "quests_page"):
             if getattr(self, page, None) is not None:
                 getattr(self, page).load()
         ui_fixer = getattr(self, "ui_fixer", None)
@@ -1371,7 +1473,7 @@ class App:
                 w.configure(bg=bg)
             row["bar"].configure(bg=T.ACCENT_HI if selected else T.SIDEBAR)
             row["dot"].configure(fg=T.FAINT if locked else T.GREEN if online else T.FAINT)
-            row["sub"].configure(text=("locked" + (" · in game" if online else "") if locked else
+            row["sub"].configure(text=(L.tr("locked") + (" · " + L.tr("in game") if online else "") if locked else
                                        "in game" if online else "offline"))
 
     def _leave_row(self, row, bin_):
@@ -1392,7 +1494,7 @@ class App:
             menu.add_command(label=f"Make {name} active", command=lambda: self.set_active(name))
         else:
             for other in active:
-                menu.add_command(label=f"Make {name} active, lock {other}",
+                menu.add_command(label=f"Activate {name} and lock {other}",
                                  command=lambda o=other: self.set_active(name, o))
         menu.add_separator()
         menu.add_command(label=f"Delete {name}...", command=lambda: self._delete_character(name))
@@ -1406,14 +1508,15 @@ class App:
         while it is logged in (its overlays would make its settings again at once). True if deleted."""
         parent = parent or self.root
         if self._client_of(name, locked_too=True):
-            messagebox.showinfo(APP_NAME, f"{name} is logged in. Log out of {name} first, then delete it.",
+            messagebox.showinfo(APP_NAME, (f"{name} is currently logged in. Log out of {name} before deleting this "
+                                           "character."),
                                 parent=parent)
             return False
         if not messagebox.askyesno(
-                APP_NAME, f"Delete {name}?\n\nThis forgets everything CLEAR-B Overlay keeps about {name}: its "
-                          "settings (watched buffs, overlay places and sizes, repair settings, classes), its "
-                          "picture, and what enemy skills did to it.\n\n"
-                          "This can't be undone. If you log in as it again, it starts with new settings.",
+                APP_NAME, f"Delete {name}?\n\nThis permanently removes all data CLEAR-B Overlay stores for {name}"
+                          ", including settings (watched buffs, overlay positions and sizes, repair options, and "
+                          "classes), its picture, and its enemy-skill history.\n\nThis action cannot be undone. "
+                          "If you log in with this character again, it will be added with default settings.",
                 icon="warning", default="no", parent=parent):
             return False
         self.settings["characters"].pop(name, None)
@@ -1455,7 +1558,7 @@ class App:
         else:
             self.h_dot.configure(fg=T.FAINT)
             self.h_status.configure(text="Not in game" if self.allowed(name) else
-                                    "Locked: not one of your two active characters")
+                                    "Locked: this character is not one of your two active characters")
             partner = None
         if partner:
             pname, plevel = partner
@@ -1600,7 +1703,7 @@ class App:
     def _why_not_arrange(self):
         client = self._client_of(self.current) if self.current else None
         if client is None or client.buffs is None:
-            return "Log in with this character first: its overlays are arranged on its game window"
+            return "Log in with this character first. Its overlays are positioned relative to its game window."
         return None
 
     def open_arranger(self):
@@ -1624,6 +1727,8 @@ class App:
         for page in ("guides_page", "quests_page"):     # (the Dungeon Guide's and quest tracker's switches)
             if getattr(self, page, None) is not None:
                 getattr(self, page).load()
+        if getattr(self, "lookup_page", None) is not None:
+            self.lookup_page.refresh()                  # (the Item Lookup's two switches)
         if self.current:
             s = self.char_settings(self.current)
             self._load_overlay_form(s)
@@ -1633,7 +1738,7 @@ class App:
 
     INACTIVE = "What happens to inactive buffs?"
     OVERLAY_CARDS = [
-        ("Buff list", "Your and your partner's longer buffs, by the edge of the game window.",
+        ("Buff list", "Your longer buffs and your partner’s buffs, displayed along the edge of the game window.",
          [("list_enabled", "check", "Enable my list of buffs"),
           ("buffs_partner", "check", "Enable my partner's buffs display"),
           ("list_switches", "check", "Enable toggle buffs display"),
@@ -1642,39 +1747,41 @@ class App:
           ("", "header", INACTIVE),
           ("off_you", "mode", "My buffs that are inactive"),
           ("off_partner", "mode", "Partner's buffs that are inactive")]),
-        ("Rotation bar", "Rotation buffs and short buffs as big icons near the middle.",
+        ("Rotation bar", ("Rotation buffs and short-duration buffs displayed as large icons near the center of "
+                          "the screen."),
          [("bar_enabled", "check", "Enable rotation bar"),
-          ("bar_max_seconds", "number", "Buffs up to (seconds) are counted as rotation buffs"),
+          ("bar_max_seconds", "number", "Treat buffs lasting up to this many seconds as rotation buffs"),
           ("", "header", "Short buffs and debuffs (every overlay)"),
           ("short_warn_seconds", "threshold", ("short_warn", "Warning at and below", "seconds")),
           ("short_critical_seconds", "threshold", ("short_blink", "Blinks at and below", "seconds")),
           ("", "header", INACTIVE),
           ("off_bar", "mode", "My buffs that are inactive")]),
-        ("Target frame", "Your target's name, HP and every effect on it; hover an effect for what it does.",
+        ("Target frame", ("Displays your target’s name, HP, and active effects. Hover over an effect to see its "
+                          "details."),
          [("target_enabled", "check", "Enable target overlay"), ("target_style", "choice", "Style"),
           ("target_names", "check", "Show (de)buff names"),
           ("target_debuffs", "check", "Show debuffs"),
-          ("target_affinities", "check", "Enable Reflect, Drain and Weakness display"),
-          ("target_casts", "check", "Enable enemy's casting bar"),
+          ("target_affinities", "check", "Show Reflect, Drain, and Weakness effects"),
+          ("target_casts", "check", "Show enemy cast bars"),
           ("target_distance", "check", "Show your distance to the target"),
-          ("target_range", "number", "Distance shown red past (0: never red)"),
+          ("target_range", "number", "Show distance in red beyond this value (0 = never)"),
           ("", "header", INACTIVE),
           ("off_target", "mode", "Enemy (de)buffs that are inactive"),
           ("", "header", "Focus target"),
-          ("focus_enabled", "check", "Enable focus target (Ctrl+T keeps your target in a frame of its own)")]),
-        ("Party frames", "Your party members' HP and the buffs you keep up on them.",
+          ("focus_enabled", "check", "Enable Focus Target (Ctrl+T displays your target in a separate frame)")]),
+        ("Party frames", "Displays your party members’ HP and the buffs you maintain on them.",
          [("party_enabled", "check", "Enable party overlay"),
           ("party_demons", "check", "Display their demons"),
           ("party_debuffs", "check", "Highlight debuffs on party members (red)"),
-          ("party_beside", "check", "Merge SMT party window with the overlay"),
+          ("party_beside", "check", "Merge the SMT party window into the overlay"),
           ("party_focus_hp", "check", "Enable HP Focus"),
           ("", "header", INACTIVE),
           ("off_party", "mode", "Party buffs that are inactive"),
           ("", "header", "When a party member dies"),
-          ("down_pulse", "check", "Pulse their party frame red until they're revived"),
-          ("down_banner", "check", "Show a banner over the game: \"... is down\""),
+          ("down_pulse", "check", "Flash their party frame red until they are revived"),
+          ("down_banner", "check", "Display an in-game banner announcing that a party member is down"),
           ("down_sound", "check", "Play a sound (once per death)"),
-          ("down_demons", "check", "Also for their demons"),
+          ("down_demons", "check", "Also trigger for their demons"),
           ("down_dungeon_only", "check", "Only while I'm in a dungeon")]),
     ]
     def _why_not_add_skills(self):
@@ -1683,7 +1790,7 @@ class App:
         if self.is_locked(self.current):
             return None
         if not self.char_settings(self.current).get("cooldown_enabled", True):
-            return "Turn on Enable skill cooldowns on the rotation bar first"
+            return "Enable Skill Cooldowns on the Rotation Bar first."
         return READY.logged_in(self._client_of(self.current))
 
     def _why_not_hp_focus(self):
@@ -1691,9 +1798,9 @@ class App:
             return None
         s = self.char_settings(self.current)
         if not s.get("party_enabled"):
-            return "Turn on Enable party overlay first"
+            return "Enable the Party Overlay first."
         if not s.get("party_beside"):
-            return "HP Focus works on the game's party list: turn on Merge SMT party window with the overlay"
+            return "HP Focus reads the in-game party list. Tick Merge the SMT party window into the overlay first."
         return None
 
     def _option_card(self, parent, title, text, options):
@@ -1794,8 +1901,7 @@ class App:
                 T.guard(self.ov_ticks["party_focus_hp"], self._why_not_hp_focus)
             if key == "bar":
                 self._build_cooldowns_card(left)
-            body = self._section(right, "Preview", "How it looks in the game with these settings, with "
-                                                    "made-up buffs.")
+            body = self._section(right, "Preview", "In-game preview of these settings, using sample buffs.")
             scene = tk.Frame(body, bg=PV.SCENE, padx=16, pady=16)
             scene.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
             canvas = T.ReusingCanvas(scene, bd=0, highlightthickness=0, bg=PV.SCENE, width=10, height=10)
@@ -1818,6 +1924,8 @@ class App:
             columns[key].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
             self.own_pages[key] = own
         for key, name in self.OVERLAY_TABS:
+            if not PG.overlay_tab_on(self, key):
+                continue                          # (its plugin is off: plugins.py)
             b = tk.Label(bar, text=name, bg=T.BG, fg=T.MUTED, font=T.FONT_BOLD, padx=12, pady=4, cursor="hand2")
             b.pack(side="left", padx=(0, 4))
             b.bind("<Button-1>", lambda e, k=key: self._show_overlay_tab(k))
@@ -1830,54 +1938,56 @@ class App:
         mouse, off = tk.Frame(row, bg=T.BG), tk.Frame(row, bg=T.BG)
         mouse.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         off.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        body = self._section(mouse, "Mouse", "The overlays let your clicks through to the game. Their ⚙ "
-                                             "and quick settings take clicks, and none of those reach "
-                                             "the game. The overlays never take the game's focus.")
+        body = self._section(mouse, "Mouse", "The overlays are click-through, so your clicks reach the game. "
+                                             "Only the ⚙ buttons and quick settings capture input; those clicks "
+                                             "are not passed to the game. The overlays only take keyboard focus "
+                                             "away from the game when you click into a search bar.")
         self.v_unlocked = tk.BooleanVar(value=False)
         ttk.Checkbutton(body, text="Unlock this character's overlays to drag them", style="Card.TCheckbutton",
                         variable=self.v_unlocked, command=self._toggle_unlock).grid(
             row=3, column=0, sticky="w", pady=(6, 0))
-        T.paragraph(body, "Unlocked, the overlays take clicks so you can drag them; a click into the game "
-                          "locks them again. The ⚙ next to each overlay has the same switches, and its "
-                          "sizes.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "When unlocked, overlays capture clicks so you can drag them. Clicking the game locks "
+                          "them again. Use the ⚙ button beside an overlay to access the same toggles and size "
+                          "settings.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=4, column=0, sticky="ew", pady=(4, 0))
         arrange = ttk.Button(body, text="Arrange overlays…", style="Small.TButton", command=self.open_arranger)
         arrange.grid(row=5, column=0, sticky="w", pady=(8, 0))
         T.guard(arrange, self._why_not_arrange)
-        T.paragraph(body, "Or move them here, in a window of the app's own, on a stand-in for the game "
-                          "window: nothing is clicked over the game. For Linux, where a fullscreen game "
-                          "minimizes when an overlay is clicked.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "You can also position overlays here in a separate app window that mirrors the game "
+                          "window. This avoids sending clicks to the game and is useful on Linux, where clicking "
+                          "an overlay can minimize a fullscreen game.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=6, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(mouse, "Colour-blind mode", None)
         self.v_colorblind = tk.BooleanVar(value=self.settings["colorblind"])
         ttk.Checkbutton(body, text="Colour-blind mode", style="Card.TCheckbutton", variable=self.v_colorblind,
                         command=self._toggle_colorblind).grid(row=2, column=0, sticky="w")
-        T.paragraph(body, "Every buff icon gets a letter tag from its name (Te for Tetrakarn, Ma for Makarakarn), "
-                          "since some of the game's icons differ only in colour. The colours that mean something "
-                          "change to ones that stay apart for every kind of colour blindness: running out orange, "
-                          "critical yellow, debuffs purple, HP blue turning orange when low. Works with every "
-                          "theme. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "Each buff icon gets a short text label derived from its name (for example, Te for "
+                          "Tetrakarn and Ma for Makarakarn), since some in-game icons differ only by colour. "
+                          "Status colours are also updated for better colour-blind accessibility: orange for "
+                          "expiring buffs, yellow for critical warnings, purple for debuffs, and blue HP bars "
+                          "that turn orange when HP is low. Works with every theme and all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(off, "Tooltips", None)
         self.v_tooltips = tk.BooleanVar(value=self.settings["buff_tooltips"])
         ttk.Checkbutton(body, text="Show what a buff does when pointing at it", style="Card.TCheckbutton",
                         variable=self.v_tooltips, command=self._toggle_tooltips).grid(row=2, column=0, sticky="w")
-        T.paragraph(body, "Point at any buff or effect on an overlay (the buff list, the rotation bar, the target "
-                          "and party frames, your switch skills) for its name, what it does and how long it has "
-                          "left. For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "Hover over any buff or effect in an overlay (Buff List, Rotation Bar, Target or Party "
+                          "frames, or Switch Skills) to see its name, description, and remaining duration. "
+                          "Applies to all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, sticky="ew", pady=(4, 0))
         self.v_digi_info = tk.BooleanVar(value=self.settings["digi_info"])
-        ttk.Checkbutton(body, text="Show Digitalize info when pointing at a demon", style="Card.TCheckbutton",
-                        variable=self.v_digi_info,
-                        command=lambda: self._toggle_app_option("digi_info", self.v_digi_info)).grid(
-            row=4, column=0, sticky="w", pady=(8, 0))
-        T.paragraph(body, "Point at a demon in the game's DIGITALIZE SYSTEM window: a panel right under "
-                          "the window (in place of the game's tooltip) shows the demon, your Digitalize level "
-                          "in its family, whether you can digitalize with it or what's still missing, your "
-                          "Beef Bowl and how long it would last. Requirements from MegaTen Player Tools "
-                          "(BABEL, by Rubito). For all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        digi_from = len(body.grid_slaves())          # (its widgets: left out with the plugin off, below)
+        self.digi_tick = ttk.Checkbutton(body, text="Show Digitalize info when pointing at a demon",
+                                         style="Card.TCheckbutton", variable=self.v_digi_info,
+                                         command=lambda: self._toggle_app_option("digi_info", self.v_digi_info))
+        self.digi_tick.grid(row=4, column=0, sticky="w", pady=(8, 0))
+        T.paragraph(body, "Hover over a demon in the game’s DIGITALIZE SYSTEM window to open a panel below it, "
+                          "replacing the game tooltip. The panel shows the demon, your Digitalize level for its "
+                          "family, whether Digitalize is available or which requirements are missing, your Beef "
+                          "Bowl, and its remaining duration. Requirements are sourced from MegaTen Player Tools "
+                          "(BABEL) by Rubito. Applies to all characters.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=5, column=0, sticky="ew", pady=(4, 0))
         line = tk.Frame(body, bg=T.CARD)
         line.grid(row=6, column=0, sticky="w", pady=(8, 0))
@@ -1888,14 +1998,17 @@ class App:
         e.bind("<FocusOut>", lambda _: self._save_form())
         e.bind("<Return>", lambda _: self._save_form())
         T.label(line, "%", fg=T.MUTED).pack(side="left")
-        T.paragraph(body, "The panel reads your worn gear's Digitalize Duration itself (characteristics, "
-                          "appearance bonuses, sets, tarots and soul stones; from MegaTen Player Tools' gear "
-                          "data). This number is used only when it can't: add up every \"Digitalize "
-                          "Duration +N%\" on your gear. For this character.", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.paragraph(body, "The panel reads Digitalize Duration directly from your equipped gear, including "
+                          "characteristics, appearance bonuses, sets, tarots, and soul stones (using gear data "
+                          "from MegaTen Player Tools). If that value is unavailable, it adds up every "
+                          "“Digitalize Duration +N%” bonus on your gear. Applies to this character.", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=7, column=0, sticky="ew", pady=(4, 0))
+        if not PG.on(self, "digitalize"):
+            for w in body.grid_slaves()[:len(body.grid_slaves()) - digi_from]:     # (the newest first)
+                w.grid_remove()
         body.columnconfigure(0, weight=1)
-        body = self._section(mouse, "All overlays", "Every overlay over the game, for all characters. The "
-                                                    "app's icon in the notification area has the same switch.")
+        body = self._section(mouse, "All overlays", "Show or hide all in-game overlays for every character. The "
+                                                    "app’s system-tray icon has the same toggle.")
         self.v_overlays_on = tk.BooleanVar(value=self.settings.get("overlays_on", True))
         ttk.Checkbutton(body, text="Show the overlays", style="Card.TCheckbutton", variable=self.v_overlays_on,
                         command=lambda: self._set_overlays(self.v_overlays_on.get())).grid(
@@ -1918,31 +2031,37 @@ class App:
             right = tk.Frame(columns[key].master, bg=T.BG)
             right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
             self.tool_previews[key] = kind(self, right)
-        self._option_card(off, "Death recap and bag space", "Over the game, for this character.",
-                          [("", "header", "Death recap"),
-                           ("recap_enabled", "check", "When you die: what hit you in your last 15 seconds"),
-                           ("", "header", "Bag space"),
-                           ("bag_enabled", "check", "Show how full your bag is"),
-                           ("bag_warn", "number", "Orange at this many free slots or fewer"),
-                           ("bag_sound", "check", "A chime when the bag gets low")])
-        self.supplies_card = SuppliesCard(self, off)      # supplies running low (supplies.py)
-        body = self._section(off, "Two monitors", "Usually a client's overlays show only while its game "
-                                                  "window is in front.")
+        # (only the parts of plugins that are on: a plugin that's off has no settings here either)
+        recap = [("", "header", "Death recap"),
+                 ("recap_enabled", "check", "When you die: what hit you in your last 15 seconds")] \
+            if PG.on(self, "alerts") else []
+        bag = [("", "header", "Bag space"),
+               ("bag_enabled", "check", "Show how full your bag is"),
+               ("bag_warn", "number", "Orange at this many free slots or fewer"),
+               ("bag_sound", "check", "A chime when the bag gets low")] if PG.on(self, "combat") else []
+        if recap or bag:
+            self._option_card(off, " and ".join(t for t, part in (("Death recap", recap), ("Bag space", bag))
+                                                if part).capitalize(),
+                              "Over the game, for this character.", recap + bag)
+        # supplies running low (supplies.py)
+        self.supplies_card = SuppliesCard(self, off) if PG.on(self, "combat") else None
+        body = self._section(off, "Two monitors", "By default, a client’s overlays are visible only while its "
+                                                  "game window is in the foreground.")
         self.v_all_clients = tk.BooleanVar(value=self.settings["overlays_all_clients"])
-        ttk.Checkbutton(body, text="Show the overlays on every client while one is in front",
+        ttk.Checkbutton(body, text="Show overlays for all clients whenever any game window is in the foreground",
                         style="Card.TCheckbutton", variable=self.v_all_clients,
                         command=self._toggle_all_clients).grid(row=2, column=0, sticky="w", pady=(6, 0))
-        T.paragraph(body, "For two monitors, a client on each. A client's overlays hide while it is minimized "
-                          "or mostly covered by another window (Discord, the other game). With the game "
-                          "windows overlapping, overlays can still cover the other game: that can look odd "
-                          "or get in the way. For all characters.", fg="#e39b2d",
+        T.paragraph(body, "Designed for a two-monitor setup with one game client on each display. A client’s "
+                          "overlays are hidden when its game window is minimized or mostly obscured by another "
+                          "window (such as Discord or the other game). If the game windows overlap, one client’s "
+                          "overlays may still appear over the other game. Applies to all characters.", fg="#e39b2d",
                     font=T.FONT_SMALL).grid(row=3, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         body = self._section(buffs_left, "Inactive buffs", None)
-        T.paragraph(body, "A watched buff that is off (inactive) can stay on an overlay, greyed out, so you "
-                          "notice it is missing. Per overlay, on its tab:").grid(row=1, column=0, sticky="ew")
-        T.paragraph(body, "Greyed out: all of them.  Hide: none.\nReminders: just the ones ticked under "
-                          "Remind in Choose buffs, e.g. the Kajas you must keep up.",
+        T.paragraph(body, "Inactive buffs can remain visible on an overlay in a dimmed state, making it easy to "
+                          "spot missing buffs. Configure this separately for each overlay:").grid(row=1, column=0, sticky="ew")
+        T.paragraph(body, "Dimmed: show all inactive buffs. Hide: show none.\nReminders: show only buffs marked "
+                          "under Remind in Choose Buffs, such as the Kajas you need to maintain.",
                     fg=T.TEXT).grid(row=2, column=0, sticky="ew", pady=(4, 0))
         body.columnconfigure(0, weight=1)
         self._show_overlay_tab("general")
@@ -2025,9 +2144,9 @@ class App:
 
     def _build_cooldowns_card(self, parent):
         body = self._section(parent, "Skill cooldowns",
-                             "Skills you pick show on the rotation bar, in a row of their own, with how long "
-                             "until they can be used again: the time the game itself counts, with your "
-                             "cooldown reduction in it.")
+                             "Tracked skills appear in their own row on the Rotation Bar, with a countdown to "
+                             "when each skill is ready again. The timer uses the game’s cooldown value, "
+                             "including your cooldown reduction.")
         var = tk.BooleanVar()
         ttk.Checkbutton(body, text="Enable skill cooldowns on the rotation bar", style="Card.TCheckbutton",
                         variable=var, command=lambda: self._save_overlay("cooldown_enabled")).grid(
@@ -2105,6 +2224,8 @@ class App:
             self.cd_list.selection_set(f"cd{n}")
 
     def _show_overlay_tab(self, key):
+        if not PG.overlay_tab_on(self, key):
+            key = "general"                       # (its plugin is off: plugins.py)
         self.ov_tab = key
         for k, b in self.ov_tab_buttons.items():
             b.configure(bg=T.ACCENT_SOFT if k == key else T.BG, fg=T.TEXT if k == key else T.MUTED)
@@ -2159,7 +2280,7 @@ class App:
         elif kind == "choice":
             s[key] = next((k for k, v in CHOICES[key].items() if v == var.get()), s[key])
         else:
-            s[key] = number(var.get(), s[key], units=False)
+            s[key] = number(var.get(), s[key], units=False, zero=key in ZERO_OK)
             var.set(str(s[key]))
         self.save_settings()
         self._refresh_view()
@@ -2180,7 +2301,7 @@ class App:
             return
         self._target_turn = look_for_target = not getattr(self, "_target_turn", False)
         try:
-            for client in list(self.clients.values()):
+            for client in (list(self.clients.values()) if PG.on(self, "combat") else ()):
                 ov = client.buffs
                 frame = getattr(ov, "target", None)
                 if frame is None or not client.name or not self.allowed(client.name):
@@ -2219,7 +2340,10 @@ class App:
             return
         try:
             rules = self.settings.get("callouts") or []
-            if self.settings.get("callouts_on", True) and any(r["on"] for r in rules):
+            # (all overlays hidden and the callouts' sounds off: nothing could come out, so no reads)
+            heard = not self.overlays_hidden() or self.settings.get("callout_sounds", True)
+            if PG.on(self, "alerts") and self.settings.get("callouts_on", True) and heard and \
+                    any(r["on"] for r in rules):
                 clients = [c for c in list(self.clients.values())
                            if c.name and self.allowed(c.name) and c.buffs is not None and c.game is not None]
                 if clients:
@@ -2240,7 +2364,9 @@ class App:
         if self.closing:
             return
         try:
-            for client in list(self.clients.values()):
+            # (all overlays hidden: the recap couldn't show, so nothing is read)
+            off = self.overlays_hidden() or not PG.on(self, "alerts")     # (plugins.py)
+            for client in ([] if off else list(self.clients.values())):
                 ov = client.buffs
                 if not client.name or not self.allowed(client.name) or ov is None or \
                         not self.char_settings(client.name).get("recap_enabled", True):
@@ -2254,6 +2380,11 @@ class App:
                     looked = recorder.look(client, self.casts.book)
                 except M.ReadFailed as e:     # (the client closing, a read the game moved under: next time)
                     log.debug("%s: death recap not read: %s", client.label(), e)
+                    continue
+                except Exception:             # (one game's odd read: the others still tick; logged once)
+                    if not getattr(recorder, "failed_once", False):
+                        recorder.failed_once = True
+                        log.exception("%s: the death recap failed", client.label())
                     continue
                 if looked is not None or (had and recorder.recap is None):
                     ov.recap.show()
@@ -2373,12 +2504,17 @@ class App:
             return
         if name != self.current:
             self._select(name)
+        if self.tour is not None:
+            self.tour.end(seen=False)          # (the class comes first: the tour shows again after it)
         self.class_picker = ClassPicker(self, name, on_done=self._classes_done)
 
     def _classes_done(self):
         self.class_picker = None
         self._refresh_view()
         self._onboard()            # another new character may be waiting
+        if self.class_picker is None and self.tour is None and (
+                WN.pending(self.settings.get(WN.SEEN)) or self.settings.get(PG.DUE)):
+            self.root.after(800, self._whats_new)
 
     def _onboard(self):
         """A character that is new here: watch the starting buffs on itself, as reminders, and
@@ -2419,8 +2555,8 @@ class App:
                     self.save_settings()
                     log.info("%s: %s ailments taken off the target's list", client.name,
                              before - len(s["buff_watch_target"]))
-        if self.class_picker is not None:
-            return
+        if self.class_picker is not None or not PG.on(self, "combat"):
+            return                                # (classes are for the buffs: Combat overlays)
         for client in self.clients.values():
             if client.name and self.allowed(client.name) and not self.char_settings(client.name)["classes"]:
                 self.open_classes(client.name)    # a class is required
@@ -2473,11 +2609,11 @@ class App:
             debug.show_in_folder(debug.save_report(self, error=error))
         except debug.NameLeft:
             PROBLEMS.error(self, "The report wasn't saved", "A character name couldn't be taken out of it, and a "
-                           "report must never hold one.", "Use Create debug dump (Settings) instead.")
+                           "report must never hold one.", "Use Create debug report (Settings) instead.")
         except Exception:
             log.exception("debug report failed")
             PROBLEMS.error(self, "The report wasn't saved", "Something went wrong while it was written.",
-                           "Try Create debug dump (Settings) instead.")
+                           "Try Create debug report (Settings) instead.")
 
     def _ask_slots_at_start(self):
         """Settings from before with more characters than places: ask to delete down to four."""
@@ -2604,11 +2740,20 @@ class App:
             if self.closing and not closing:     # (an update just restarted the app: its windows are gone)
                 return
             hotkeys = getattr(self, "hotkeys", None)
+            if getattr(self, "hotkey_listening", None) is not None and self.game_in_front():
+                self._cancel_hotkey_listening()  # (back in the game: Set gives up, the hotkeys work again)
             if hotkeys is not None and self.settings.get("hotkeys_on") and \
+                    getattr(self, "hotkey_listening", None) is None and \
                     self.game_in_front() != getattr(self, "hotkeys_live", None):
                 self._apply_hotkeys()            # (registered only while a game window is in front)
             while hotkeys is not None and not hotkeys.events.empty():     # the app's own hotkeys
                 self._hotkey(hotkeys.events.get())
+            try:
+                from .winutil import toplevel_hwnd
+                if in_front(toplevel_hwnd(self.root)):
+                    self.front_at = time.monotonic()      # (toggle_window: was it in front?)
+            except Exception:
+                pass
             while self.tray and not self.tray.events.empty():     # clicks on the tray icon
                 action = self.tray.events.get()
                 {"open": self.show_window, "toggle": self.toggle_window, "quit": self.quit,
@@ -2624,12 +2769,14 @@ class App:
                     for part in (getattr(client, "tank", None), getattr(client, "prices", None),
                                  getattr(client, "depot", None), getattr(client, "store", None),
                                  getattr(client, "picture", None), getattr(client, "stall_prices", None),
-                                 getattr(client, "hover_price", None), getattr(client, "fusion", None)):
+                                 getattr(client, "hover_price", None), getattr(client, "fusion", None),
+                                 getattr(client, "lookup", None), getattr(client, "hover_slots", None)):
                         if part:
                             part.hide()
                     continue
                 repair = client.repair.follow
                 no_button = bool(client.name) and not self.char_settings(client.name).get("repair_button", True)
+                no_button = no_button or not PG.on(self, "gear")       # (the Gear plugin off: plugins.py)
                 if (self.overlays_hidden() or no_button) and self.busy is not client:
                     repair = client.repair.hide          # (all overlays off; Repair tab: no Repair All button)
                 extras = tuple(part.tick for part in (getattr(client, "tank", None), getattr(client, "prices", None),
@@ -2637,7 +2784,9 @@ class App:
                                                       getattr(client, "picture", None),
                                                       getattr(client, "stall_prices", None),
                                                       getattr(client, "hover_price", None),
-                                                      getattr(client, "fusion", None))
+                                                      getattr(client, "fusion", None),
+                                                      getattr(client, "lookup", None),
+                                                      getattr(client, "hover_slots", None))
                                if part)
                 for update in (repair, client.buffs.tick) + extras:
                     try:            # one overlay failing must not stop the others
@@ -2648,7 +2797,8 @@ class App:
                 self.portrait_at = time.monotonic()
                 self._look_at_characters()
                 try:
-                    self.wishlist.tick()         # (new listings of wished-for items; wishlist.py)
+                    if PG.on(self, "bazaar"):
+                        self.wishlist.tick()     # (new listings of wished-for items; wishlist.py)
                 except Exception:
                     log.exception("the wishlist failed")
                 if self.tab == "runs" and getattr(self, "runs_page", None) is not None:
@@ -2680,7 +2830,7 @@ class App:
                 log.exception("%s: looking at the character failed", client.label())
         if self.class_picker is not None and not self.class_picker.top.winfo_exists():
             self.class_picker = None             # gone without Apply (it can't be closed): ask again
-        if self.class_picker is None:
+        if self.class_picker is None and PG.on(self, "combat"):
             for client in self.clients.values():
                 if client.name and self.allowed(client.name) and not self.char_settings(client.name)["classes"]:
                     self.open_classes(client.name)
@@ -2724,8 +2874,10 @@ class App:
                         variable=self.v_hotkeys_on, command=self._toggle_hotkeys).grid(
             row=2, column=0, columnspan=4, sticky="w", pady=(4, 2))
         self.hotkey_labels = {}
-        for row, (action, name, _) in enumerate(HK.ACTIONS, start=3):
-            T.label(body, name).grid(row=row, column=0, sticky="w", pady=1)
+        shown = [a for a in HK.ACTIONS if PG.hotkey_on(self, a[0])]      # (not those of plugins that are off)
+        for row, (action, name, _) in enumerate(shown, start=3):
+            T.label(body, name, justify="left",
+                    wraplength=HOTKEY_NAME_WRAP[L.current() != L.DEFAULT]).grid(row=row, column=0, sticky="w", pady=1)
             shown = T.label(body, "", font=T.FONT_BOLD, width=12, anchor="w")
             shown.grid(row=row, column=1, sticky="w", padx=(8, 0))
             self.hotkey_labels[action] = shown
@@ -2772,7 +2924,7 @@ class App:
                         command=lambda: self._toggle_app_option("tank_search", self.v_tank_search)).grid(
             row=2, column=0, sticky="w", pady=(4, 0))
         self.v_tank_store = tk.BooleanVar(value=self.settings.get("tank_store_button", True))
-        ttk.Checkbutton(body, text='Enable "Store all Tank" Button', style="Card.TCheckbutton",
+        ttk.Checkbutton(body, text='Enable "Store in Tank" Button', style="Card.TCheckbutton",
                         variable=self.v_tank_store,
                         command=lambda: self._toggle_app_option("tank_store_button", self.v_tank_store)).grid(
             row=3, column=0, sticky="w", pady=(4, 0))
@@ -2825,9 +2977,13 @@ class App:
         on = bool(self.settings.get("hotkeys_on")) and self.hotkey_listening is None
         live = on and self.game_in_front()
         self.hotkeys_live = live
-        failed = self.hotkeys.apply(self.settings.get("hotkeys") or {} if live else {})
+        keys = {a: k for a, k in (self.settings.get("hotkeys") or {}).items() if PG.hotkey_on(self, a)}
+        failed = self.hotkeys.apply(keys if live else {})
         if live or not on:
             self.hotkeys_refused = failed
+        # (only those that still have a key: one set to None or changed since isn't refused)
+        all_keys = self.settings.get("hotkeys") or {}
+        self.hotkeys_refused = [a for a in self.hotkeys_refused if a in all_keys]
         if hasattr(self, "hotkey_status"):
             failed = self.hotkeys_refused
             self._show_hotkeys("Windows refused " + ", ".join(self.settings["hotkeys"][a][2] for a in failed) +
@@ -2841,17 +2997,38 @@ class App:
     def _listen_hotkey(self, action):
         """Wait for the next key combination pressed in the app: `action`'s hotkey."""
         self._stop_hotkey_listening()
+        teleports = getattr(self, "teleports", None)
+        if teleports is not None and getattr(teleports, "listening", None) is not None:
+            teleports.stop_listening()            # (both listen through the same binding: one at a time)
         self.hotkeys.apply({})                    # (or Windows would take the combination being set)
         self.hotkey_labels[action].configure(text="press it…")
         self.hotkey_status.configure(text="Press the combination (Shift, Ctrl or Alt with a key, or an F key). "
                                           "Escape: cancel.", fg=T.TEXT)
         binding = self.root.bind_all("<KeyPress>", lambda e: self._hotkey_pressed(action, e), add="+")
         self.hotkey_listening = (action, binding)
+        self.hotkey_timeout = self.root.after(HOTKEY_LISTEN_MS, lambda: self._cancel_hotkey_listening(fired=True))
 
     def _stop_hotkey_listening(self):
+        if getattr(self, "hotkey_timeout", None) is not None:
+            try:
+                self.root.after_cancel(self.hotkey_timeout)
+            except Exception:
+                pass
+            self.hotkey_timeout = None
         if self.hotkey_listening is not None:
             self.root.unbind_all("<KeyPress>")
             self.hotkey_listening = None
+
+    def _cancel_hotkey_listening(self, fired=False):
+        """Set gave up (no key in time, another tab, the game in front): the old keys as they were."""
+        if fired:
+            self.hotkey_timeout = None            # (its own timer: nothing left to cancel)
+        if getattr(self, "hotkey_listening", None) is None:
+            return
+        self._stop_hotkey_listening()
+        if hasattr(self, "hotkey_status"):
+            self._show_hotkeys()
+        self._apply_hotkeys()
 
     def _hotkey_pressed(self, action, e):
         from .teleport.page import MODIFIERS, key_label
@@ -2877,13 +3054,30 @@ class App:
         if key is None:
             keys.pop(action, None)
         else:
+            # one combination, one action - but a hidden one's (its plugin off) isn't taken from it
+            # unasked: its key stays for when the plugin is on again
+            hidden = [o for o, k in keys.items() if o != action and k[:2] == key[:2] and not PG.hotkey_on(self, o)]
+            if hidden:
+                what = next((text for a, text, _ in HK.ACTIONS if a == hidden[0]), hidden[0])
+                self._show_hotkeys(f"{key[2]} is already used by “{what}” (its plugin is off). Pick another "
+                                   "combination, or turn that plugin on and change it there.")
+                self.hotkey_status.configure(fg=T.RED)
+                self._apply_hotkeys_quietly()
+                return
             for other, k in list(keys.items()):       # one combination, one action
                 if other != action and k[:2] == key[:2]:
                     keys.pop(other)
             keys[action] = key
+        self.hotkeys_refused = [a for a in self.hotkeys_refused if a != action]   # (asked again below)
         self.save_settings()
         self._show_hotkeys()
         self._apply_hotkeys()
+
+    def _apply_hotkeys_quietly(self):
+        """The hotkeys registered again, keeping the note shown (_apply_hotkeys would replace it)."""
+        note, fg = self.hotkey_status.cget("text"), self.hotkey_status.cget("fg")
+        self._apply_hotkeys()
+        self.hotkey_status.configure(text=note, fg=fg)
 
     def _client_in_front(self):
         return next((c for c in list(self.clients.values())
@@ -2900,6 +3094,8 @@ class App:
     def _hotkey(self, action):
         """A hotkey was pressed: do what it's for."""
         log.info("hotkey: %s", action)
+        if not PG.hotkey_on(self, action):
+            return                              # (its plugin is off: plugins.py)
         client = self._client_in_front()
         if action == "overlays":
             self._set_overlays(not self.settings.get("overlays_on", True))
@@ -2929,6 +3125,16 @@ class App:
                 self.runs_page.refresh()
         elif action == "fusion" and getattr(client, "fusion", None) is not None:
             client.fusion.toggle()
+        elif action == "lookup" and getattr(client, "lookup", None) is not None:
+            client.lookup.toggle()
+        elif action == "lookup_open" and getattr(client, "hover_slots", None) is not None:
+            what = client.hover_slots.pointed_target()
+            if what is not None and what[0] == "ticket":
+                self.open_ticket(what[1])
+            elif what is not None and what[0] == "analyzed":
+                self.open_analyzed(client, what[1])
+            elif what is not None:
+                self.open_fused(client, what[1])
         elif action == "hp_focus":
             s = self.char_settings(client.name)
             s["party_focus_hp"] = not s.get("party_focus_hp", False)
@@ -3107,14 +3313,9 @@ class App:
         if self.busy is not None:
             client.repair.say(f"Busy: repairing on {self.busy.label()}", result=True)
             return
-        if self.mixer.busy():
-            client.repair.say(f"Busy: mixing on {self.mixer.running.label()}", result=True)
-            return
-        if self.teleports.busy():
-            client.repair.say("Busy: warping", result=True)
-            return
-        if self.storing is not None:
-            client.repair.say("Busy: storing in the tank", result=True)
+        why = READY.busy(self, "repair")         # (every other tool that uses the mouse in a game)
+        if why:
+            client.repair.say(why, result=True)
             return
         self.busy = client
         client.repair.say("Repairing, hands off...")
@@ -3227,9 +3428,14 @@ class App:
         win.attributes("-topmost", True)
         T.dark_title_bar(win)
         T.label(win, "Use repair kits now?", font=T.FONT_HEAD).pack(anchor="w", padx=16, pady=(14, 4))
-        T.label(win, fg=T.MUTED, text=f"{client.label()} holds {held} kit{'s' if held != 1 else ''}. OK opens the "
-                         f"inventory and uses kits until nothing is left to restore (at most "
-                         f"{settings['kits_most']}). Keep the mouse still while it works.", wraplength=300, justify="left").pack(
+        T.label(win, fg=T.MUTED, text=(f"{client.label()} has {held} kits. Select OK to open your inventory "
+                                       "and use kits until all lost durability is restored, up to the per-run "
+                                       f"limit of {settings['kits_most']}. Do not move the mouse while the "
+                                       "process is running." if held != 1 else
+                                       f"{client.label()} has {held} kit. Select OK to open your inventory and "
+                                       "use kits until all lost durability is restored, up to the per-run "
+                                       f"limit of {settings['kits_most']}. Do not move the mouse while the "
+                                       "process is running."), wraplength=300, justify="left").pack(
             anchor="w", padx=16)
         buttons = tk.Frame(win, bg=T.CARD)
         buttons.pack(fill="x", padx=16, pady=(12, 14))
@@ -3282,7 +3488,8 @@ class App:
                 self._ask_kits_when_closed(client, held, time.monotonic())
         elif kind == "kits_done":
             used, why = data
-            self._kits_said(client, f"{used} kit{'s' if used != 1 else ''} used: {why}" if used
+            self._kits_said(client, (f"{used} kits used: {why}" if used != 1 else
+                                     f"{used} kit used: {why}") if used
                             else why[:1].upper() + why[1:], result=True)
         elif getattr(client, "kits_from_list", False):
             self._kits_said(client, data[1] if len(data) > 1 else "Stopped, see overlay.log", result=True)
@@ -3296,12 +3503,17 @@ class App:
     # ------------------------------------------------------------ run / quit
 
     def run(self):
-        if self.settings["start_in_tray"] and self.tray and self.tray.shown:
+        if self.settings["start_in_tray"] and self.tray and self.tray.shown and not self.show_now:
             self.root.withdraw()
+        if self.show_now:
+            # (restarted for the plugins or the language: back where it was)
+            self._show_tab(self.show_now if isinstance(self.show_now, str) else "plugins")
         self.scan()
         self.item_guard.start()
         self.root.after(1500, self._ask_slots_at_start)
         self.root.after(2500, self._ask_about_last_run)
+        if PG.on(self, "lookup"):
+            self.root.after(2000, start_lookup)       # the Item Lookup's data, read on a thread (item_lookup.py)
         self.root.after(4000, self._whats_new)        # after an update: "This is new:" (whatsnew.py)
         self.root.after(REFRESH.get("poll_ms"), self.poll)
         self.root.after(VIEW_MS, self.view)
@@ -3317,25 +3529,234 @@ class App:
         self.root.after(UPDATE_CHECK_EVERY_MS, self._hourly_check)
         self.root.mainloop()
 
-    def show_window(self):
+    def show_window(self, tour=True):
+        """The window shown, in front. The first time this run (from the tray), the "This is new:"
+        tour and the plugins' guides that are due; never again this run (Skip: next start), and
+        never when it opens for something else (`tour` False: Ctrl+O's ticket)."""
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
-        if WN.pending(self.settings.get(WN.SEEN)) and self.tour is None:
+        if tour and not self.__dict__.get("tour_tried") and self.tour is None and \
+                (WN.pending(self.settings.get(WN.SEEN)) or self.settings.get(PG.DUE)):
             self.root.after(800, self._whats_new)
+
+    def _asking_first(self):
+        """Whether a first question is open or due (a character's classes, the character places):
+        the "This is new:" tour and the plugins' guides wait for it."""
+        if self.class_picker is not None or self.slots_window is not None:
+            return True
+        if not PG.on(self, "combat"):
+            return False                        # (no class is asked for then: _onboard)
+        characters = self.settings["characters"]
+        return any(c.name and self.allowed(c.name) and not (characters.get(c.name) or {}).get("classes")
+                   for c in list(self.clients.values()))
 
     def _whats_new(self):
         """After an update: the "This is new:" tour, once the window shows (whatsnew.py)."""
+        if self.closing:
+            return
+        if self._asking_first():
+            self.root.after(ASK_FIRST_MS, self._whats_new)
+            return
         try:
             if self.root.state() in ("withdrawn", "iconic") or not self.root.winfo_viewable():
                 return                         # (in the tray: when it's opened)
+            self.tour_tried = True             # (once a run: show_window)
             WN.start(self)
         except Exception:
             log.exception("the what's new tour failed")
+        self.root.after(500, self._plugin_guides)       # then the guides of plugins turned on (plugins.py)
+
+    # ------------------------------------------------------------ plugins (plugins.py)
+
+    def _choose_plugins(self, returning):
+        """Once, before the window is built: which plugins (plugins_page.FirstStart). A returning
+        player finds ticked what they use; a new one a few to start with."""
+        try:
+            keys, known = FirstStart(self, returning).wait()
+        except Exception:
+            log.exception("the plugins window failed: every plugin stays on")
+            return
+        PG.choose(self.settings, keys, known)
+        self.save_settings()
+
+    def _plugin_guides(self, keys=None, remember=True, queued=False):
+        """The guides of the plugins turned on that the player doesn't know yet (or `keys`, from a
+        plugin's Show its guide), once the window shows and the "This is new:" tour is done."""
+        if self.closing:
+            return
+        asked = keys is not None                   # (Show its guide: one waiting at a time, the last asked)
+        if asked and not queued and self.__dict__.get("guide_waiting") is not None:
+            self.guide_waiting = (keys, remember)
+            return
+        if self.tour is not None or self._asking_first():
+            if asked:
+                self.guide_waiting = (keys, remember)
+                self.root.after(ASK_FIRST_MS, lambda: self._plugin_guides(*self.guide_waiting, queued=True))
+            else:
+                self.root.after(ASK_FIRST_MS, lambda: self._plugin_guides(keys, remember))
+            return
+        if asked:
+            self.guide_waiting = None
+        try:
+            if self.root.state() in ("withdrawn", "iconic") or not self.root.winfo_viewable():
+                return                             # (in the tray: when it's opened)
+            due = keys if keys is not None else (self.settings.get(PG.DUE) or [])
+            due = [k for k in PG.KEYS if k in due and PG.on(self, k) and k in PG.GUIDES]
+            if due:
+                tour = PluginTour(self, due, remember=remember)
+                self.tour = None if tour.over else tour     # (none of its steps could be shown)
+        except Exception:
+            log.exception("the plugins' guide failed")
+
+    def _stop_runs_for_exit(self, most=EXIT_WAIT):
+        """Every running tool told to stop, and waited for (at most `most` seconds): a drag under
+        way lets go over a game window, not wherever the pointer is when the app closes."""
+        try:
+            self.item_guard._stop_runs()
+            if self.mixer is not None and self.mixer.busy():
+                self.mixer.request_stop()
+        except Exception:
+            log.exception("stopping the tools before exit failed")
+        end = time.monotonic() + most
+        while self.why_not_restart() and time.monotonic() < end:
+            try:
+                self.root.update()
+            except tk.TclError:
+                break
+            time.sleep(0.05)
+        if self.why_not_restart():
+            log.warning("exit: still running after %s s: %s", most, self.why_not_restart())
+
+    def open_work(self):
+        """Work in the app that a restart or exit would lose or cut off (a Guide Editor open, a
+        debug recording, an update downloading), or None."""
+        maker = getattr(getattr(self, "guides_page", None), "maker", None)
+        try:
+            if maker is not None and maker.win.winfo_exists():
+                return "The Guide Editor is open"
+        except tk.TclError:
+            pass
+        wizard = getattr(self, "debug_window", None)
+        if wizard is not None and getattr(wizard, "started", None) is not None:
+            return "A debug recording is running"
+        if getattr(self, "dialog", None) is not None:
+            return "An update is downloading"
+        return None
+
+    def why_not_restart(self):
+        """Why the app can't restart now (something is under way in a game), or None."""
+        if self.busy is not None:
+            return f"A Repair All is running on {self.busy.label()}"
+        if self.storing is not None:
+            return "Store in Tank is running"
+        for page, what in ((self.mixer, "Auto Mixing is running"), (self.teleports, "A warp is under way")):
+            if page is not None and page.busy():
+                return what
+        for page, what in ((self.gear, "The Gear Swapper is changing gear"), (self.ui_fixer, "The UI Fixer is at work")):
+            if page is not None and getattr(page, "running", None) is not None:
+                return what
+        return None
+
+    def _pick_language(self):
+        """Settings, Language: kept, and the app restarts in it (now, or at its next start)."""
+        code = next((c for c, name in L.LANGS if name == self.v_language.get()), L.DEFAULT)
+        if code == L.normal(self.settings.get(L.SETTING, L.DEFAULT)):
+            return
+        self.settings[L.SETTING] = code
+        self.save_settings()
+        log.info("language chosen: %s", code)
+        if code == L.current():                   # (back to the language the app is in: no restart)
+            self.language_note.configure(text="")
+            return
+        why = self.why_not_restart() or self.open_work()
+        if why:
+            self.language_note.configure(text=L.tr(why) + ". " + L.tr("The new language applies the next time the "
+                                                                       "app starts."))
+            return
+        if messagebox.askyesno(APP_NAME, f"Restart the app now in {L.NAMES[code]}?\n\nOtherwise the new language "
+                                         "applies the next time the app starts.", parent=self.root):
+            self.restart(tab="settings", what="Your language")
+        else:
+            self.language_note.configure(text="The new language applies the next time the app starts.")
+
+    def apply_plugins(self, keys):
+        """The Plugins tab's Apply: `keys` on, the rest off, and the app starts again. Why not, if
+        it can't now."""
+        why = self.why_not_restart()
+        if why:
+            return L.tr(why) + L.tr(": wait for it to finish.")
+        work = self.open_work()
+        if work:
+            return L.tr(work) + L.tr(": finish it first (the app restarts to apply plugins).")
+        PG.choose(self.settings, keys)
+        self.save_settings()
+        self.restart()
+        return None
+
+    def restart(self, tab="plugins", what="Your plugin selection"):
+        """Start a new copy (it waits for this one to close, plugins.restart_command; its window shows on
+        `tab`), and close."""
+        command = PG.restart_command(tab=tab)
+        log.info("restarting: %s", command)
+        try:
+            subprocess.Popen(command, close_fds=True, cwd=os.path.dirname(command[1]) if len(command) > 1 and
+                             command[1].endswith(".pyw") else None,
+                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        except Exception as e:
+            log.exception("can't start the app again")
+            text = ("Your plugin selection has been saved, but the app could not restart automatically ({e}). "
+                    "Close and relaunch the app." if what == "Your plugin selection" else
+                    "Your language has been saved, but the app could not restart automatically ({e}). Close and "
+                    "relaunch the app.")
+            messagebox.showinfo(APP_NAME, L.tr(text).replace("{e}", str(e)), parent=self.root)
+            return
+        self.quit()
+
+    def open_ticket(self, number):
+        """(the label on hover, Ctrl+O) The app in front on Tools, Item Lookup, showing the
+        ticket with every piece and its stats."""
+        if self.lookup_page is None:
+            return                              # (Item Lookup off: plugins.py)
+        log.info("item lookup: ticket %s opened from the game", number)
+        self.show_window(tour=False)
+        bring_to_front(self.root)
+        self._show_tab("lookup")
+        self.lookup_page.open_ticket(number)
+
+    def open_fused(self, client, pointed=None):
+        """(the label on hover, Ctrl+O, on an SI'd piece) The app in front on Tools, Item
+        Lookup, listing every SI'd piece of that character, the one pointed at first."""
+        if self.lookup_page is None:
+            return                              # (Item Lookup off: plugins.py)
+        log.info("item lookup: SI'd items of %s opened from the game", client.label())
+        self.show_window(tour=False)
+        bring_to_front(self.root)
+        self._show_tab("lookup")
+        self.lookup_page.show_fused(client, pointed)
+
+    def open_analyzed(self, client, number=None):
+        """(the label on the game's Analyze window, Ctrl+O there) The app in front on Tools, Item
+        Lookup, listing every piece of the player analysed, the one pointed at (item `number`) first."""
+        if self.lookup_page is None:
+            return                              # (Item Lookup off: plugins.py)
+        log.info("item lookup: an analysed player's gear opened from the game (%s)", client.label())
+        self.show_window(tour=False)
+        bring_to_front(self.root)
+        self._show_tab("lookup")
+        self.lookup_page.show_analyzed(client, number)
 
     def toggle_window(self):
-        if self.root.state() in ("withdrawn", "iconic"):
+        """The hotkey's and the tray's show / hide: hidden or covered (by the game, say), it comes
+        to the front; only in front already does it hide."""
+        from .winutil import toplevel_hwnd
+        # (a click on the tray icon makes the taskbar the active window first: in front a moment
+        # before counts too, as the poll last saw it)
+        front = in_front(toplevel_hwnd(self.root)) or time.monotonic() - self.__dict__.get("front_at", -1e9) < 0.6
+        covered = self.root.state() not in ("withdrawn", "iconic") and not front
+        if self.root.state() in ("withdrawn", "iconic") or covered:
             self.show_window()
+            bring_to_front(self.root)
         else:
             self.root.withdraw()
 
@@ -3346,10 +3767,10 @@ class App:
     def _toggle_all_clients(self):
         on = bool(self.v_all_clients.get())
         if on and not messagebox.askyesno(
-                APP_NAME, "Show every client's overlays while any of your game clients is in front?\n\n"
-                          "This is meant for two monitors, with one client on each. Overlays are drawn "
-                          "above every window: if the game windows overlap, one client's overlays cover "
-                          "the other game, which can look odd or get in the way.", icon="warning"):
+                APP_NAME, "Show every client’s overlays whenever any game client is in the foreground?\n\nThis "
+                          "option is intended for a two-monitor setup with one client on each display. Overlays "
+                          "are drawn above all windows, so if the game windows overlap, one client’s overlays "
+                          "may cover the other game.", icon="warning"):
             self.v_all_clients.set(False)
             return
         self.settings["overlays_all_clients"] = on
@@ -3433,24 +3854,29 @@ class App:
             UpdateDialog(self, release)
         elif kind == "error":
             PROBLEMS.error(self, "Couldn't check for updates", "The update server couldn't be reached.",
-                           "Check your internet connection, then press Check now again (Settings).")
+                           "Check your internet connection, then select Check Now again in Settings.")
         elif self.dialog is not None:        # download progress for the open update dialog
             self.dialog.event(kind, *data)
 
     def quit(self):
-        if self.busy is not None and not messagebox.askyesno(
-                APP_NAME, f"A Repair All is running on {self.busy.label()}. Quit anyway?\n\n"
-                          "It stops at once, maybe with a popup left open in the game."):
+        why = self.why_not_restart()              # (any tool using the mouse in a game)
+        if why and not messagebox.askyesno(
+                APP_NAME, f"{why}. Exit anyway?\n\nThe app stops it first. A game window it was using may stay "
+                          "open.", parent=self.root):
             return
-        if self.mixer.busy():
-            if not messagebox.askyesno(
-                    APP_NAME, f"Auto mixing is running on {self.mixer.running.label()}. Quit anyway?\n\n"
-                              "It stops at once, maybe with the mix window or another window left open "
-                              "in the game.", parent=self.root):
-                return
-            self.mixer.request_stop()
+        work = None if why or self.__dict__.get("restarting") else self.open_work()
+        if work and not messagebox.askyesno(APP_NAME, f"{work}. Exit anyway?\n\nIt will be lost.",
+                                            parent=self.root):
+            return
         self.closing = True
+        if why:
+            self._stop_runs_for_exit()
         log.info("quitting")
+        if self.tour is not None:
+            try:
+                self.tour.end(seen=False)
+            except Exception:
+                pass
         self.hotkeys.stop()
         for client in list(self.clients.values()):
             client.close()
@@ -3543,15 +3969,29 @@ class UpdateDialog:
         self.app.dialog = self
         threading.Thread(target=work, name="update-download", daemon=True).start()
 
+    def _shown(self):
+        try:
+            return bool(self.top.winfo_exists())
+        except tk.TclError:
+            return False
+
     def event(self, kind, *data):
+        """The download's progress. Its window may have been closed meanwhile (Later, ×): the
+        update still installs and the app restarts; a failure lets the hourly check try again."""
+        shown = self._shown()
         if kind == "say":
-            self.status.configure(text=data[0])
+            if shown:
+                self.status.configure(text=data[0])
         elif kind == "installed":
-            self.status.configure(text="Restarting...")
+            self.app.dialog = None
+            if shown:
+                self.status.configure(text="Restarting...")
             self.app.quit()
         elif kind == "failed":
-            self.status.configure(text=f"Update failed: {data[0]}", fg=T.RED)
-            self.go.configure(state="normal")
+            self.app.dialog = None
+            if shown:
+                self.status.configure(text=f"Update failed: {data[0]}", fg=T.RED)
+                self.go.configure(state="normal")
 
 
 SWITCH_INTERVAL = 0.0005   # seconds a thread runs before another may (Python's default: 0.005)
@@ -3568,12 +4008,15 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LacrimaGames.CLEARBOverlay")
     except Exception:
         pass
+    after, show = PG.waited_for(sys.argv[1:])   # (restarted for the plugins: the old copy closes first)
+    if after:
+        PG.wait_for_exit(after)
     instance = single_instance(r"Local\CLEAR-B-Overlay")   # held until this process ends
     if instance is None:                 # already running: show that copy instead of a second one
         show_running_copy()
         return 0
     try:
-        App().run()
+        App(show=show).run()
         CR.finish()                      # (an update's restart ends here too)
     except Exception as e:
         log.exception("crashed")

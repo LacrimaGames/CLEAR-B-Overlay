@@ -607,16 +607,20 @@ class Dashboard:
                                                   meta.get("family")) if v)
             c.create_text(x, 152, text=about, anchor="w", fill=t.accent2, font=(t.head_font, 10))
         if d["waiting"]:
-            when = f"Waiting: on {d['name']}, open Status, VA Costume tab, turn your character, press Take picture"
+            when = (f"Waiting for {d['name']}: open Status, select the VA Costume tab, rotate your character, then "
+                    "select Take Picture.")
         elif d["missed"]:
-            when = "No picture taken: Take picture wasn't pressed in time. Refresh picture tries again"
+            when = ("No picture was captured because Take Picture was not pressed in time. Select Refresh Picture "
+                    "to try again.")
         elif d["demon_waiting"]:
-            when = "Waiting: open your demon's Information in the game, on its Status tab"
+            when = ("Waiting for you to open your demon’s Information window in the game and select its Status "
+                    "tab.")
         elif d["demon_missed"]:
-            when = "No recording: the demon's Information window wasn't opened. Record demon tries again"
+            when = ("No recording was captured because the demon’s Information window was not opened. Select "
+                    "Record Demon to try again.")
         else:
             when = (time.strftime("Picture from %d.%m.%Y", time.localtime(d["picture"][1])) if d["picture"]
-                    else "Open Status in the game, on the VA Costume tab, for a picture")
+                    else "Open Status in the game and select the VA Costume tab to capture a picture.")
             if d["demon"]:
                 when += time.strftime(" · Demon recorded %d.%m.%Y", time.localtime(d["demon"][1]))
         busy = d["waiting"] or d["demon_waiting"]

@@ -9,7 +9,7 @@ sizes.
 """
 import math
 
-from .. import cooldowns as CD
+from .. import cooldowns as CD, plugins as PG
 from ..overlays.floating import COLORS, Floating, seconds_text, warn_colors
 from .presets import in_rotation
 
@@ -94,7 +94,7 @@ class RotationBar(Floating):
 
     def show(self):
         try:
-            self.skill_items = self.cooldowns()
+            self.skill_items = self.cooldowns() if PG.kind_on(self.app, self.kind) else []
         except Exception:
             self.skill_items = []
         super().show()

@@ -55,14 +55,14 @@ def why_stopped(error):
     if isinstance(error, I.Gone):
         return "Stopped: window closed", "the window it was clicking in closed"
     if isinstance(error, I.NotHovered):          # InFront too
-        return ("Stopped: the mouse moved", "the mouse moved, or another window covered the button, "
-                "while it was clicking. Nothing was clicked by mistake; keep the mouse still and start "
-                "it again")
+        return ("Stopped: the mouse moved", "The mouse moved or another window covered the button during the "
+                                            "operation. No unintended click was made. Keep the mouse still and "
+                                            "start the operation again.")
     if isinstance(error, I.CantClick) and P.held(error):
         return "Stopped: the pointer is held", P.held_text()
     if isinstance(error, (I.CantClick, I.NotClickable)):
-        return ("Stopped: click not taken", "the game didn't take a click. Nothing was clicked by "
-                "mistake; start it again")
+        return ("Stopped: click not taken", "The game did not register a click. No unintended click was made; "
+                                            "start the operation again.")
     return None
 
 
@@ -217,7 +217,8 @@ def repair_all_open(g, inp, gui, cap, progress=None, only=None):
         slots = [s for s in slots if s in only]
     for i, s in enumerate(slots):
         if spent >= cap:
-            raise Stop(f"reached the cap of {cap:,} macca after {repaired} items ({spent:,} spent)")
+            raise Stop((f"Reached the Macca spending limit of {cap:,} after repairing {repaired} items ({spent:,} "
+                        "spent)."))
         if progress:
             progress(i, len(slots))
         window = shown(g, REPAIR_WINDOW)

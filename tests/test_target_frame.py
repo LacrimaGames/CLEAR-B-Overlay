@@ -1,4 +1,5 @@
 """The target frame, as a slim bar (overlays/frames.py), and its fast cast loop (app.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import time
 import tkinter as tk
@@ -115,7 +116,7 @@ class FastCastLoop(unittest.TestCase):
         frame.cast = object()                                      # casting: drawn from this read
         A.App._cast_tick(app)
         self.assertEqual(calls[:2], ["cast", ("show", False)])
-        self.assertEqual(calls[-1], ("after", A.CAST_MS))
+        self.assertEqual(calls[-1], ("after", A.REFRESH.get("cast_ms")))
 
 
 if __name__ == "__main__":

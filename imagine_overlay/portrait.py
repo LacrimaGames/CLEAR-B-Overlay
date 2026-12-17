@@ -110,8 +110,9 @@ def grab(hwnd):
         return None
     mem = g32.CreateCompatibleDC(hdc)
     bmp = g32.CreateCompatibleBitmap(hdc, w, h)
+    old = None
     try:
-        g32.SelectObject(mem, bmp)
+        old = g32.SelectObject(mem, bmp)
         if not u32.PrintWindow(hwnd, mem, 1 | 2):     # its inside only; also what DirectX draws
             return None
         bih = _BIH(ctypes.sizeof(_BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -120,6 +121,8 @@ def grab(hwnd):
             return None
         return w, h, buf.raw
     finally:
+        if old:
+            g32.SelectObject(mem, old)          # (a bitmap still selected into a DC isn't freed)
         g32.DeleteObject(bmp)
         g32.DeleteDC(mem)
         u32.ReleaseDC(hwnd, hdc)
@@ -301,15 +304,15 @@ class Watcher:
             try:
                 shot = grab(hwnd)
                 if not shot:
-                    why = "The game window couldn't be copied. Try again"
+                    why = "Could not capture the game window. Try again."
                 elif not va_picked(shot, rect):
-                    why = "Pick the VA Costume tab first"
+                    why = "Select the VA Costume tab first."
                 else:
                     saved = save(name, cut_out(shot, rect))
                     log.info("%s: picture taken from the Information window", name)
             except Exception as e:
                 log.debug("%s: picture failed: %s", name, e)
-                why = "No picture taken. Try again"
+                why = "No picture was captured. Try again."
             with self.lock:
                 self.done.append((pid, name, saved, why))
         threading.Thread(target=work, daemon=True, name="portrait").start()

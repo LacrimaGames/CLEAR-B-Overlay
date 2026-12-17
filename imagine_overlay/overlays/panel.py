@@ -57,14 +57,7 @@ PULSE_EVERY = 1.1         # seconds of one pulse
 PULSE_FOR = 30.0          # seconds it pulses at most
 
 
-def mix(a, b, share):
-    """Colour `a` moved `share` (0 to 1) of the way to `b` (both "#rrggbb")."""
-    try:
-        x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-        y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    except (TypeError, ValueError):
-        return b if share >= 0.5 else a
-    return "#%02x%02x%02x" % tuple(round(p + (q - p) * share) for p, q in zip(x, y))
+mix = T.mix
 
 
 def wrap(text, measure, width):

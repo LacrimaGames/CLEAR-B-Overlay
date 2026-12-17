@@ -14,7 +14,7 @@ reviving stays yours.
 import logging
 import time
 
-from . import callouts as CO, zones as Z
+from . import callouts as CO, plugins as PG, zones as Z
 from .buffs import sounds
 
 log = logging.getLogger("party_down")
@@ -59,9 +59,12 @@ class PartyDown:
         return any(s.get(k, True) for k in ("down_pulse", "down_banner", "down_sound"))
 
     def tick(self):
-        """With the party frames off: read the party for this alone (once a second)."""
+        """With the party frames off: read the party for this alone (once a second), if the
+        banner or the sound is on (the frames' pulse has no frames to pulse then)."""
         party = self.overlay.party
-        if party.enabled() or not self.wanted():
+        s = self.settings()
+        frames = party.enabled() and PG.on(getattr(self.overlay, "app", None), "combat")   # (they read it)
+        if frames or not (s.get("down_banner", True) or s.get("down_sound", True)):
             return
         now = time.monotonic()
         if now - self.read_at < READ_EVERY:

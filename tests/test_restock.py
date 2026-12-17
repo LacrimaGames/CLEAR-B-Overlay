@@ -1,6 +1,7 @@
 """CLEAR-B Restock (restock/, safety.RestockGame and RestockInput): it only reads, and clicks only the
 entry you clicked, the amount window's keys and its Confirm | Close while that window shows your item
 over a vendor's Buy list; it never buys more than the bag takes."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import types
@@ -297,7 +298,7 @@ class Picking(unittest.TestCase):
         self.state["buy list"], self.state["captions"] = True, ("Sell", "Close")
         self.step(None)
         self.step(ENTRY, now=0.2)
-        self.assertIn("isn't for buying", self.step(KEY, AMOUNT, 0.3))
+        self.assertIn("not a purchase quantity window", self.step(KEY, AMOUNT, 0.3))
 
 
 class OpeningTheAmountWindow(unittest.TestCase):

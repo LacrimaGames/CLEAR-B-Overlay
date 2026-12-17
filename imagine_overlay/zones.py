@@ -10,7 +10,6 @@ only for a zone not seen before (or after a game update added zones). Reading on
 (Brought back from 1.9.0's DPS meter, which is gone: only the zone names and the dungeon list.)
 """
 import ctypes
-import ctypes.wintypes as W
 import json
 import logging
 import os
@@ -19,6 +18,8 @@ import struct
 import threading
 import time
 
+from . import memscan as MS
+from .memscan import PROCESS_QUERY_INFORMATION, PROCESS_VM_READ
 from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("zones")
@@ -27,29 +28,8 @@ RECORD = 1320
 NAME = 36
 MOST = 5000                   # records read at most (the table has about 950)
 RETRY = 60                    # seconds before a lookup that found nothing is tried again
-PROCESS_VM_READ, PROCESS_QUERY_INFORMATION = 0x0010, 0x0400
-MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS = 0x1000, 0x100, 0x01
-READABLE = 0x02 | 0x04 | 0x20 | 0x40          # PAGE_READONLY, READWRITE, EXECUTE_READ, EXECUTE_READWRITE
 CHUNK = 1 << 22
 PRINTABLE = re.compile(rb"[ -~]+\Z")
-
-
-class _MBI(ctypes.Structure):
-    _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", W.DWORD),
-                ("PartitionId", W.WORD), ("RegionSize", ctypes.c_size_t), ("State", W.DWORD),
-                ("Protect", W.DWORD), ("Type", W.DWORD)]
-
-
-def _api():
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-    k32.VirtualQueryEx.restype = ctypes.c_size_t
-    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-    k32.ReadProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-                                      ctypes.POINTER(ctypes.c_size_t)]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    return k32
 
 
 def _name(raw):
@@ -83,34 +63,31 @@ def parse(data, at):
 def find_names(pid, zone):
     """Look through the client's memory for the zone table, by the record of `zone`; its
     {zone: name}, or None if not found."""
-    k32 = _api()
+    k32 = MS.kernel32()
     h = k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
     if not h:
         return None
     try:
-        pat, addr, mbi = struct.pack("<I", zone), 0, _MBI()
-        while addr < 0x7FFF0000 and k32.VirtualQueryEx(h, ctypes.c_void_p(addr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
-            base, size = mbi.BaseAddress or 0, mbi.RegionSize
-            if mbi.State == MEM_COMMIT and mbi.Protect & READABLE and not mbi.Protect & PAGE_GUARD:
-                for off in range(0, size, CHUNK):
-                    n = min(CHUNK + RECORD * 2, size - off)
-                    buf, got = ctypes.create_string_buffer(n), ctypes.c_size_t()
-                    if not k32.ReadProcessMemory(h, ctypes.c_void_p(base + off), buf, n, ctypes.byref(got)):
-                        continue
-                    data = buf.raw[:got.value]
-                    i = data.find(pat)
-                    while i != -1:
-                        if i % 4 == 0 and _name(data[i + 4:i + 4 + NAME]):
-                            # read the whole table around it straight from the client
-                            lo = max(base + off + i - RECORD * MOST, base)
-                            hi = min(base + off + i + RECORD * MOST, base + size)
-                            big, got2 = ctypes.create_string_buffer(hi - lo), ctypes.c_size_t()
-                            if k32.ReadProcessMemory(h, ctypes.c_void_p(lo), big, hi - lo, ctypes.byref(got2)):
-                                names = parse(big.raw[:got2.value], base + off + i - lo)
-                                if names and names.get(zone):
-                                    return names
-                        i = data.find(pat, i + 1)
-            addr = base + size
+        pat = struct.pack("<I", zone)
+        for base, size in MS.regions(k32, h):
+            for off in range(0, size, CHUNK):
+                n = min(CHUNK + RECORD * 2, size - off)
+                buf, got = ctypes.create_string_buffer(n), ctypes.c_size_t()
+                if not k32.ReadProcessMemory(h, ctypes.c_void_p(base + off), buf, n, ctypes.byref(got)):
+                    continue
+                data = buf.raw[:got.value]
+                i = data.find(pat)
+                while i != -1:
+                    if i % 4 == 0 and _name(data[i + 4:i + 4 + NAME]):
+                        # read the whole table around it straight from the client
+                        lo = max(base + off + i - RECORD * MOST, base)
+                        hi = min(base + off + i + RECORD * MOST, base + size)
+                        big, got2 = ctypes.create_string_buffer(hi - lo), ctypes.c_size_t()
+                        if k32.ReadProcessMemory(h, ctypes.c_void_p(lo), big, hi - lo, ctypes.byref(got2)):
+                            names = parse(big.raw[:got2.value], base + off + i - lo)
+                            if names and names.get(zone):
+                                return names
+                    i = data.find(pat, i + 1)
         return None
     finally:
         k32.CloseHandle(h)

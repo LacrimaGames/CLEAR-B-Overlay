@@ -14,6 +14,8 @@ import logging
 import queue
 import threading
 
+from . import i18n as L
+
 from .storage import asset
 
 log = logging.getLogger("tray")
@@ -151,10 +153,10 @@ class Tray:
 
     def _menu(self):
         menu = user32.CreatePopupMenu()
-        user32.AppendMenuW(menu, MF_STRING, OPEN, f"Open {self.tooltip}")
-        user32.AppendMenuW(menu, MF_STRING, OVERLAYS, "Hide the overlays" if self.overlays_on else "Show the overlays")
+        user32.AppendMenuW(menu, MF_STRING, OPEN, L.tr(f"Open {self.tooltip}"))
+        user32.AppendMenuW(menu, MF_STRING, OVERLAYS, L.tr("Hide the overlays" if self.overlays_on else "Show the overlays"))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, MF_STRING, QUIT, "Quit")
+        user32.AppendMenuW(menu, MF_STRING, QUIT, L.tr("Quit"))
         point = W.POINT()
         user32.GetCursorPos(ctypes.byref(point))
         user32.SetForegroundWindow(self.hwnd)               # so the menu closes on a click elsewhere

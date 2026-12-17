@@ -49,7 +49,8 @@ def summary(report):
     done = [p for p, why in report if why is None and p.status != E.WORN]
     failed = [(p, why) for p, why in report if why]
     first = (f"Equipped {len(done)}" if done else "Nothing equipped" if failed else "Nothing needed equipping") + \
-        (f" · {len(on)} {'was' if len(on) == 1 else 'were'} on already" if on else "") + "."
+        ((f" · {len(on)} was on already" if len(on) == 1 else
+          f" · {len(on)} were on already") if on else "") + "."
     by_why = {}                              # (pieces with the same reason: one line, the reason once)
     for p, why in failed:
         by_why.setdefault(why, []).append(item_name(p.item))
@@ -80,11 +81,11 @@ class GearPage:
         left, right = tk.Frame(row, bg=T.BG), tk.Frame(row, bg=T.BG)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        body = app._section(left, "Gear Swapper", "Your gear, saved as sets: one click puts a set on. Pieces in "
-                                              "your bag are equipped; pieces in a depository box are taken "
-                                              "out first while the depository is open (what they replace "
-                                              "goes into the box). Missing pieces are skipped. Hands off "
-                                              "for the few seconds it takes.")
+        body = app._section(left, "Gear Swapper", "Save your current gear as a set and equip it again with one "
+                                                  "click. Items in your inventory are equipped directly. Items "
+                                                  "in depository boxes are withdrawn first (the replaced items "
+                                                  "are stored in the box). Missing items are skipped. Keep your "
+                                                  "hands off the mouse while the swap runs.")
         # (the gear sets bar's own ⚙ switches it off, and then isn't there to switch it on again:
         # reported. Here it can always be switched on, for the picked character)
         self.v_bar = tk.BooleanVar(value=True)
@@ -163,9 +164,10 @@ class GearPage:
         if worn is None and reader is not None and reader.none_found():
             worn = {}                     # (nothing worn to find the worn gear by)
         if worn is None:
-            return "Finding your worn gear in the game (the first time takes a moment): try again in a few seconds."
+            return ("Reading your equipped gear from the game. The first scan may take a moment; try again in a "
+                    "few seconds.")
         if not worn:
-            return "You aren't wearing any gear to save: put the set on in the game first."
+            return "You have no gear equipped to save. Equip the set in-game first."
         sets = self.sets_of(client.name)
         if index is None:
             if len(sets) >= E.MOST_SETS:
@@ -211,7 +213,7 @@ class GearPage:
             reader = self.worn.get(getattr(client, "pid", None))
             if reader is not None and reader.none_found():
                 return {}
-            return "Finding your gear in the game: a moment"
+            return "Reading your gear from the game…"
         return worn
 
     def why_not_equip(self, client, s, bar=False):
@@ -239,8 +241,8 @@ class GearPage:
             return "Already on"
         boxes_known = bool(boxes) and any(boxes)
         if not boxes_known and any(p.status == E.MISSING for p in planned):
-            return ("Open the Item Depository once (its NPC or the Remote Item Depository skill), so the app can "
-                    "find the pieces in your boxes")
+            return ("Open the Item Depository by speaking to its NPC or using the Remote Item Depository skill. "
+                    "This lets the app locate items in your boxes.")
         if not any(p.status in (E.BAG, E.BOX) for p in planned):
             return "None of its pieces can be had: they're posted in your bazaar or not found"
         if any(p.status == E.BOX for p in planned) and self.finding_depository(client):
@@ -265,7 +267,7 @@ class GearPage:
         if isinstance(worn, str):
             return worn
         if not worn:
-            return "You aren't wearing any gear to save: put the set on in the game first"
+            return "You have no gear equipped to save. Equip the set in-game first."
         return None
 
     def delete_set(self, name, index):
@@ -461,11 +463,11 @@ class GearPage:
         if cant:
             parts.append(f"{len(cant)} can't be equipped: the rest will be.")
         if any(self.last_seen(self.client(), p.box) is not None for p in boxed):
-            parts.append("Boxes not opened since the game started show what was in them when you last opened "
-                         "them: what's there now is checked once they're open.")
+            parts.append("Boxes that have not been opened during this game session show their contents from the "
+                         "last time they were opened. Their current contents are read when you open them again.")
         else:
-            parts.append("The depository's boxes are known once you've opened them (once is enough: what's in "
-                         "them is remembered).")
+            parts.append("The app learns each depository box when you open it. You only need to open each box "
+                         "once; its contents are remembered.")
         return " ".join(parts)
 
     def _show_report(self):
@@ -485,12 +487,11 @@ class GearPage:
         say = notify or (lambda text, failed=False: self._say(text))
         if client is None or s is None:
             return say("Log in with this character, and pick a set.", True)
-        for busy, why in ((self.running is not None, "Already equipping"),
-                          (getattr(self.app, "busy", None) is not None, "Repair All is running"),
-                          (self.app.mixer.busy(), "Auto mixing is running"),
-                          (self.app.teleports.busy(), "A warp is under way")):
-            if busy:
-                return say(why, True)
+        if self.running is not None:
+            return say("Already equipping", True)
+        why = R.busy(self.app, "gear")           # (every other tool that uses the mouse in a game)
+        if why:
+            return say(why, True)
         try:
             worn, bag, boxes, posted = self._read(client)
         except Exception as e:
@@ -499,8 +500,8 @@ class GearPage:
             worn = {}                    # (nothing worn to find the list by: so nothing is worn)
             log.info("quick equip: no worn gear found: equipping as if nothing is worn")
         if worn is None:
-            return say("Finding your worn gear in the game (the first time takes a moment): try again in a "
-                       "few seconds.", True)
+            return say("Reading your equipped gear from the game. The first scan may take a moment; try again in "
+                       "a few seconds.", True)
         planned = E.plan(s["pieces"], worn, bag, boxes, posted)
         if self.finding_depository(client) and any(p.status == E.BOX for p in planned):
             return say(FINDING_DEPOSITORY + ": try again in a few seconds.", True)
@@ -606,12 +607,11 @@ class GearPage:
     def setup_depository(self, client, notify):
         """The gear sets bar's Setup: every box the game hasn't loaded opened once, in the
         background (equip.setup), so what's in it is remembered. `notify(text, failed)`."""
-        for busy, why in ((self.running is not None, "Already equipping"),
-                          (getattr(self.app, "busy", None) is not None, "Repair All is running"),
-                          (self.app.mixer.busy(), "Auto mixing is running"),
-                          (self.app.teleports.busy(), "A warp is under way")):
-            if busy:
-                return notify(why, True)
+        if self.running is not None:
+            return notify("Already equipping", True)
+        why = R.busy(self.app, "gear")
+        if why:
+            return notify(why, True)
         post = getattr(getattr(client, "prices", None), "post", None)
         if post is not None:
             post.check_reentry()                 # (back in the game: not the old boxes)
@@ -724,8 +724,9 @@ class GearPage:
             headline = f"{title}: {on} of {len(report)} pieces on" if on else f"{title} wasn't put on"
         elif feature == "setup":
             stopped = any(x is None for x, _ in report)
-            boxes = f"{len(reasons)} box{'es' if len(reasons) != 1 else ''}"
-            headline = "The depository scan stopped" if stopped else f"The depository scan: {boxes} not opened"
+            boxes = (f"{len(reasons)} boxes" if len(reasons) != 1 else
+                     f"{len(reasons)} box")
+            headline = "The depository scan was interrupted" if stopped else f"The depository scan: {boxes} not opened"
         problems = getattr(self.app, "problems", None)
         if problems is None:
             return
@@ -750,6 +751,17 @@ class GearPage:
             self.stopping.set()
 
     def poll(self):
+        try:
+            self._poll()
+        except Exception:
+            log.exception("gear sets: the page's update failed")   # (logged; it keeps updating)
+        finally:
+            try:
+                self.frame.after(POLL_MS, self.poll)
+            except tk.TclError:
+                pass                                 # (the app is closing)
+
+    def _poll(self):
         try:
             while True:
                 kind, *data = self.q.get_nowait()
@@ -792,4 +804,3 @@ class GearPage:
                     log.debug("gear sets: can't read: %s", e)
                     self.planned = None
             self.show_set()
-        self.frame.after(POLL_MS, self.poll)

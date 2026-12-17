@@ -14,10 +14,11 @@ Only the app's window is touched: nothing here reads or does anything in the gam
 """
 import logging
 import math
+import sys
 import tkinter as tk
 from tkinter import ttk
 
-from . import __version__, theme as T
+from . import __version__, plugins as PG, safety as S, theme as T
 
 log = logging.getLogger("whats new")
 
@@ -29,49 +30,84 @@ CARD_W = 330
 
 STEPS = [
     ("1.21.0", ("prices",), ("wishlist",), "Wishlist",
-     "Items you're looking for, each with the most you'd pay. When one goes on sale at that price or "
-     "less, a popup over the game says where, with the stall on the map. Add items here, or with Add to "
-     "wishlist on any item's prices."),
-    ("1.21.0", ("prices",), ("point_prices",), "Prices where you point",
-     "In another player's stall: the listing you point at against the rest of the bazaar (the median, the "
-     "cheapest elsewhere, and Find stall with best price). In your bag, the depository or the Material "
-     "Tank: the price of the item you point at and what your stack is worth."),
+     "Add items to your Wishlist and set the maximum price you are willing to pay. When an item is listed at or "
+     "below that price, an in-game notification shows the stall location on the map. Add items here or select "
+     "Add to Wishlist from an item’s price panel."),
+    ("1.21.0", ("prices",), ("point_prices",), "Prices on hover",
+     "In another player’s stall, compare the selected listing with the bazaar median and the cheapest listing "
+     "elsewhere, or find the stall with the best price. In your inventory, depository, or Material Tank, view an "
+     "item’s price and the total value of your stack."),
     ("1.21.0", ("runs",), ("run_log",), "Run Log",
-     "What a dungeon run or a farming session brings in: the Macca, every drop at its usual bazaar price, "
-     "the XP and the total per hour. A small overlay shows it while it runs (with Finish run now), a "
-     "summary when it ends, and your runs and this week's totals stay here."),
+     "Track Macca, every item drop at its usual bazaar price, XP, and per-hour earnings from dungeon runs and "
+     "farming sessions. A compact overlay displays live totals, with a Finish Run Now option. Each run gets a "
+     "summary, and your run history and weekly totals are saved here."),
     ("1.21.0", ("runs",), ("run_gap",), "When a run ends",
-     "How long you can be out of the dungeon before the run ends and its summary shows (2 minutes at first). "
-     "It's also in the run overlay's ⚙."),
+     "Set how long you must remain outside a dungeon before the run ends and its summary appears (2 minutes by "
+     "default). This setting is also available under ⚙ in the Run overlay."),
     ("1.21.0", ("fusion",), ("fusion",), "Fusion Helper",
-     "Search a demon for every pair that fuses into it: green when both demons are in your COMP, amber "
-     "when one is. Or What can I fuse? with your COMP's demons. Over the game too, with Ctrl+J."),
+     "Search for a demon to see every fusion pair that creates it. Green means both demons are in your COMP; "
+     "amber means one is. You can also select What Can I Fuse? to use the demons in your COMP. Press Ctrl+J to "
+     "open the Fusion Helper over the game."),
     ("1.21.0", ("hotkeys",), ("new_hotkeys",), "Two new hotkeys",
-     "Ctrl+R starts or ends a farming run (Run Log); Ctrl+J opens the Fusion Helper over the game."),
+     "Press Ctrl+R to start or stop a farming run (Run Log), or Ctrl+J to open the Fusion Helper over the game."),
     ("1.21.0", ("overlays", "general"), ("recap",), "Death recap",
-     "When you die, what hit you in your last 15 seconds: who and which skill, the damage and your HP "
-     "after each hit, heals in green, and how far you were from what killed you."),
+     "After you die, review the damage you took during the previous 15 seconds: attacker and skill, damage "
+     "dealt, your HP after each hit, healing (in green), and your distance from the killing enemy."),
     ("1.21.0", ("overlays", "general"), ("bag",), "Bag space",
-     "A small badge with how full your bag is: orange with a chime at 5 free slots or fewer, red and "
-     "blinking when it's full."),
+     "Displays a badge showing your remaining inventory slots. It turns orange and plays a chime at 5 free slots "
+     "or fewer, then flashes red when your inventory is full."),
     ("1.21.0", ("overlays", "general"), ("supplies",), "Supplies",
-     "Items you never want to run out of, and how many to carry. A badge over the game lists what's "
-     "short, a chime plays when one gets low, and entering a dungeon with too few shows a banner."),
+     "Track essential supplies and set a minimum quantity for each. An in-game badge lists items below their "
+     "target quantity, a chime plays when supplies run low, and a warning appears if you enter a dungeon without "
+     "enough."),
     ("1.21.0", ("overlays", "party"), ("party_down",), "When a party member dies",
-     "Their party frame pulses red with DOWN until they're revived, a banner says who, and a ping plays "
-     "once per death. For healers and supports."),
+     "A downed party member’s frame flashes red and displays DOWN until they are revived. An in-game banner "
+     "identifies the member, and an alert sound plays once per death. Designed for healers and support players."),
     ("1.21.0", ("overlays", "target"), ("target_distance",), "Distance to your target",
-     "↔ 38 by its HP percent: green within the range you set under it, red past it. The focus target "
-     "shows it too."),
+     "Displays the target’s distance and HP percentage. Distance is green within the configured range and red "
+     "when beyond it. The Focus Target frame also shows this information."),
     ("1.21.0", ("quests",), ("quest_tab",), "Quest Tracker has its own tab",
-     "Its switch and your hidden quests moved here from the Dungeon Guide's page."),
+     "The Quest Tracker toggle and your hidden quests have moved here from the Dungeon Guide page."),
     ("1.21.0", ("gear",), ("previews",), "Every tool shows itself at work",
-     "Each tool's page has a preview on its right now, like the overlays': the tool doing its job, with "
-     "made-up items."),
+     "Each tool now has a live-style preview on the right side of its page, similar to the overlay previews. "
+     "Examples use sample items and data."),
     ("1.21.0", ("settings",), ("problem_popups",), "When a feature stops",
-     "When the Gear Swapper, Repair All, Auto Mixing, a warp, Store in Tank or the UI Fixer stops, a popup "
-     "over the game says what went wrong in plain words and what to do about it. Untick this to turn "
-     "them off."),
+     "When Gear Swapper, Repair All, Auto Mixing, a warp, Store in Tank, or UI Fixer stops unexpectedly, an "
+     "in-game notification explains what happened and how to resolve it. Clear this option to disable these "
+     "notifications."),
+    ("1.22.0", ("lookup",), ("lookup",), "Item Lookup",
+     "Browse items obtained from tickets and vouchers, as well as gear dropped in dungeons. Each item includes "
+     "three slots: S1 (set and set bonus), S2 (stats), and S3 (effects), plus its drop location. Search by name, "
+     "ID, stat line, or location across one or all slots, and filter by equipment type (Ring, Top, Weapon, "
+     "etc.). Select an item to see which tickets contain it."),
+    ("1.22.0", ("lookup",), ("lookup_game",), "Item Lookup over the game",
+     "Press Ctrl+I to open Item Lookup over the game. Use ⚙ to configure its width, text size, and result count. "
+     "Hover over an item in your inventory, a depository box, the Material Tank, or a bazaar stall to view its "
+     "slots. Hover over a ticket to see its contents and set bonus; select its button or press Ctrl+O to open "
+     "the ticket here and view every included item and its stats."),
+    ("1.22.0", ("lookup",), ("lookup_si",), "Your gear",
+     "Show My Current Gear lists every equipped item, the source item for each slot (SI’d items are highlighted "
+     "in purple), and each item’s tarot and soul stone. Press Ctrl+O while hovering over an SI’d item to list "
+     "all SI’d items in your inventory and in depository boxes opened during this session."),
+    ("1.22.0", ("lookup",), ("lookup_game",), "Another player's gear",
+     "Hover over an item in the game’s Analyze window (Analyze → Human → Equipment) to see its slots and the "
+     "source of its S2 and S3 stats. Select the label button or press Ctrl+O to list all gear worn by that "
+     "player here. Item labels for your own inventory, depository boxes, and Material Tank are disabled by "
+     "default; enable “... and in your own bag, boxes and Tank” to show them."),
+    ("1.22.0", ("lookup",), ("lookup_saved",), "Saved gear sets and tarots",
+     "Save your own or other people's gear sets by analyzing them: use Save As in the game’s Analyze window. "
+     "Select a saved set here and choose Load "
+     "Saved Gear Set to view it. Each item includes its tarot and soul stone effects, both here and in the "
+     "in-game tooltip."),
+    ("1.22.0", ("settings",), ("item_guard",), S.GUARD_TOUR_TITLE, S.GUARD_TOUR),
+    ("1.22.0", ("plugins",), ("plugins",), "Plugins",
+     "Enable only the plugins you use. Disabled plugins have no tab, do not read game data, and do not register "
+     "hotkeys; their settings are preserved for when you enable them again. The app restarts after you confirm "
+     "your selection. A short guide appears for each plugin you enable."),
+    ("1.22.0", ("settings",), ("language",), "Language",
+     "Choose the language of the app’s windows and overlays: English, Español or Português. The app "
+     "restarts in the new language. Game names stay as the game shows them, and any text not translated yet "
+     "stays in English."),
 ]
 
 
@@ -92,7 +128,23 @@ SPOTS = {
     "bag": lambda app: [app.ov_ticks[k] for k in ("bag_enabled", "bag_sound") if k in app.ov_ticks],
     "target_distance": lambda app: app.ov_ticks["target_distance"],
     "problem_popups": lambda app: app.problem_tick,
+    "item_guard": lambda app: app.guard_tick,
+    "lookup": lambda app: app.lookup_page.card,
+    "lookup_game": lambda app: [t for t, _ in app.lookup_page.ticks.values()],
+    "lookup_si": lambda app: app.lookup_page.si_button,
+    "lookup_saved": lambda app: app.lookup_page.saved_box,
+    "language": lambda app: app.language_box.master,
+    "plugins": lambda app: app.tab_buttons["plugins"],
 }
+# spots on a tab that stays when their plugin is off (Overlays, General; Party frames): skipped then
+SPOT_PLUGIN = {"recap": "alerts", "bag": "combat", "supplies": "combat", "party_down": "alerts",
+               "target_distance": "combat"}
+
+
+def may_show(app, step):
+    """Whether `step`'s place and every part it frames belong to plugins that are on."""
+    _, where, spots, _, _ = step
+    return PG.place_on(app, where) and all(PG.on(app, SPOT_PLUGIN[n]) for n in spots if n in SPOT_PLUGIN)
 
 
 def version_key(v):
@@ -120,24 +172,37 @@ def newest_steps(steps=STEPS):
     return [s for s in steps if s[0] == newest]
 
 
-def mix(a, b, p):
-    """Colour `a` to `b` by `p` (0 to 1)."""
-    ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-    cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * p):02x}" for x, y in zip(ca, cb))
-
-
 class Tour:
     """The tour of `steps` over the app's window. `remember`: finishing it (or the checkbox) keeps
     that it was seen."""
 
     def __init__(self, app, steps, remember=True):
-        self.app, self.steps, self.remember = app, list(steps), remember
+        self.over = False                           # (ended: no step could be shown, say)
+        # (the steps of plugins that are off left out first: "3 of 5" counts what is shown)
+        self.app, self.steps, self.remember = app, [s for s in steps if may_show(app, s)], remember
         self.i = -1
+        body = self._build_card("THIS IS NEW:")
+        self.v_done = tk.BooleanVar(value=False)
+        if remember:
+            ttk.Checkbutton(body, text="Don't show this again for this update's changes", style="Card.TCheckbutton",
+                            variable=self.v_done).pack(anchor="w", pady=(10, 0))
+        buttons = tk.Frame(body, bg=T.CARD)
+        buttons.pack(fill="x", pady=(10, 0))
+        self.next_button = ttk.Button(buttons, text="Next", style="Accent.TButton", command=self.next)
+        self.next_button.pack(side="right")
+        ttk.Button(buttons, text="Skip", style="Ghost.TButton", command=self.skip).pack(side="right", padx=(0, 6))
+        self.card.bind("<Escape>", lambda e: self.skip())
+        self.card.bind("<Return>", lambda e: self.next())
+        log.info("what's new: %d steps", len(self.steps))
+        self.next()
+
+    def _build_card(self, head):
+        """The card (hidden until a step shows) and the frame's four edges: the heading `head`,
+        the step count, the title and the text; the body, for what each tour adds below."""
         self.target = None              # the widgets framed now
         self.pulse_job = None
         self.phase = 0.0
-        root = app.root
+        root = self.app.root
         self.edges = [tk.Frame(root, bg=T.ACCENT_HI, highlightthickness=0, bd=0) for _ in range(4)]
         card = self.card = tk.Toplevel(root, bg=T.CARD, highlightthickness=1, highlightbackground=T.ACCENT)
         card.withdraw()
@@ -148,26 +213,39 @@ class Tour:
         body.pack(fill="both")
         top = tk.Frame(body, bg=T.CARD)
         top.pack(fill="x")
-        T.label(top, "THIS IS NEW:", fg=T.ACCENT_HI, font=T.FONT_LABEL).pack(side="left")
+        self.head = T.label(top, head, fg=T.ACCENT_HI, font=T.FONT_LABEL)
+        self.head.pack(side="left")
         self.count = T.label(top, "", fg=T.FAINT, font=T.FONT_SMALL)
         self.count.pack(side="right")
         self.title = T.label(body, "", font=T.FONT_HEAD, anchor="w", justify="left", wraplength=CARD_W - 30)
         self.title.pack(fill="x", pady=(4, 2))
         self.text = T.label(body, "", fg=T.MUTED, anchor="w", justify="left", wraplength=CARD_W - 30)
         self.text.pack(fill="x")
-        self.v_done = tk.BooleanVar(value=False)
-        if remember:
-            ttk.Checkbutton(body, text="Don't show this again for this update's changes", style="Card.TCheckbutton",
-                            variable=self.v_done).pack(anchor="w", pady=(10, 0))
-        buttons = tk.Frame(body, bg=T.CARD)
-        buttons.pack(fill="x", pady=(10, 0))
-        self.next_button = ttk.Button(buttons, text="Next", style="Accent.TButton", command=self.next)
-        self.next_button.pack(side="right")
-        ttk.Button(buttons, text="Skip", style="Ghost.TButton", command=self.skip).pack(side="right", padx=(0, 6))
-        card.bind("<Escape>", lambda e: self.skip())
-        card.bind("<Return>", lambda e: self.next())
-        log.info("what's new: %d steps", len(self.steps))
-        self.next()
+        return body
+
+    def _open_place(self, where, spots, find, title):
+        """Open a step's tab (and Overlays tab) and scroll to its widgets (find(spot name): a
+        widget or a list); they become the framed ones. False if none can be found."""
+        app = self.app
+        try:
+            app._show_tab(where[0])
+            if len(where) > 1:
+                app._show_overlay_tab(where[1])
+            app.root.update_idletasks()
+            widgets = []
+            for name in spots:
+                found = find(name)
+                widgets += found if isinstance(found, list) else [found]
+            widgets = [w for w in widgets if w is not None and w.winfo_exists()]
+        except Exception:
+            log.debug("tour: %s can't be shown", title, exc_info=True)
+            return False
+        if not widgets:
+            return False
+        self.target = widgets
+        scroll_to(widgets[0])
+        app.root.update_idletasks()
+        return True
 
     # ------------------------------------------------------------ the steps
 
@@ -183,6 +261,7 @@ class Tour:
         self.end(seen=bool(self.v_done.get()))
 
     def end(self, seen):
+        self.over = True
         if self.pulse_job is not None:
             self.app.root.after_cancel(self.pulse_job)
             self.pulse_job = None
@@ -203,27 +282,13 @@ class Tour:
         """Open step `step`'s place and frame it; False if it can't be found."""
         _, where, spots, title, text = step
         app = self.app
-        try:
-            app._show_tab(where[0])
-            if len(where) > 1:
-                app._show_overlay_tab(where[1])
-            app.root.update_idletasks()
-            widgets = []
-            for name in spots:
-                found = SPOTS[name](app)
-                widgets += found if isinstance(found, list) else [found]
-            widgets = [w for w in widgets if w is not None and w.winfo_exists()]
-        except Exception:
-            log.debug("what's new: %s can't be shown", title, exc_info=True)
+        if not may_show(app, step):
+            return False                            # (its plugin is off: plugins.py)
+        if not self._open_place(where, spots, lambda name: SPOTS[name](app), title):
             return False
-        if not widgets:
-            return False
-        self.target = widgets
-        scroll_to(widgets[0])
-        app.root.update_idletasks()
         self.title.configure(text=title)
         self.text.configure(text=text)
-        self.count.configure(text=f"{self.i + 1} of {len(self.steps)}")
+        self.count.configure(text=f"step {self.i + 1} of {len(self.steps)}")      # (as the plugin guides')
         self.next_button.configure(text="Done" if self.i == len(self.steps) - 1 else "Next")
         self.phase = 0.0
         self._place_card()
@@ -258,7 +323,7 @@ class Tour:
         else:
             x0, y0, x1, y1 = r
             p = (1 - math.cos(2 * math.pi * self.phase / PULSE_EVERY)) / 2
-            color = mix(T.ACCENT, "#ffffff", 0.15 + 0.6 * p)
+            color = T.mix(T.ACCENT, "#ffffff", 0.15 + 0.6 * p)
             width = EDGE + round(2 * p)
             for e, (x, y, w, h) in zip(self.edges, ((x0, y0, x1 - x0, width), (x0, y1 - width, x1 - x0, width),
                                                     (x0, y0, width, y1 - y0), (x1 - width, y0, width, y1 - y0))):
@@ -289,8 +354,30 @@ class Tour:
         y = max(0, min(y, rh - ch - 8))
         card.geometry(f"{cw}x{ch}+{rx + x}+{ry + y}")
         card.deiconify()
+        keep_above(card, root)
         card.lift()
         card.focus_set()
+
+
+def keep_above(card, root):
+    """Make Windows keep `card` above the app's window (as its owned window), so that the app's
+    window, brought back to the front, doesn't cover it; it doesn't rise above the game. (Tk's
+    transient doesn't do this for a window without a title bar.)"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.GetAncestor.restype = ctypes.c_void_p
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        own = user32.GetAncestor(card.winfo_id(), 2)            # GA_ROOT: the window itself
+        owner = user32.GetAncestor(root.winfo_id(), 2)
+        if own and owner:
+            user32.SetWindowLongPtrW(own, -8, owner)            # GWLP_HWNDPARENT: its owner
+    except Exception:
+        log.debug("the card can't be kept above the window", exc_info=True)
 
 
 def scroll_to(widget):
@@ -314,5 +401,6 @@ def start(app, steps=None, remember=True):
     steps = pending(app.settings.get(SEEN)) if steps is None else steps
     if not steps:
         return None
-    app.tour = Tour(app, steps, remember)
+    tour = Tour(app, steps, remember)
+    app.tour = None if tour.over else tour          # (none of its steps could be shown: it's over)
     return app.tour

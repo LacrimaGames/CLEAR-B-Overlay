@@ -1,5 +1,6 @@
 """The death recap (death_recap.py), the bag space badge (overlays/bag_badge.py) and the distance
 to the target (overlays/frames.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 from unittest import mock
@@ -229,15 +230,16 @@ class StallPrices(unittest.TestCase):
         mem = types.SimpleNamespace(u32=lambda a: next(s for c in cells.values() for k, s in c.items()
                                                           if a == k + HP.CELL_SLOT_AT))
         gui = types.SimpleNamespace(geometry=lambda c: ((rects.get(c, (c, c, 37, 37))), None))
-        post = types.SimpleNamespace(boxes=lambda: [[(2, 999, 7)], [(0, 1, 1)]])
+        post = types.SimpleNamespace(boxes=lambda full=False, si=False: [[(2, 999, 7, 232, 860, 48038, -1)], [(0, 1, 1, 0, 0, -1, -1)]])
         client = types.SimpleNamespace(reads=reads, mem=mem, gui=gui, prices=types.SimpleNamespace(post=post))
         p = HP.Pointed.__new__(HP.Pointed)
         p.client, p.depot, p.box_names = client, depot, lambda: ["Gear", "Item Depository", "Item Depository"]
         p.box_list = types.SimpleNamespace(window=lambda: None)
         out = []
         p._depository(out)
-        self.assertEqual(sorted((item, count, window) for _, item, count, window in out),
+        self.assertEqual(sorted((item, count, window) for _, item, count, window, _ in out),
                          [(63, 1, (500, 0, 400, 500)), (339, 3, (500, 0, 400, 500)), (999, 7, (0, 0, 400, 500))])
+        self.assertEqual([si for _, item, _, _, si in out if item == 999], [(48038, -1, 232, 860)])   # (a box piece's SI, tarot, soul stone)
 
     def test_only_unique_names(self):
         names = self.HP.unique_names({"1": "Soma", "2": "Grid Suit", "3": "Soma", "4": "Soma", "5": "Nirvana"})

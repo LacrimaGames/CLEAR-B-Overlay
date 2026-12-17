@@ -45,6 +45,9 @@ TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u
 # fused piece (i32; -1: its own). BABEL's reader (client_reader.rs): the record's +48, from the item
 # number on; a bag record starts 12 bytes before that.
 SPECIAL_AT = 60
+# In an item record: the item whose S2 (its stats) an SI'd piece carries (i32; -1: its own). Read
+# from the game (seen on 7 pieces, checked on the game's enchantment page): the S3's is SPECIAL_AT.
+STATS_AT = 56
 # In an item record: 1 while the piece is worn (the game's E on it in the inventory), else 0 (seen
 # on two characters: set on exactly the pieces of their worn-gear lists). It tells an old worn-gear
 # list (left behind by re-entering the game: still readable, never updated) from the game's own.
@@ -62,14 +65,14 @@ CLOSE_WAIT = 90.0               # seconds for the user to close the item deposit
 # on instead).
 NOT_PUT_ON = "the game didn't put it on"
 IGNORED_AFTER = 2               # put-ons in a row the game didn't do: its double clicks don't reach it
-CLICKS_IGNORED = ("not taken out: your PC's double click isn't reaching the game, so nothing you wear was "
-                  "swapped out. Check Windows' double-click speed (Mouse settings) and programs that work "
-                  "the mouse (AnyDesk, a mouse tool), then Equip set again")
-STILL_IN_BAG = ("not put on: your PC's double click isn't reaching the game (it's in your bag: double-click "
-                "it yourself)")
+CLICKS_IGNORED = ("Could not remove the item: the game did not receive the double-click, so your gear was not "
+                  "changed. Check the Windows double-click speed (Mouse settings) and any software that controls "
+                  "the mouse (such as AnyDesk or mouse utilities), then try Equip Set again.")
+STILL_IN_BAG = ("Could not equip the item because the game did not receive the double-click. The item is still "
+                "in your inventory; double-click it manually.")
 WORN, BAG, BOX, POSTED, MISSING = "worn", "bag", "box", "posted", "missing"
 OPEN_DEPOSITORY = "Open the Item Depository"
-OPEN_HOW = "Use its NPC or the Remote Item Depository skill."
+OPEN_HOW = "Talk to the Item Depository NPC or use the Remote Item Depository skill."
 
 
 @dataclass(frozen=True)
@@ -97,7 +100,7 @@ RUNNING, NEEDS, WAITING, DONE, FAILED = "running", "needs", "waiting", "done", "
 # While your depository is being found in the game's memory: opening the inventory (the game's
 # ITEM button) speeds it up (seen by players)
 ITEM_PICTURE = "item-button.png"
-ITEM_HINT = "Click ITEM in the game (your inventory) to speed this up."
+ITEM_HINT = "Select ITEM in the in-game inventory to speed up the process."
 
 
 # ---------------------------------------------------------------- reading
@@ -192,7 +195,8 @@ def find_worn_head(pid, mem, instances, exclude=(), marks=None):
 class Piece:
     """A bag item: its bag slot, item number, instance number, count, tarot and soul stone,
     whether it is worn (the game's E on it: WORN_MARK_AT), the item whose characteristics it carries
-    (-1: its own; SPECIAL_AT) and whether it is broken (durability 0: it gives no bonuses)."""
+    (-1: its own; SPECIAL_AT), whether it is broken (durability 0: it gives no bonuses) and the item
+    whose stats (S2) it carries (-1: its own; STATS_AT)."""
     slot: int
     item: int
     instance: int
@@ -202,6 +206,7 @@ class Piece:
     worn: bool = False
     special: int = -1
     broken: bool = False
+    stats: int = -1
 
 
 def marked(bag):
@@ -250,10 +255,11 @@ def read_bag(reads, mem):
         if slot == again and slot in held and held[slot][0] == item:
             tarot, soul = struct.unpack_from("<2H", raw, TAROT_AT)
             special = struct.unpack_from("<i", raw, SPECIAL_AT)[0] if len(raw) >= SPECIAL_AT + 4 else -1
+            stats = struct.unpack_from("<i", raw, STATS_AT)[0] if len(raw) >= STATS_AT + 4 else -1
             durability = parse_durability(raw)
             out[slot] = Piece(slot, item, instance, struct.unpack_from("<H", raw, RECORD_COUNT)[0] or 1,
                               tarot, soul, raw[WORN_MARK_AT] == 1, special,
-                              durability is not None and int(durability[0]) == 0)
+                              durability is not None and int(durability[0]) == 0, stats)
     for slot, value in held.items():         # (a record not seen: still taken, never "free")
         if slot not in out:
             out[slot] = Piece(slot, value[0], 0, value[1] if len(value) > 1 else 1)
@@ -490,7 +496,8 @@ def plan(pieces, worn, bag, boxes=None, posted=()):
             out.append(Planned(gear_slot, item, instance, POSTED, note="in your bazaar: take it out first"))
             continue
         if not boxes or not any(boxes):
-            note = "not in your bag or bazaar; if it's in a depository box, open that box once (and the "                    "Bazaar Post, if it still isn't found)"
+            note = ("Not found in your inventory or bazaar. If the item is in a depository box, open that box "
+                    "once. If it is still missing, open the Bazaar Post as well.")
         else:
             note = "not in your bag, depository or bazaar"
         out.append(Planned(gear_slot, item, instance, MISSING, note=note))
@@ -505,13 +512,6 @@ def _in_boxes(boxes, item, variant, used):
             if it == item and (b, slot) not in used and (variant is None or tuple(v or (0, 0)) == variant):
                 return b, slot
     return None
-
-
-def summary(planned, names=None):
-    """(what will be done, what can't) in words, for the tab."""
-    todo = [p for p in planned if p.status in (BAG, BOX)]
-    cant = [p for p in planned if p.status in (POSTED, MISSING)]
-    return todo, cant
 
 
 # ---------------------------------------------------------------- the run
@@ -590,7 +590,8 @@ def setup(inp, loaded, progress=lambda text: None, stop=lambda: False):
     the game has now (bazaar.loaded_boxes; None: can't tell). The player opens the depository
     (asked, and waited for). Returns (how many boxes the game has now, [(box or None, why not)])."""
     if not _depository_open(inp):
-        progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + " The setup goes on by itself once its list is open."))
+        progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + (" Setup will continue automatically once the list is "
+                                                            "open.")))
         _wait(lambda: stop() or _depository_open(inp), CLOSE_WAIT, 0.25)
         if stop():
             return sum(loaded() or ()), [(None, "cancelled")]
@@ -731,7 +732,12 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             # the first one went through after all; a second one would take it off)
             log.info("quick equip: %s: the double click failed (%s): once more", name, e)
             if not wait(on, seconds=1.0):
-                _fresh(lambda: g._double_click_item(slot))
+                try:
+                    g._double_click_item(slot)       # (once more only: never again after that)
+                except (Stop, Cancelled):
+                    raise
+                except Exception as e2:
+                    log.info("quick equip: %s: the double click failed again (%s)", name, e2)
         if not wait(on):
             raise Stop(NOT_PUT_ON)
     for p in planned:

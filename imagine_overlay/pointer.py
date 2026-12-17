@@ -35,16 +35,17 @@ SUSPECTS = {
 def held_text(found=None):
     """Why nothing could be clicked, for the player; with the suspects running now, if any."""
     found = suspects() if found is None else found
-    text = ("the mouse pointer doesn't stay where the app puts it: something on this PC keeps moving it "
-            "back, so the game never sees it on the button. That is usually a drawing tablet or pen, a "
-            "controller-to-mouse program (DS4Windows, reWASD, Steam Input), remote play (Parsec, Moonlight, "
-            "Steam Remote Play) or a program that locks the cursor")
+    text = ("The mouse pointer keeps moving away from the position set by the app, so the game never receives "
+            "the click. This is commonly caused by a graphics tablet or pen, controller-to-mouse software "
+            "(DS4Windows, reWASD, Steam Input), remote-play software (Parsec, Moonlight, Steam Remote Play), or "
+            "a cursor-locking utility")
     if found:
         text += f". Running now: {', '.join(found)}"
-    return text + ". Close it (or switch the tablet to mouse mode) and try again"
+    return text + ". Close the conflicting software (or switch the tablet to mouse mode), then try again."
 
 
-HELD_SIGNS = ("holds it there", "keeps moving it back")     # in the game input's own CantClick, and ours
+HELD_SIGNS = ("holds it there", "keeps moving it back",     # in the game input's own CantClick,
+              "keeps moving away from the position")       # ... and ours (held_text)
 
 
 def held(error):

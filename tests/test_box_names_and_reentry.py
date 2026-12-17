@@ -2,6 +2,7 @@
 "Unused" label elsewhere in the Item Depository List isn't a box), the worn-gear list looked for
 again after re-entering the game (the old one is left behind, never updated), and a box that
 doesn't show as loaded waited for briefly."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import time
@@ -162,7 +163,7 @@ class DepositoryAfterReentering(unittest.TestCase):
             post.looking = True
         post._start = start                                          # (no search here)
         loaded = self.loaded = {self.LOOK_ALIKE: [False] * 10, self.YOURS: [False] * 10}
-        for name, fake in (("read_boxes", lambda mem, h, full=False: [[(h, 1, 1)]] + [[]] * 9),
+        for name, fake in (("read_boxes", lambda mem, h, full=False, si=False: [[(h, 1, 1)]] + [[]] * 9),
                            ("loaded_boxes", lambda mem, h: loaded[h])):
             self.addCleanup(setattr, BZ, name, getattr(BZ, name))
             setattr(BZ, name, fake)

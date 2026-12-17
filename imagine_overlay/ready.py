@@ -55,6 +55,7 @@ def kits(app, client, settings, durability_items):
         return None                  # (can't tell: the run itself says)
     if not any(counts.get(i, 0) for i in KITS.kit_order(settings.get("kits_use_hyper", False))):
         hyper = any(counts.get(i, 0) for i in KITS.HYPER_KITS)
-        return ("Only Hyper repair tools in your inventory: tick 'Also use Hyper repair tools' (Tools, Repair)"
+        return ("Only Hyper repair tools in your inventory: tick 'Use Hyper Repair Tools when all other kits have "
+                "run out' (Tools, Repair)"
                 if hyper else "No repair kits in your inventory")
     return None

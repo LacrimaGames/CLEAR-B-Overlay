@@ -19,10 +19,10 @@ SPEEDS = {
 }
 NAMES = ("slow", "normal", "fast")
 LABELS = {"slow": "Slow / Stable", "normal": "Normal", "fast": "Fast"}
-NOTES = {"slow": "Lightest on the PC: the overlays follow the game a little later.",
+NOTES = {"slow": "Lowest CPU usage. Overlays may update slightly later than the game.",
          "normal": "The usual pace.",
-         "fast": "The overlays follow the game about twice as often: smoother cast bars, quicker to hide "
-                 "in a conversation. Uses about twice the CPU of Normal."}
+         "fast": "Overlays update roughly twice as often, providing smoother cast bars and faster hiding during "
+                 "conversations. Uses about twice as much CPU as Normal mode."}
 DEFAULT = "normal"
 
 CURRENT = dict(SPEEDS[DEFAULT], name=DEFAULT)

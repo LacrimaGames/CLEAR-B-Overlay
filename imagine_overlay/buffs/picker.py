@@ -45,12 +45,12 @@ class BuffPicker:
         frame.pack(fill="both", expand=True)
 
         T.label(frame, f"Buffs for {name}", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.paragraph(frame, "Click You, Partner, Party or Target to watch a buff there. Where: the rotation "
-                           "bar, the list or both ('auto': rotation and short buffs go on the bar). Remind: keep "
-                           "showing the buff, greyed out, while it is off, even where an overlay is set to "
-                           "'Only reminders' (Overlays tab), so you notice it is missing. 'Active and "
-                           "selected' lists what your open clients have on, and what this character "
-                           "already watches.",
+        T.paragraph(frame, "Select You, Partner, Party, or Target to track a buff in that context. Under Where, "
+                           "choose the Rotation Bar, the Buff List, or both. Auto assigns rotation buffs and "
+                           "short-duration buffs to the bar. Remind keeps the buff visible in a dimmed state "
+                           "while inactive, even when an overlay is set to “Only reminders” (Overlays tab). "
+                           "Active and Selected shows buffs currently active on your open clients, along with "
+                           "the buffs already tracked by this character.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
         self.query = tk.StringVar()
         entry = ttk.Entry(frame, textvariable=self.query)

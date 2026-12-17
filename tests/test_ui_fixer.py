@@ -1,4 +1,5 @@
 """Tools, UI Fixer (ui_fixer.py, ui_fixer_page.py) and its safety wrappers (safety.FixerInput)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import unittest
@@ -8,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from imagine_overlay import safety as S, ui_fixer as UF  # noqa: E402
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 
 class FakeFixer:
@@ -244,7 +246,8 @@ class Guards(unittest.TestCase):
                     text["now"] = ""
                 text["now"] += ch.lower() if (S.VK_SHIFT, False) not in keys[-2:] else ch
 
-        with mock.patch.object(S, "_key", key), mock.patch.object(S, "user_active", lambda: False),                 mock.patch.object(S.time, "sleep"):
+        with mock.patch.object(S, "_key", key), mock.patch.object(S, "user_active", lambda: False), \
+            mock.patch.object(S.time, "sleep"):
             f.set_name("w", "gear")
             self.assertEqual(text["now"], "gear")
             self.assertNotIn(S.VK_BACK, [vk for vk, _ in keys])          # (no letter-by-letter clearing)

@@ -16,6 +16,9 @@ player brings up by hand while the app is idle is the player's own: nothing happ
   (even while the app is muted), and a red window says what happened. Its OK only works once the
   question is gone from the game (answered there by the player: the app never answers it).
 - The overlays that only read the game (buffs, target frame, guides...) go on as before.
+- The red window and the alarm can be turned off (Settings, Item protection: POPUP_SETTING). The
+  stop itself can't: everything still stops, the pointer still moves away, each feature says why
+  in its own place, and the guard lets go by itself once no game asks any more.
 """
 import ctypes
 import ctypes.wintypes
@@ -31,7 +34,17 @@ from .buffs import sounds
 log = logging.getLogger("item guard")
 
 LOOK_EVERY = 0.25            # seconds between looks on every client
+RELEASE_EVERY = 0.5          # seconds between looks for the question gone, with the window off
 TITLE = "Your items are protected"
+POPUP_SETTING = "item_guard_popup"     # the app setting: the red window and the alarm (on at first)
+WARNING = ("This safeguard helps prevent accidental item loss while CLEAR-B automations are running. Disable it "
+           "only if you understand the risk.")
+
+
+def popup_on(app):
+    """Whether a trip shows the red window and plays the alarm (the setting; on unless turned off)."""
+    settings = getattr(app, "settings", None)
+    return not isinstance(settings, dict) or bool(settings.get(POPUP_SETTING, True))
 
 
 class ItemGuard:
@@ -41,6 +54,7 @@ class ItemGuard:
         self.window = None           # the red window while it shows
         self.note = None             # its line that says why OK didn't close it
         self.stopped = False         # the runs were told to stop (for this trip)
+        self.checked_at = -1e9       # the last look for the question gone (with the window off)
         S.on_trip(self._tripped)
 
     # ------------------------------------------------------------ the look
@@ -146,16 +160,31 @@ class ItemGuard:
             log.exception("item-loss guard: the pointer couldn't be moved")
 
     def tick(self):
-        """(the app's loop) Once it has tripped: every run told to stop, the alarm, the window."""
+        """(the app's loop) Once it has tripped: every run told to stop, the alarm, the window. With
+        those turned off (popup_on): the runs stopped all the same, and the guard let go by itself
+        once no game asks to throw an item away any more."""
         if not S.items_at_risk():
             self.stopped = False
             return
+        shown = popup_on(self.app)
         if not self.stopped:
             self.stopped = True
             self._stop_runs()
-            sounds.play("alarm", even_muted=True)
-        if self.window is None:
+            if shown:
+                sounds.play("alarm", even_muted=True)
+            else:
+                log.warning("item-loss guard: everything stopped (its red window and alarm are turned off)")
+        if self.window is not None:
+            return
+        if shown:
             self._show()
+            return
+        now = time.monotonic()
+        if now - getattr(self, "checked_at", -1e9) < RELEASE_EVERY:
+            return
+        self.checked_at = now
+        if not self.question_open():
+            S.release()
 
     def _stop_runs(self):
         """Each running feature's own Stop (its next click would be refused anyway)."""
@@ -168,11 +197,9 @@ class ItemGuard:
                     event.set()
         store = getattr(app, "storing", None)
         button = getattr(store, "store", None)
-        if button is not None and hasattr(button, "cancel"):
-            try:
-                button.cancel()
-            except Exception:
-                log.debug("Store in Tank's cancel failed", exc_info=True)
+        if button is not None:
+            from .store_button import stop_run
+            stop_run(button)
 
     def _show(self):
         from . import problems
@@ -182,10 +209,8 @@ class ItemGuard:
         # (over the top of that game: not over its question; answering it there doesn't hide this)
         win = self.window = problems.card(
             app, S.LOSS_TITLE, " · ".join(x for x in ("Every function is stopped", seen[0]) if x),
-            [("", "The game asked whether to throw an item away. To protect your items, the app stopped "
-                  "everything and didn't answer it.")],
-            ["Answer the question yourself in the game (No keeps the item), then press OK to use the app's "
-             "features again."],
+            [("", S.LOSS_SEEN)],
+            ["Answer the prompt in the game (select No to keep the item), then select OK to resume using CLEAR-B."],
             color=T.RED, client=client, title=TITLE, on_close=self.ok)
         self.note = win.note
 

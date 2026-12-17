@@ -3,6 +3,132 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## Unreleased
+
+- **Languages** (Settings, Language): the app's windows and overlays in English, Español or
+  Português; the app offers to restart in the new one (or uses it at the next start). Game names
+  stay as the game shows them, as do the names of the app's tabs and tools (Dashboard, Overlays,
+  Tools, Auto Mixing...),
+  and a text not translated yet stays in English. A plural made in the code ("1 kit", "2 kits")
+  is now two whole sentences, so each language can say it its own way.
+- **Clearer wording** everywhere: about 570 texts rewritten in plainer English. Some settings
+  have new names, with the same settings and values: *Greyed out* is now *Dimmed*, *Merge SMT
+  party window with the overlay* is *Merge the SMT party window into the overlay*, *Enable enemy's
+  casting bar* is *Show enemy cast bars*, *Buffs up to (seconds) are counted as rotation buffs* is
+  *Treat buffs lasting up to this many seconds as rotation buffs*, *Enable "Store all Tank"
+  Button* is *Enable "Store in Tank" Button*, and *Create debug dump and send it* is *Create debug
+  report* ([guide](GUIDE.md) for the rest).
+- **Plugins** (a new tab): the app's features in thirteen plugins (Combat overlays, Combat alerts,
+  Bazaar Checker, Gear Maintainer, Item Lookup, Dungeon Guide, Quest Tracker, Run Log, Teleporter,
+  Auto Mixing, Material Tank, Fusion Helper, Digitalize info) to turn on or off. One that's off has no tab, no windows over the game and no
+  hotkeys, and reads nothing from the game; its settings, buffs, rotations, demon pictures and saved
+  sets are kept, untouched, for when it's on again. With **Apply now**, the app will restart once
+  the selection has been confirmed. The first start after updating asks once, with everything you use ticked (*Keep everything
+  on* keeps it all); a new install starts with Combat overlays and Bazaar Checker. A plugin you turn on shows
+  a short guide; several at once go one after the other, each skippable. **Show its guide** on a
+  plugin's card shows it again; **Undo all** drops the changes waiting.
+- **The tour and the guides wait for your class**: a new character picks its class first; the
+  "This is new:" tour and the plugins' guides come after it. Their card stays in front of the app's
+  window when you click the game and come back (it never goes over the game).
+- **Item Lookup** (Tools, Item Lookup): every item a ticket or voucher gives and the gear the
+  dungeons drop (over 6,000, upgrades such as *White Shoes + 1* included), with its three slots:
+  **S1** the set (its pieces and the set bonus) or appearance bonus, **S2** the basic stats (in
+  words: *Limit Break Damage +20%*), **S3** the special effects, and **where it drops** (*Dark Babel ·
+  Abyss Tower - Alice*). From two community spreadsheets: the *SnowSheet: New Moon Gear Reference*
+  (the more up to date: its slots come first) and *DataTickets* (from the game files: every
+  ticket, and what the SnowSheet leaves out); each slot says which. Search a name, an item number,
+  a line or a place, in one slot or all, and of one **piece** (Head, Top, Ring, Weapon...; a piece
+  and nothing typed lists all of it); pick one for its slots and the tickets it comes from, and
+  a ticket for what it gives. **Over the game** with **Ctrl+I** (its ⚙: width, text size, results
+  shown; unlocked, it's dragged by its title; hotkeys are off at first: Hotkeys tab), and **on
+  hover**, in another player's bazaar stall and the game's Analyze window (and, if you turn on
+  *Also show item details in your inventory, depository boxes, and Material Tank*, off at first,
+  in your bag, a box and the Material Tank): an item's slots; a ticket's choices and its set
+  bonus, with **Open in app and show all gear pieces** (or **Ctrl+O** while pointing at it): the app
+  comes to the front on that ticket, its choices as tabs and every piece with its stats; an upgrade
+  neither sheet has, its base item's slots (marked so). A label taller than the game window shows
+  in two columns; a ticket's label goes a third of a second after the pointer leaves it. Reading
+  only.
+- **SI'd items** (Item Lookup): pointing at an SI'd piece in your bag or a depository box shows its
+  slots as they are, S2 and S3 each saying which piece they came from (*S2 · from Jinshi's Uniform
+  (Another)*), read from the piece itself in the game. **Show ALL SI'd items in the app** (on that
+  label, or **Ctrl+O** while pointing at it) lists every SI'd piece of the character, its bag (what
+  it wears too) and the boxes opened since logging in, each slot with its source. **Show my current
+  gear** (Tools, Item Lookup) shows every piece you wear the same way. Reading only.
+- **Another player's gear** (Item Lookup): point at a piece in the game's Analyze window (*Analyze >
+  Human*, Equipment) and the label shows its slots, SI'd ones with the piece each came from, read
+  from the game; **Show ALL their pieces in the app** (or **Ctrl+O** on it) lists every piece they
+  wear. The app finds the player by their SI'd pieces (the window's purple +); with none, or the
+  same ones as another player you analysed, it says it can't tell rather than show another
+  player's pieces. The label goes on the window's left, clear of the game's tooltip. **Save as**
+  (their name filled in, to change at will) keeps a player's gear (the app's data folder only),
+  and on the page **Load saved gear set** opens the one picked in the list beside it; replacing or
+  deleting one (**Delete Saved Gear Set**) asks first. A gear set shows under a big *Showing Name's
+  gear set*.
+  Reading only.
+- **Tarot and soul stone** (Item Lookup): a piece's tarot and soul stone, each with its effects in
+  the game's own words (*Spades' · +10 STR, +10% Close-range damage*; a soul stone with the slot it's
+  for), in the label (your bag and boxes, the Analyze window) and in the app's lists. Their effects
+  come from MegaTen Player Tools' enchant table (BABEL, by Rubito).
+  An SI'd piece or one with a tarot or soul stone that the sheets don't have shows what is known
+  (its S2 and S3 from the pieces they came from, its tarot and soul stone); in the Analyze window
+  every piece does. In a bazaar stall the label goes right under the price panel, never on top of
+  it, and says a stall's SIs, tarot and soul stone can't be read there. On the page, the switches
+  over the game come first, and Picked item takes the right half.
+- **Discard guard switch** (Settings, Item protection): the red window and the alarm when the game
+  asks to discard an item while CLEAR-B is doing something can be turned off. Everything still
+  stops at once and the pointer still moves off the question; each feature says why in its own
+  place, and the app's features work again by themselves once the question is gone. It's there
+  to prevent accidents while using CLEAR-B's automations: only turn it off at your own discretion.
+- **Fixed: two Bazaar Checker ticks forgotten** (*Another player's stall...* and *Your bag,
+  depository and Material Tank...*): turned off, they were on again after a restart.
+- **Less reading in the background**: the Digitalize levels are looked for (a search of the game's
+  memory) only once a demon in the Digitalize window is pointed at, not as soon as the game runs;
+  the Run Log reads only your zone until you enter a dungeon or start a run (not the bag every 2
+  seconds); with the party frames off, *When a party member dies* reads the party only for its
+  banner or sound; while all overlays are hidden, the death recap reads nothing, and the callouts
+  only if their sounds are on; after re-entering the game your depository is looked for only if
+  something uses it (the Bazaar and Depository price checks, the prices or slots on hover
+  in your own boxes, gear sets).
+- **Safer automations**:
+  - Every automation (Repair All, the repair kits, Auto Mixing, the Teleporter, the Gear Swapper,
+    Store in Tank, the UI Fixer) stops before its next click when the game isn't in front, or
+    when a trade or the Bazaar Post is open.
+  - A drag of the Gear Swapper is always let go, also when the app closes during it.
+  - Auto Mixing buys only from a vendor's Buy list, and presses Confirm by its caption.
+  - Exiting while a tool is at work asks first, then stops it before the app closes.
+- **Fixed**:
+  - Waiting for a hotkey no longer goes on after you leave the Hotkeys tab or click the game.
+  - The distance in red and the bag's orange warning can be set to 0 again.
+  - A buff watched on two party members counts down for each.
+  - The Digitalize panel stays inside the game window.
+  - The death recap's log no longer fills with the same error.
+  - Prices on hover beside a stall update when new prices arrive, even when you keep pointing at
+    the same item.
+  - The Run Log no longer counts as loot what you take out of the depository or the Material
+    Tank, or buy, and its tables no longer flicker.
+  - Picking the language you already use no longer asks to restart.
+- **Clearer popups and messages**:
+  - The popups now also explain the Teleporter's and the UI Fixer's stops.
+  - A minimized game is no longer blamed on a graphics tablet.
+  - Stale prices while you're offline say so instead of blaming the site.
+  - The Wishlist says when it isn't checking (its popup and sound both off).
+- **Wishlist and Run Log popups** no longer take the keyboard from the game.
+- **Prices as you write them**: *800.000* and *1.200.000* are read as 800k and 1.2m (Wishlist,
+  Macca settings). A value that can't be read gets a red frame for a moment instead of quietly
+  going back to the old one, and a callout range that isn't a number says so.
+- **Show / hide the app's window** brings the window to the front when the game covers it.
+- **Auto Mixing**: Stop and Escape now also stop the Taurine Drink buying and the split, and the
+  test mix of *Learn a recipe* can be stopped.
+- **Tidier settings**: Overlays, General shows only the settings of plugins that are on.
+- **Hotkeys of plugins that are off** aren't taken by another action without a word.
+- **The tours** count only the steps they show.
+- **Restarts and exiting** wait for an open Guide Editor, a debug recording or an update
+  download.
+- **Damage types** (Slash, Thrust...) stay in English in every language, as in the game.
+- **Fewer requests to new-moon-bazaars.link**: after a price check, only the sales files of the
+  zones read again since are asked for (usually one of three), not all three every time.
+
 ## 1.21.0
 
 - **Wishlist** (Tools, Bazaar Checker, on the right): add items you're looking for, from a
@@ -16,11 +142,11 @@ publicly released yet, and anything may still change.
 - **Prices on another player's stall** (Tools, Bazaar Checker): on the stall's left, the prices
   of the listing you point at: what this stall asks, the median, the cheapest in another stall (this one's own
   listings never count) and where. **Find stall with best price** shows that stall on the map.
-- **Prices where you point** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
+- **Prices on hover** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
   its own Inventory) or the Material Tank, a small label beside the window: the median of the
   item you point at and what your stack is worth.
-- **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices where you
-  point): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
+- **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices on
+  hover): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
   last 7 days it now gets one from those (the site's recent sales, downloaded with the prices and
   only when they changed).
 - **Run Log** (Tools, Run Log): what a dungeon run or a farming session brings in. While it runs,

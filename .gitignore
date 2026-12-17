@@ -19,3 +19,14 @@ settings.json
 
 # The full-size area pictures the hotbar icons are made from (tools/make_place_icons.py)
 place-pictures/
+
+# Private working files: release posts and pictures, notes, checks (never part of the repo)
+discord_post.md
+discord_shots/
+error_messages_overview.md
+ground_check.md
+IMAGINE Item Lookup.md
+SnowSheet check.md
+wipe_snapshots.py
+# the translators' working folder (DeepL files, the full text lists, the Crowdin guide)
+texts/

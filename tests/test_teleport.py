@@ -1,9 +1,11 @@
 """The teleport hotbar: what it may do in the game, reading the destination list, scrolling to a
 place and warping, with fake game windows (no game needed)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import struct
 import sys
 import unittest
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

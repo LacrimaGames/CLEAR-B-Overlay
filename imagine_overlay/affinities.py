@@ -99,7 +99,8 @@ class Table:
             if getattr(client, "devil_index", None) is None:
                 client.devil_index = self._index(client.reads)
             address = client.devil_index.get(demon_type)
-            self.by_type[demon_type] = None if address is None else                 parse(client.reads.m.read(address + RESIST_AT, SPAN), base=RESIST_AT)
+            self.by_type[demon_type] = None if address is None else \
+                parse(client.reads.m.read(address + RESIST_AT, SPAN), base=RESIST_AT)
         except Exception as e:
             self.failed[demon_type] = time.monotonic()
             log.warning("affinities of demon type %s can't be read (%s); trying again in %.0fs",

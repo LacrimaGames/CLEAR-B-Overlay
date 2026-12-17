@@ -1,5 +1,6 @@
 """A depository window moved by its title bar (safety.EquipInput._drag_window): the whole bar is
 tried, middle first, never a spot inside an inventory window, at most TITLE_TRIES of them."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 from unittest import mock
@@ -61,12 +62,12 @@ class TitleSpots(unittest.TestCase):
         self.assertGreater(glided[0][0], 250)
 
     def test_a_bar_wholly_under_the_inventory_nothing_pressed(self):
-        with self.assertRaisesRegex(S.Stop, "title bar is covered"):
+        with self.assertRaisesRegex(S.Stop, "title bar is obscured"):
             self.drag((0, 300, 370, 120))
 
     def test_at_most_title_tries_places(self):
         glided = []
-        with self.assertRaisesRegex(S.Stop, "title bar is covered"):
+        with self.assertRaisesRegex(S.Stop, "title bar is obscured"):
             inp = equip_input((0, 0, 1, 1))
             inp._glide_point = lambda px, py: glided.append(px) or True
             inp._on_title = lambda window: False

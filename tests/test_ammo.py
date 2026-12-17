@@ -1,4 +1,5 @@
 """The durability tracker and what goes in the Ammo slot; box names kept across restarts."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import unittest
 
 from imagine_overlay import app, gear as GR

@@ -106,7 +106,8 @@ def end_marker(m, entry):
         at = struct.unpack("<I", m.read(at + 4, 4))[0]
     for x in seen[seen.index(at):] if at in seen else []:
         left, parent, right = struct.unpack("<3I", m.read(x, 12))
-        if left and right and struct.unpack("<I", m.read(left, 4))[0] == x                 and struct.unpack("<I", m.read(right + 8, 4))[0] == x:
+        if left and right and struct.unpack("<I", m.read(left, 4))[0] == x \
+                and struct.unpack("<I", m.read(right + 8, 4))[0] == x:
             return x
     return None
 

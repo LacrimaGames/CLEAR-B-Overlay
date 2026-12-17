@@ -5,6 +5,7 @@
 The bundle tests need IMAGINATION installed (they are skipped otherwise); none of the tests
 need the game running.
 """
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import importlib
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +24,7 @@ sys.path.insert(0, ROOT)
 
 from imagine_overlay import storage, updater                       # noqa: E402
 from imagine_overlay.buffs import bar as BAR, icons as IC, presets as P, sounds, status as B   # noqa: E402
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 
 def bundle_installed():
@@ -61,7 +64,7 @@ class BundleLoading(unittest.TestCase):
     def test_catalog_with_a_path_refused(self):
         p = self.run_with({"bundle": "..\\..\\evil"}, None)
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("names no valid bundle", p.stderr)
+        self.assertIn("does not reference a valid bundle", p.stderr)
 
 
 @unittest.skipUnless(bundle_installed(), "the app needs IMAGINATION's bundle")
@@ -289,7 +292,9 @@ class Classes(unittest.TestCase):
         self.assertFalse(s["party_enabled"])
 
     def test_every_preset_buff_exists(self):
-        table = B.load_table_cache()
+        real = os.path.join(getattr(quiet, "REAL_DATA_DIR", ""), "status_table.json")
+        with mock.patch.object(B, "TABLE_CACHE", real):      # (the game's table the app cached: read only)
+            table = B.load_table_cache()
         if not table:
             self.skipTest("no status table cached on this computer")
         for c in P.CLASSES:
@@ -1064,7 +1069,7 @@ class WithoutImagination(unittest.TestCase):
             r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True,
                                timeout=60)
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("run IMAGINATION once", r.stderr)
+            self.assertIn("Launch IMAGINATION once", r.stderr)
             with open(os.path.join(ROOT, "run.pyw"), encoding="utf-8") as f:
                 start = f.read()
             self.assertIn("github.com/tcadamson/IMAGINATION", start)     # the message says where to get it
@@ -1082,7 +1087,7 @@ class MouseMovedWhileRepairing(unittest.TestCase):
                              (I.CantClick("x"), "Stopped: click not taken")):
             self.assertEqual(RB.why_stopped(error)[0], short, type(error).__name__)
             self.assertLessEqual(len(short), 25)        # fits under the Repair All button
-        self.assertIn("Nothing was clicked by mistake", RB.why_stopped(I.NotHovered("x"))[1])
+        self.assertIn("No unintended click was made", RB.why_stopped(I.NotHovered("x"))[1])
         self.assertIsNone(RB.why_stopped(ValueError("x")))
 
 
@@ -1250,7 +1255,7 @@ class OneWindowPerOverlay(unittest.TestCase):
 class SlowPCs(unittest.TestCase):
     def test_updates_slow_down_when_they_take_long(self):
         from imagine_overlay import app as A
-        self.assertEqual(A.next_poll(0.010), A.POLL_MS)       # a quick update: the usual pace
+        self.assertEqual(A.next_poll(0.010), A.REFRESH.get("poll_ms"))       # a quick update: the usual pace
         self.assertEqual(A.next_poll(0.120), 240)             # a slow one: twice its time
         self.assertEqual(A.next_poll(2.0), A.POLL_MOST_MS)    # never slower than this
 
@@ -1491,7 +1496,7 @@ class OpenAnIssue(unittest.TestCase):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
         self.assertEqual(q["title"], ["Problem: "])
         self.assertIn(__version__, q["body"][0])
-        self.assertIn("Create debug dump and send it", q["body"][0])
+        self.assertIn("Create debug report", q["body"][0])
 
 
 class BuffsJustOn(unittest.TestCase):

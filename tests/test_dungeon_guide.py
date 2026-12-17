@@ -1,6 +1,7 @@
 """Dungeon Guide (guides/, zones.dungeon_of): reading pasted steps and loot, a guide's cleaning and
 files, finding the guide and floor for a room, when the pop-up shows (tracker), the pop-up's
 layout and buttons, and the guide maker. No window is shown."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import base64
 import os
 import shutil

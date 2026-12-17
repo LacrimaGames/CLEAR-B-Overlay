@@ -28,13 +28,14 @@ class UiFixerPage:
         from . import tool_previews as TP
         self.preview = TP.FixerPreview(app, right)
         body = app._section(inner, "Item Depository names and colors",
-                            "A client crash can reset your depository boxes' names and window colors. Write "
-                            "them here once (Box 1 is the top row of the Item Depository List), or open the "
-                            "list and press Read from the game. Then, after a reset: open the Item Depository "
-                            "List and press Fix names and colors. It opens each box with a name here, its "
-                            "Settings window, changes the name and color where they differ, and saves. A box "
-                            "without a name here is skipped; empty R, G, B leave its color as it is. Hands "
-                            "off the mouse meanwhile. It never touches an item. For this character.")
+                            "A game client crash can reset the names and window colours of your depository "
+                            "boxes. Enter them here once (Box 1 is the top row in the Item Depository List), or "
+                            "open the list and select Read From Game. After a reset, open the Item Depository "
+                            "List and select Fix Names and Colors. The tool opens each box that has a saved "
+                            "name, opens its Settings window, restores the name and colour if needed, and saves "
+                            "the changes. Boxes without a saved name are skipped. Leave R, G, and B empty to "
+                            "keep the current colour. Do not move the mouse while this runs. Items are never "
+                            "moved or changed. Applies to this character.")
         grid = tk.Frame(body, bg=T.CARD)
         grid.grid(row=2, column=0, sticky="w", pady=(4, 0))
         for col, text in ((1, "Name"), (3, "R"), (4, "G"), (5, "B")):
@@ -155,7 +156,7 @@ class UiFixerPage:
         if wrong:
             return self.say(". ".join(wrong) + ".", T.RED)
         if not any(r["name"] for r in rows):
-            return self.say("Give at least one box a name first (or press Read from the game).", T.RED)
+            return self.say("Enter a name for at least one box first, or select Read From Game.", T.RED)
         self.save()
         self.running, self.stopping = client, threading.Event()
         stop, pid = self.stopping, client.pid
@@ -180,10 +181,21 @@ class UiFixerPage:
                 log.exception("UI Fixer stopped")
                 report = [(None, str(e))]
             self.q.put(("done", report))
-        self.say("Fixing, hands off the mouse…")
+        self.say("Restoring names and colours… Do not move the mouse.")
         threading.Thread(target=work, name="ui fixer", daemon=True).start()
 
     def poll(self):
+        try:
+            self._poll()
+        except Exception:
+            log.exception("UI Fixer: the page's update failed")    # (logged; it keeps updating)
+        finally:
+            try:
+                self.frame.after(POLL_MS, self.poll)
+            except tk.TclError:
+                pass                                 # (the app is closing)
+
+    def _poll(self):
         try:
             while True:
                 kind, data = self.q.get_nowait()
@@ -192,7 +204,7 @@ class UiFixerPage:
                 elif kind == "read":
                     names, shown = data
                     if not names and shown is None:
-                        self.say("Open the Item Depository List (or a box's Settings window) first.", T.RED)
+                        self.say("Open the Item Depository List or a depository box’s Settings window first.", T.RED)
                         continue
                     rows, note = UF.merge_read(self.rows()[0], names, shown)
                     self.show(rows)
@@ -207,9 +219,8 @@ class UiFixerPage:
                     # run's own stop; none when you stopped it)
                     reasons = [why if i is None else (f"Box {i + 1}", why) for i, why in data
                                if why and not why.endswith("fixed") and why != "already right"
-                               and why != "stopped"]
+                               and why != "stopped" and S.STOPPED_TEXT not in why]
                     if reasons and getattr(self.app, "problems", None) is not None:
                         self.app.problems.show("fixer", client, reasons)
         except queue.Empty:
             pass
-        self.frame.after(POLL_MS, self.poll)

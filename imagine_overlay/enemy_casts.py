@@ -291,7 +291,8 @@ class Watch:
         if not number or (phase not in CASTING and phase != LANDING):
             self.cast = None
             return None
-        new = self.cast is None or self.cast.skill.number != number or             (phase in CASTING and clock != self.start_clock)
+        new = self.cast is None or self.cast.skill.number != number or \
+            (phase in CASTING and clock != self.start_clock)
         if new:
             ms = self.learned.cast_ms.get(number)
             self.cast = Cast(self.book.get(number), now, ms / 1000 if ms else None, phase == LANDING, aim == me,

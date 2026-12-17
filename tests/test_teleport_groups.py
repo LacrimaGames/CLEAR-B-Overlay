@@ -1,6 +1,7 @@
 """Teleport groups (teleport/groups.py, hotbar.GroupBar, the Teleporter tab's list): which bar shows
 which places, a group's layout and place, the settings' cleaning, and moving places within a
 group. No window is shown."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import tkinter as tk
 import types
 import unittest

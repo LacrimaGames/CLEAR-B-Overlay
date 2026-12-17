@@ -1,4 +1,5 @@
 """Skill cooldowns on the rotation bar (cooldowns.py, buffs/bar.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import os
 import shutil

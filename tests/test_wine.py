@@ -1,4 +1,5 @@
 """Wine mode (winutil.WINE): what the app leaves alone when it runs through Wine (Linux)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 

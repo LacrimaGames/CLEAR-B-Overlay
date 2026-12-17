@@ -18,7 +18,7 @@ import struct
 import threading
 import time
 
-from . import zones as Z
+from . import memscan as MS
 
 log = logging.getLogger("quests")
 
@@ -90,8 +90,8 @@ class Process:
     """A read-only handle on a game client."""
 
     def __init__(self, pid):
-        self.k32 = Z._api()
-        self.h = self.k32.OpenProcess(Z.PROCESS_VM_READ | Z.PROCESS_QUERY_INFORMATION, False, pid)
+        self.k32 = MS.kernel32()
+        self.h = self.k32.OpenProcess(MS.PROCESS_VM_READ | MS.PROCESS_QUERY_INFORMATION, False, pid)
 
     def read(self, address, n):
         if not self.h:
@@ -103,13 +103,7 @@ class Process:
 
     def regions(self):
         """(base, size) of the readable memory above LOW."""
-        addr, mbi = LOW, Z._MBI()
-        while self.h and addr < 0x7FFF0000 and self.k32.VirtualQueryEx(self.h, ctypes.c_void_p(addr),
-                                                                        ctypes.byref(mbi), ctypes.sizeof(mbi)):
-            base, size = mbi.BaseAddress or 0, mbi.RegionSize
-            if mbi.State == Z.MEM_COMMIT and mbi.Protect & Z.READABLE and not mbi.Protect & Z.PAGE_GUARD:
-                yield base, size
-            addr = base + size
+        yield from MS.regions(self.k32, self.h, LOW)
 
     def close(self):
         if self.h:

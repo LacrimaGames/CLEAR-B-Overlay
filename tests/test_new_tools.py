@@ -1,4 +1,5 @@
 """Party member down, supplies running low, the run log and the Fusion Helper."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import tempfile

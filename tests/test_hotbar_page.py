@@ -1,5 +1,6 @@
 """The teleport's skill hotbar page: reading the page the game shows, the guard that only lets its
 ▲ and ▼ be clicked, turning it to the Ariadne skill's page and back (fake game, no game needed)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import unittest

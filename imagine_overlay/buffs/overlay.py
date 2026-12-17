@@ -41,6 +41,7 @@ from ..guides.popup import GuidePopup
 from ..quest_panel import QuestPanel
 from ..digitalize import DigiInfo
 from ..overlays.gear_sets import GearSetsBar
+from .. import plugins as PG
 from .. import ready as READY
 from .. import refresh as REFRESH
 from .. import equip as E
@@ -737,18 +738,23 @@ class BuffOverlay(HasButtons):
             self._hide()
             return
         s = self.settings()
+        app = self.app
         self.read_game()
-        try:
-            self.party_down.tick()       # (with the party frames off: the party read for it alone)
-        except Exception as e:
-            log.debug("%s: party down check failed: %s", client.label(), e)
-        try:
-            self.run.tick()              # (a run is kept track of with the overlays shown or not)
-        except Exception as e:
-            log.debug("%s: run tracking failed: %s", client.label(), e)
+        if PG.on(app, "alerts"):
+            try:
+                self.party_down.tick()   # (with the party frames off: the party read for it alone)
+            except Exception as e:
+                log.debug("%s: party down check failed: %s", client.label(), e)
+        if PG.on(app, "runlog"):
+            try:
+                self.run.tick()          # (a run is kept track of with the overlays shown or not)
+            except Exception as e:
+                log.debug("%s: run tracking failed: %s", client.label(), e)
         self.look_for_talk()
-        self.look_for_dungeon()
-        self.count_down(s)
+        if PG.on(app, "guide") or PG.on(app, "quests"):
+            self.look_for_dungeon()
+        if PG.on(app, "combat"):
+            self.count_down(s)
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
             self._hide()
             self.splash.hide()
@@ -796,7 +802,7 @@ class BuffOverlay(HasButtons):
             self.unlocked_banner.show()          # "Preview active. Move overlays to ..."
         else:
             self.unlocked_banner.hide()
-        if s["list_enabled"]:
+        if s["list_enabled"] and PG.on(app, "combat"):
             if not self.drag:
                 self._place()
             self.draw()
@@ -822,7 +828,7 @@ class BuffOverlay(HasButtons):
         for part in (getattr(self, "dungeon_guide", None), getattr(self, "quest_panel", None)):
             if part is not None:
                 part.show()
-        if getattr(self, "digi_info", None) is not None:
+        if getattr(self, "digi_info", None) is not None and PG.on(app, "digitalize"):
             self.digi_info.tick()
         if self.panel:
             self.panel.refresh()
@@ -849,20 +855,21 @@ class BuffOverlay(HasButtons):
             return
         counted = self.__dict__.setdefault("counted", {})
         since = time.monotonic() - self.read_at
-        for rows in self.rows.values():
+        for who, rows in self.rows.items():
             for row in rows:
+                key = (who, row.sid)                 # (the same buff on you and your partner: each its own)
                 if str(row.sid) not in chosen or row.state in ("missing", "untimed") or row.left is None:
-                    counted.pop(row.sid, None)
+                    counted.pop(key, None)
                     continue
                 left = row.left - since
                 if left > sounds.COUNTDOWN_FROM + 1:
-                    counted.pop(row.sid, None)       # (refreshed: count down again next time)
+                    counted.pop(key, None)           # (refreshed: count down again next time)
                     continue
                 beat = sounds.countdown(left)
                 second = math.ceil(left)
-                if beat is None or counted.get(row.sid) == second:
+                if beat is None or counted.get(key) == second:
                     continue
-                counted[row.sid] = second
+                counted[key] = second
                 plays, gap = beat
                 path = chosen[str(row.sid)]
                 for i in range(plays):
@@ -882,16 +889,16 @@ class BuffOverlay(HasButtons):
         missing = [k for k in ("buffs", "target", "party", "gear") if k not in self.boot_reads]
         # the client's own status table: a saved copy stands in at first, until it is found
         # (a few seconds), and names and icons can differ until then
-        if getattr(self.client, "_table", None) is None:
+        if getattr(self.client, "_table", None) is None and PG.on(getattr(self, "app", None), "combat"):
             missing.append("the status table")
         # (the switch skills aren't waited for: their search can take 10-20 s the first time; they
         # join the buff list once found)
         d = self.durability
-        if d.enabled() and d.waiting:
+        if d.enabled() and d.waiting and PG.on(getattr(self, "app", None), "gear"):
             missing.append("the gear's names")
         # after re-entering the game: your depository found again (the Gear Swapper's boxes)
         post = getattr(getattr(self.client, "prices", None), "post", None)
-        if getattr(self, "reentered", False) and post is not None:
+        if getattr(self, "reentered", False) and post is not None and self.depository_used():
             try:
                 post.check_reentry()
                 post.look_again()             # (looks only while yours isn't found)
@@ -900,6 +907,19 @@ class BuffOverlay(HasButtons):
             except Exception as e:
                 log.debug("%s: depository check failed: %s", self.client.label(), e)
         return ", ".join(missing)
+
+    def depository_used(self):
+        """Whether a feature that is on reads your bazaar and depository (bazaar.BazaarPost): the
+        Bazaar and Depository price checks, the prices and slots on hover in your own
+        boxes, the Gear Swapper's sets. If none is, they aren't looked for on re-entering the game
+        (a search reads all of its memory); each still looks for them itself when it's used."""
+        g = getattr(self.app, "settings", {}) or {}
+        if PG.on(self.app, "bazaar") and \
+                any(g.get(k, True) for k in ("bazaar_price_check", "depository_price_check", "hover_prices")):
+            return True
+        if PG.on(self.app, "lookup") and g.get("lookup_point_own", False):
+            return True
+        return PG.on(self.app, "gear") and bool(self.settings().get("gear_sets"))
 
     def look_for_talk(self):
         """Every refresh.talk_every seconds, on its own (not with the round of reads): talking to
@@ -917,8 +937,10 @@ class BuffOverlay(HasButtons):
     def look_for_dungeon(self):
         """Which room your character is in, for the Dungeon Guide (guides/popup.py; every half second),
         and your quests, for the quest tracker (quest_panel.py; every few seconds)."""
-        for part in (getattr(self, "dungeon_guide", None), getattr(self, "quest_panel", None)):
-            if part is None:
+        app = getattr(self, "app", None)
+        for part, plugin in ((getattr(self, "dungeon_guide", None), "guide"),
+                             (getattr(self, "quest_panel", None), "quests")):
+            if part is None or not PG.on(app, plugin):
                 continue
             try:
                 part.look()
@@ -939,8 +961,15 @@ class BuffOverlay(HasButtons):
             except AttributeError:
                 pass
             self.cycle_at = now
-            self.to_read = [p for p in ("buffs", self.target, getattr(self, "focus", None), self.party,
-                                        self.durability) if p is not None]
+            combat, gear = PG.on(self.app, "combat"), PG.on(self.app, "gear")
+            parts = (("buffs", combat), (self.target, combat), (getattr(self, "focus", None), combat),
+                     (self.party, combat), (self.durability, gear))
+            self.to_read = [p for p, on in parts if p is not None and on]
+            if not combat:
+                self.check_reentry()     # (else with the buffs' read)
+            for p, on in parts:          # (a plugin that's off: nothing read, nothing waited for)
+                if p is not None and not on:
+                    self.boot_reads.add(p if p == "buffs" else p.kind)
         if not self.to_read:
             return
         part = self.to_read.pop(0)
@@ -1022,7 +1051,9 @@ SIZES = {
     "bag": [("bag_text", "Text", 7, 20, 1), ("bag_warn", "Orange at free slots", 0, 30, 1)],
     "supplies": [("supplies_text", "Text", 7, 20, 1)],
     "run": [("run_width", "Width", 220, 500, 10), ("run_text", "Text", 7, 16, 1),
-            ("run_gap", "Seconds out before it ends", 10, 900, 10)],
+            ("run_gap", "Seconds remaining before expiration", 10, 900, 10)],
+    "lookup": [("lookup_width", "Width", 320, 700, 10), ("lookup_text", "Text", 7, 16, 1),
+               ("lookup_rows", "Results shown", 3, 20, 1)],
 }
 SWITCHES = {
     "list": [("buffs_partner", "Enable my partner's buffs display"),
@@ -1031,53 +1062,64 @@ SWITCHES = {
     "target": [("target_enabled", "Enable target overlay"), ("target_names", "Show (de)buff names"),
                ("target_debuffs", "Show debuffs"),
                ("target_affinities", "Reflect, Drain and Weakness display"),
-               ("target_casts", "Enable enemy's casting bar"),
+               ("target_casts", "Show enemy cast bars"),
                ("target_distance", "Show your distance to the target")],
     "focus": [("focus_enabled", "Enable focus target")],
-    "callouts": [("callouts_on", "Callouts: a sound and this banner")],
+    "callouts": [("callouts_on", "Callouts: play a sound and show this banner")],
     "party": [("party_enabled", "Enable party overlay"),
               ("party_demons", "Display their demons"),
               ("party_debuffs", "Highlight debuffs on party members"),
-              ("party_beside", "Merge SMT party window with the overlay"),
+              ("party_beside", "Merge the SMT party window into the overlay"),
               ("party_focus_hp", "Enable HP Focus")],
     "gear": [],          # (switched on and off on the Repair tab only: hidden, its ⚙ is out of reach)
     "teleport": [("teleport_enabled", "Show the teleport hotbar")],
     "gear_sets": [("gear_sets_enabled", "Show the gear sets bar")],
     "quests": [("quest_tracker", "Show the quest tracker")],
-    "guide": [("dungeon_guide", "Show the Dungeon Guide when entering a dungeon")],
-    "recap": [("recap_enabled", "Show a death recap when you die")],
-    "bag": [("bag_enabled", "Show the bag space"), ("bag_sound", "A chime when the bag gets low")],
-    "supplies": [("supplies_badge", "A badge over the game while one is low"),
-                 ("supplies_sound", "A chime when one gets low")],
-    "run": [("run_overlay", "Show the run overlay during a run"), ("run_summary", "A summary when a run ends")],
+    "guide": [("dungeon_guide", "Automatically show the Dungeon Guide when entering a dungeon")],
+    "recap": [("recap_enabled", "Show the Death Recap when your character dies")],
+    "bag": [("bag_enabled", "Show available inventory space"), ("bag_sound", "A chime when the bag gets low")],
+    "supplies": [("supplies_badge", "Show an in-game badge when a supply item is running low"),
+                 ("supplies_sound", "Play a chime when a supply item is running low")],
+    "run": [("run_overlay", "Show the Run Log overlay while a run is active"), ("run_summary", "Show a summary when a run ends")],
+    "lookup": [("lookup_panel", "Item Lookup over the game (Ctrl+I)"),
+               ("lookup_point", "Show item slots on hover (stalls and Analyze)"),
+               ("lookup_point_own", "... and in your own bag, boxes and Tank")],
 }
 # The overlays that show buffs or effects you watch: only their panels have Choose buffs.
 BUFF_KINDS = ("list", "bar", "target", "party", "focus")
 # Switches that are for every character (the app's settings, not the character's).
-GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on"}
+GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on", "lookup_panel", "lookup_point", "lookup_point_own"}
+OFF_FIRST = {"lookup_point_own"}       # switches that are off until turned on
 TITLES = {"list": "Buff list", "bar": "Rotation bar", "target": "Target frame", "party": "Party frames",
           "focus": "Focus target", "callouts": "Callouts",
           "gear": "Equipment durability", "gear_list": "Equipment durability",
           "teleport": "Teleport hotbar", "gear_sets": "Gear sets", "quests": "Quest tracker",
           "guide": "Dungeon Guide", "recap": "Death recap", "bag": "Bag space",
-          "supplies": "Supplies", "run": "Run"}
+          "supplies": "Supplies", "run": "Run", "lookup": "Item Lookup"}
 HINTS = {
-    "bar": "Short buffs come here on their own. 'Where' in Choose buffs moves any buff here or away.",
-    "target": "Effects you watch on the target (Target in Choose buffs) come first, outlined.",
-    "focus": "Ctrl+T (Hotkeys tab) makes your target the focus target; again, or the ×, clears it. It looks "
-             "like the target frame (its Style), with the target effects you watch (Target in Choose buffs) first.",
-    "callouts": "For every character. Which casts and enemies, and their sounds: Tools, Callouts.",
-    "party": "Shows the buffs you watch on the party: tick them under Party in Choose buffs.",
-    "gear": "When a piece warns: Tools, Repair.",
-    "teleport": "Which places, and the Ariadne skill: Tools, Teleporter.",
-    "quests": "Hidden quests, and the switch to turn it on again: Tools, Quest Tracker.",
-    "guide": "For every character. Your own guides, and the dungeons you hid: Tools, Dungeon Guide.",
-    "recap": "What hit you in your last 15 seconds. It goes when you're revived, or with its \u00d7.",
-    "bag": "Your bag's size is read while the inventory window is open.",
-    "supplies": "Which items, and how many you want to carry: Overlays, General, Supplies.",
-    "run": "Every run, and what dropped: Tools, Run Log.",
-    "gear_sets": "While this is open, a click on a set on the bar picks it to change here. Every piece, and "
-                 "where it is: Tools, Gear Swapper.",
+    "bar": ("Short-duration buffs are added here automatically. Use Where in Choose Buffs to add or remove other "
+            "buffs."),
+    "target": "Effects selected under Target in Choose Buffs appear first and are highlighted.",
+    "focus": "Press Ctrl+T (configured on the Hotkeys tab) to set your current target as the Focus Target. Press "
+             "it again or select × to clear it. The frame uses the Target frame style, with watched target "
+             "effects (Target in Choose Buffs) shown first.",
+    "callouts": ("Applies to all characters. Configure tracked casts, enemies, and alert sounds under Tools → "
+                 "Callouts."),
+    "party": "Displays the party buffs you track. Select them under Party in Choose Buffs.",
+    "gear": "Configure durability warnings under Tools → Repair.",
+    "teleport": "Configure destinations and the Ariadne skill under Tools → Teleporter.",
+    "quests": "Manage hidden quests and re-enable the tracker under Tools → Quest Tracker.",
+    "guide": "Applies to all characters. Manage custom guides and hidden dungeons under Tools → Dungeon Guide.",
+    "recap": ("Shows damage taken during the last 15 seconds. The recap disappears when you are revived or when "
+              "you select ×."),
+    "bag": "Inventory capacity is read while the inventory window is open.",
+    "supplies": "Choose tracked items and target quantities under Overlays → General → Supplies.",
+    "run": "View recorded runs and their drops under Tools → Run Log.",
+    "lookup": "Press Ctrl+I (configured on the Hotkeys tab) to show or hide Item Lookup. Search by name, ID, or "
+              "stat line. S1 lists set bonuses, S2 lists stats, and S3 lists effects. Open Tools → Item Lookup "
+              "to browse all items.",
+    "gear_sets": "While this window is open, select a set on the bar to edit it here. Manage gear sets and item "
+                 "locations under Tools → Gear Swapper.",
 }
 
 
@@ -1128,7 +1170,7 @@ class QuickPanel:
         ttk.Checkbutton(self.body, text="Unlock to drag (click the game to lock)", style="Card.TCheckbutton",
                         variable=self.v_unlock, command=self._unlock).pack(anchor="w", pady=(8, 2))
         for key, text in SWITCHES[self.kind]:
-            var = tk.BooleanVar(value=bool((self.app.settings if key in GLOBAL_SWITCHES else s).get(key, True)))
+            var = tk.BooleanVar(value=bool((self.app.settings if key in GLOBAL_SWITCHES else s).get(key, key not in OFF_FIRST)))
             ttk.Checkbutton(self.body, text=text, style="Card.TCheckbutton", variable=var,
                             command=lambda k=key, v=var: self._switch(k, v)).pack(anchor="w", pady=2)
         grid = tk.Frame(self.body, bg=T.CARD)
@@ -1306,8 +1348,9 @@ class QuickPanel:
                 handle.bind("<ButtonPress-1>", lambda e, w=who, n=i, g=grid, r=rows: self._drag_start(w, n, g, r))
                 handle.bind("<B1-Motion>", lambda e: self._drag_move(e.y_root))
                 handle.bind("<ButtonRelease-1>", lambda e: self._drag_end(e.y_root))
-        T.label(self.body, "Drag a buff by its ≡ to change the order the overlays show it in. Remind: still "
-                           "shown, greyed out, while off (where an overlay is set to 'Only reminders').",
+        T.label(self.body, "Drag a buff using its ≡ handle to change its display order on the overlays. Remind "
+                           "keeps the buff visible in a dimmed state while inactive, even when an overlay is set "
+                           "to “Only reminders.”",
                 fg=T.FAINT, font=T.FONT_SMALL, wraplength=220, justify="left").pack(anchor="w", pady=(6, 0))
 
     # ------------------------------------------------------------ dragging a watched buff
@@ -1372,9 +1415,10 @@ class QuickPanel:
         overlay = self.overlay
         T.guard(kits, lambda: READY.kits(self.app, overlay.client, overlay.settings(),
                                          getattr(overlay.durability, "items", None)))
-        T.label(self.body, "Opens the inventory and uses your kits on what lost durability (Tools, Repair: "
-                           "which kits, and how many). Keep the mouse still. When a piece warns: Tools, "
-                           "Repair.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
+        T.label(self.body, "Opens your inventory and uses Repair Kits on items that have lost durability. "
+                           "Configure which kits to use and the quantity under Tools → Repair. Keep the mouse "
+                           "still while the process runs. Configure durability warning thresholds in the same "
+                           "section.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                 justify="left").pack(anchor="w", pady=(8, 0))
 
     def _use_kits(self):

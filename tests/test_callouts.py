@@ -1,4 +1,5 @@
 """Callouts (callouts.py), the focus target (overlays/focus.py) and the focus hotkey."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 from unittest import mock
@@ -90,9 +91,9 @@ class Rules(unittest.TestCase):
         a = CO.Alert(CO.default_rules()[0], "Sol Niger", "", 0.0, 4.4, 5.0)
         self.assertIsNone(a.distance_text(1))
         a.dist[1] = 85.0
-        self.assertEqual(a.distance_text(1), ("IN RANGE: 85 away", CO.DANGER))
+        self.assertEqual(a.distance_text(1), ("IN RANGE · 85 away", CO.DANGER))
         a.dist[1] = 387.4
-        self.assertEqual(a.distance_text(1), ("you: 387 away – safe", CO.SAFE))
+        self.assertEqual(a.distance_text(1), ("YOU · 387 away · SAFE", CO.SAFE))
         b = CO.Alert(CO.default_rules()[6], "Black Sun", "", 0.0, 4.4, 5.0, dist={1: 300.0})
         self.assertEqual(b.distance_text(1)[0], "you: 300 away")      # (no range known: no verdict)
 
@@ -156,8 +157,8 @@ class Watching(unittest.TestCase):
         self.assertEqual([a for a in self.look(c) if a.kind == "near"], [])      # 300 away: fine
         c.reads.where[5] = (90.0, 0.0)
         first = [a for a in self.look(c, now=1.0) if a.kind == "near"]
-        self.assertEqual([a.title for a in first], ["Too close to Abaddon"])
-        self.assertEqual(first[0].distance_text(1)[0], "IN RANGE: 90 away")
+        self.assertEqual([a.title for a in first], ["You are too close to Abaddon."])
+        self.assertEqual(first[0].distance_text(1)[0], "IN RANGE · 90 away")
         c.reads.where[5] = (60.0, 0.0)
         self.assertEqual([a for a in self.look(c, now=1.2) if a.kind == "near"], [])   # (still the same one)
         self.assertEqual(first[0].dist[1], 60.0)
@@ -178,10 +179,10 @@ class Watching(unittest.TestCase):
         c.reads.where = {0: (0.0, 0.0), 5: (0.0, 200.0)}
         self.actions[5] = (2, 713, 1000, 9)
         alert = [a for a in self.look(c) if a.kind == "cast"][0]
-        self.assertEqual(alert.distance_text(1), ("you: 200 away – safe", CO.SAFE))
+        self.assertEqual(alert.distance_text(1), ("YOU · 200 away · SAFE", CO.SAFE))
         c.reads.where[0] = (0.0, 150.0)
         self.look(c, now=0.5)
-        self.assertEqual(alert.distance_text(1)[0], "IN RANGE: 50 away")
+        self.assertEqual(alert.distance_text(1)[0], "IN RANGE · 50 away")
 
     def test_many_new_enemies_are_looked_up_a_few_at_a_time(self):
         self.callouts = CO.Callouts()

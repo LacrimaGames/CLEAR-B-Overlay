@@ -26,14 +26,14 @@ class GuidesPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         body = app._section(left, "Dungeon Guide",
-                            "When you enter a dungeon, a guide opens over the game: its mechanics, each boss's "
-                            "weaknesses and resistances, the boss chest and drops, and the enemies (from BABEL's "
-                            "database), with your own route and map if you made a guide for it. Click a line to "
-                            "open or close it; Drops has the pictures of what drops. It goes away when you leave the "
-                            "dungeon; – folds it down to its header; its ⚙ has its width, text size and this "
-                            "switch. For all characters.")
+                            "When you enter a dungeon, the guide opens over the game with dungeon mechanics, "
+                            "boss weaknesses and resistances, boss chests and drops, and enemy data from BABEL. "
+                            "Your custom route and map are shown when available. Select a section to expand or "
+                            "collapse it; Drops includes item images. The guide closes when you leave the "
+                            "dungeon. Select – to collapse it to the header, or use ⚙ to change its width, text "
+                            "size, and visibility. Applies to all characters.")
         self.v_on = tk.BooleanVar(value=app.settings.get("dungeon_guide", True))
-        ttk.Checkbutton(body, text="Show the Dungeon Guide when entering a dungeon", style="Card.TCheckbutton",
+        ttk.Checkbutton(body, text="Automatically show the Dungeon Guide when entering a dungeon", style="Card.TCheckbutton",
                         variable=self.v_on, command=self.toggle).grid(row=2, column=0, sticky="w", pady=(4, 0))
         hidden = tk.Frame(body, bg=T.CARD)
         hidden.grid(row=3, column=0, sticky="w", pady=(8, 0))
@@ -44,8 +44,9 @@ class GuidesPage:
         body.columnconfigure(0, weight=1)
 
         body = app._section(left, "Your guides",
-                            "Add your own route, map, boss notes and loot to a dungeon, floor by floor, or take in "
-                            "a guide someone sent you (Import). They show in the Dungeon Guide with BABEL's data.")
+                            "Create your own dungeon guide with routes, maps, boss notes, and loot information "
+                            "for each floor, or import a guide shared by another player. Your custom content "
+                            "appears alongside BABEL data in the Dungeon Guide.")
         tree_box = tk.Frame(body, bg=T.CARD)
         tree_box.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         self.tree = ttk.Treeview(tree_box, columns=("floors", "from"), show="tree headings", height=8,
@@ -88,7 +89,7 @@ class GuidesPage:
         self.app.settings["guide_hidden"] = []
         self.app.save_settings()
         self.refresh()
-        self.say("The hidden dungeons' guides show again.")
+        self.say("Show the guides for all hidden dungeons again.")
 
     # ------------------------------------------------------------ the list
 
@@ -102,7 +103,8 @@ class GuidesPage:
         if picked and self.tree.exists(picked):
             self.tree.selection_set(picked)
         hidden = self.app.settings.get("guide_hidden") or []
-        self.hidden_note.configure(text=f"Hidden: {len(hidden)} dungeon{'s' if len(hidden) != 1 else ''}"
+        self.hidden_note.configure(text=(f"Hidden: {len(hidden)} dungeons" if len(hidden) != 1 else
+                                         f"Hidden: {len(hidden)} dungeon")
                                    if hidden else "No dungeon is hidden.")
         if hidden:
             self.unhide.pack(side="left", padx=(8, 0))
@@ -128,7 +130,7 @@ class GuidesPage:
         if self.maker is not None:
             try:
                 self.maker.win.lift()
-                self.say("Close the guide maker that's open first (Save or Cancel).")
+                self.say("Close the open Guide Editor first (select Save or Cancel).")
                 return
             except tk.TclError:
                 self.maker = None
@@ -140,7 +142,7 @@ class GuidesPage:
     def edit(self):
         found = self.picked_guide()
         if found is None:
-            self.say("Pick a guide in the list first.")
+            self.say("Select a guide from the list first.")
             return
         self.open_maker(*found)
 
@@ -157,7 +159,7 @@ class GuidesPage:
         files = getattr(self.app, "guide_files", {}) or {}
         mine = files.get(D.key(guide["dungeon"]))
         if mine and mine[1] == "yours" and not messagebox.askyesno(
-                "Replace your guide?", f"You already have a guide for {guide['dungeon']}. Replace it with this one?",
+                "Replace your guide?", f"A guide for {guide['dungeon']} already exists. Replace it?",
                 parent=self.frame):
             return
         D.save(guide)
@@ -165,13 +167,13 @@ class GuidesPage:
         self.refresh()
         if self.tree.exists(D.key(guide["dungeon"])):
             self.tree.selection_set(D.key(guide["dungeon"]))
-        self.say(f"Took in the guide for {guide['dungeon']} ({len(guide['floors'])} "
-                 f"floor{'s' if len(guide['floors']) != 1 else ''}).", T.GREEN)
+        self.say((f"Imported the guide for {guide['dungeon']} ({len(guide['floors'])} floors)." if len(guide['floors']) != 1 else
+                  f"Imported the guide for {guide['dungeon']} ({len(guide['floors'])} floor)."), T.GREEN)
 
     def export(self):
         found = self.picked_guide()
         if found is None:
-            self.say("Pick a guide in the list first.")
+            self.say("Select a guide from the list first.")
             return
         guide = found[0]
         path = filedialog.asksaveasfilename(parent=self.frame, title="Save the guide as a file",
@@ -184,17 +186,18 @@ class GuidesPage:
         except OSError as e:
             self.say(f"Couldn't save it: {e}", T.RED)
             return
-        self.say(f"Saved as {os.path.basename(path)}: send that file, and it can be taken in with Import.",
+        self.say(f"Saved as {os.path.basename(path)}. Share this file with others; they can load it using Import.",
                  T.GREEN)
 
     def delete(self):
         found = self.picked_guide()
         if found is None:
-            self.say("Pick a guide in the list first.")
+            self.say("Select a guide from the list first.")
             return
         guide, source = found
         if source != "yours":
-            self.say("That guide comes with the app and can't be deleted. Edit it to make your own version.")
+            self.say(("This guide is included with the app and cannot be deleted. Edit it to create your own "
+                      "version."))
             return
         if not messagebox.askyesno("Delete the guide?", f"Delete your guide for {guide['dungeon']}?",
                                    parent=self.frame):
@@ -202,16 +205,16 @@ class GuidesPage:
         D.delete(guide["dungeon"])
         self.app.reload_guides()
         self.refresh()
-        self.say(f"Your guide for {guide['dungeon']} is deleted.")
+        self.say(f"Your guide for {guide['dungeon']} has been deleted.")
 
 
 def data_source(app, parent):
     """Where the dungeon and quest data comes from (the Dungeon Guide's and Quest Tracker's pages)."""
-    body = app._section(parent, "Where the data comes from",
-                        "The dungeons' mechanics, enemies, affinities and drops, and the quests' steps, come "
-                        "from BABEL (MegaTen Player Tools) by Rubito, with their permission (MIT licence). "
-                        "They're taken from the public server's scripts, not NewMoon's live server, so the "
-                        "game may differ here and there.")
+    body = app._section(parent, "Data sources",
+                        "Dungeon mechanics, enemies, affinities, drops, and quest steps are sourced with "
+                        "permission from BABEL (MegaTen Player Tools) by Rubito under the MIT license. The data "
+                        "comes from the public server’s scripts, not NewMoon’s live server, so some details may "
+                        "differ from the live game.")
     body.columnconfigure(0, weight=1)
 
 
@@ -228,11 +231,11 @@ class QuestsPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         body = app._section(left, "Quest tracker",
-                            "Your quests in progress over the game, read from the game every few seconds (reading "
-                            "only): the ones with something to do where you are first, marked \"here\". Click a "
-                            "quest for its current step: your kill counts, who to talk to and where, the answers "
-                            "to pick. \"Hide this quest\" moves it to Hidden. Its ⚙ has its width, text size and "
-                            "the switch to turn it off.")
+                            "Displays your active quests over the game and refreshes their status every few "
+                            "seconds (read-only). Quests with objectives in your current area appear first and "
+                            "are marked “Here.” Select a quest to view its current step, including kill counts, "
+                            "NPCs and locations, and dialogue choices. Select Hide This Quest to move it to "
+                            "Hidden. Use ⚙ to adjust the tracker width, text size, and visibility.")
         self.v_quests = tk.BooleanVar(value=True)
         ttk.Checkbutton(body, text="Show the quest tracker for this character", style="Card.TCheckbutton",
                         variable=self.v_quests, command=self.toggle_quests).grid(row=2, column=0, sticky="w",
@@ -261,7 +264,8 @@ class QuestsPage:
         s = self.char()
         self.v_quests.set(bool(s.get("quest_tracker", True)) if s else True)
         hidden = (s or {}).get("quests_hidden") or []
-        self.quests_note.configure(text=f"Hidden: {len(hidden)} quest{'s' if len(hidden) != 1 else ''}"
+        self.quests_note.configure(text=(f"Hidden: {len(hidden)} quests" if len(hidden) != 1 else
+                                         f"Hidden: {len(hidden)} quest")
                                    if hidden else "No quest is hidden.")
         if hidden:
             self.unhide_quests.pack(side="left", padx=(8, 0))

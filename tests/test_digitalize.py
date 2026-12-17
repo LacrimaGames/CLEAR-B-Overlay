@@ -1,6 +1,7 @@
 """Digitalize info (digitalize.py): what the panel says, which COMP slot an icon is, the levels read
 from the progress object, and the panel under the Digitalize window. No window is shown; nothing is read
 from a game."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import json
 import os
 import struct
@@ -61,7 +62,7 @@ class WhatItSays(unittest.TestCase):
 
     def test_levels_not_read_yet_and_not_listed(self):
         _, lines = DG.info(CAMAZOTZ, None, DATA)
-        self.assertEqual(lines, [("Your Digitalize levels can't be read yet", "faint"), ("Needs Raptor Lv 5", "plain")])
+        self.assertEqual(lines, [("Your Digitalize levels are not available yet.", "faint"), ("Needs Raptor Lv 5", "plain")])
         _, lines = DG.info({"name": "Slime", "family": 99, "base": 5}, {8: 7}, DATA)
         self.assertEqual(lines, [("Not in the game's Digitalize lists", "faint")])
 
@@ -178,7 +179,7 @@ class TheTime(unittest.TestCase):
         wall = 1_000_020.0                                                      # (on a whole minute)
         until = __import__("time").strftime("%H:%M", __import__("time").localtime(wall + 3600))
         self.assertEqual(DG.time_lines(3, 3590, True, now_wall=wall),
-                         [("Assists +3 min", "plain"), (f"Beef Bowl +100% · until {until}", "bowl"),
+                         [("Assists +3 min", "plain"), (f"Beef Bowl · +100% · expires at {until}", "bowl"),
                           ("⏱ 18 min", "time")])                               # ((6 + 3) x 2: Artisan)
         self.assertEqual(DG.time_lines(0, None, False),
                          [("Beef Bowl: off", "faint"), ("⏱ 3 min", "time")])  # (Novice)
@@ -287,7 +288,8 @@ class ThePanel(unittest.TestCase):
         self.box = DG.DigiInfo(self.overlay)
         self.box.levels = types.SimpleNamespace(start=lambda: None, get=lambda now=None: {112: 10}, assists={36, 324})
         self.shown = []
-        self.box.show = lambda *a: self.shown.append(a)
+        self.box.show = lambda *a, bounds=None: self.shown.append(a) or self.bounds.append(bounds)
+        self.bounds = []
         self.box.hide = lambda: self.shown.append("hidden")
         self.box._read_gear = lambda: None                                    # (gear not readable)
 
@@ -296,6 +298,7 @@ class ThePanel(unittest.TestCase):
                 mock.patch.object(DG, "load", return_value=DATA):
             self.box.tick()
         name, left, mode, lines, x, y, w = self.shown[-1]
+        self.assertEqual(self.bounds[-1], (100, 50, 1280, 960))      # (kept on the game's own monitor)
         self.assertEqual(name, "Proud Lord Beelzebub")
         self.assertEqual(left, [("Family", "Tyrant"), ("Alignment", "CHAOS"), ("Level", "95")])
         self.assertEqual(mode, "Artisan")

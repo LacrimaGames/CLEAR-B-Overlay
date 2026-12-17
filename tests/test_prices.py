@@ -1,4 +1,5 @@
 """Bazaar prices from the site's API (prices.py), with a fake download: never the real site."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import io
 import os
 import tempfile
@@ -111,7 +112,7 @@ class Checking(unittest.TestCase):
         self.assertTrue(m.retired)
         self.run_check(m)
         self.assertEqual(len(calls), 1)                             # no more checks
-        self.assertIn("update", m.status()[0])
+        self.assertIn("Update", m.status()[0])
 
     def test_errors_wait_longer(self):
         m, _, _ = self.market([OSError("offline"), OSError("offline")])
@@ -215,7 +216,7 @@ class Panel(unittest.TestCase):
         panel._show_map(listing)
         kinds = [panel.map_canvas.type(i) for i in panel.map_canvas.find_all()]
         self.assertEqual(kinds.count("oval"), 1 + 2 + 1)            # the other stall, the marked one, you
-        self.assertIn("About 4,547 away, north of you", panel.map_note.cget("text"))
+        self.assertIn("Approximately 4,547 away, north from you", panel.map_note.cget("text"))
         drawn = panel.map_canvas.find_all()
         panel._draw_map()                                          # (nothing changed: not drawn again)
         self.assertEqual(panel.map_canvas.find_all(), drawn)
@@ -297,7 +298,9 @@ class RecentSales(unittest.TestCase):
             if isinstance(answer, Exception):
                 raise answer
             return answer
-        m = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (data(), '"a"'), fetch_sales=fetch_sales)
+        copies = [data(), data(read_ago=(30, 600, 840))]            # (Shinjuku Babel read again)
+        m = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (copies.pop(0), '"a"'),
+                     fetch_sales=fetch_sales)
         m._check()
         self.assertEqual(sorted(p for p, _ in m.sold_index["20000"]), [1000.0, 3000.0])
         m._check()
@@ -306,6 +309,32 @@ class RecentSales(unittest.TestCase):
         again = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (None, etag))
         self.assertEqual(len(again.sold_index["20000"]), 3)                 # (kept for the next start)
         self.assertEqual(again.sold_etags["50101"], '"s1"')
+
+    def test_only_zones_read_again_are_asked(self):
+        folder = tempfile.mkdtemp()
+        calls, answers = [], {}
+
+        def fetch_sales(zone, etag):
+            calls.append(str(zone))
+            return answers.get(str(zone), ({"sales": [sale(20000, 1000)]}, '"s"'))
+        m = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (None, etag), fetch_sales=fetch_sales)
+        m.data = data()
+        m._check_sales(now=NOW)
+        self.assertEqual(sorted(calls), ["50101", "50102", "50103"])      # (no copy yet: all three)
+        calls.clear()
+        m._check_sales(now=NOW + 60)
+        self.assertEqual(calls, [])                                        # (none read again)
+        m.data = data(read_ago=(30, 600, 840))                             # (Shinjuku Babel read again)
+        answers["50101"] = (None, '"s"')                                   # (its file not written yet)
+        m._check_sales(now=NOW)
+        self.assertEqual(calls, ["50101"])
+        m._check_sales(now=NOW + 60)                                       # (still too soon to tell)
+        self.assertEqual(calls, ["50101", "50101"])
+        m._check_sales(now=NOW + 300)                                      # (unchanged after all: done)
+        m._check_sales(now=NOW + 400)
+        self.assertEqual(calls, ["50101", "50101", "50101"])
+        again = P.Market(path=os.path.join(folder, "p.json"), fetch=lambda etag: (None, etag))
+        self.assertEqual(again.sold_reads, m.sold_reads)                   # (kept for the next start)
 
     def test_a_stand_in_fetch_never_reaches_the_site(self):
         m = P.Market(path=os.path.join(tempfile.mkdtemp(), "p.json"), fetch=lambda etag: (None, etag))

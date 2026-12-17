@@ -14,6 +14,7 @@ import logging
 import time
 import tkinter as tk
 
+from .. import plugins as PG
 from .. import theme as T
 from ..winutil import client_origin_and_size, move_window
 from ..buffs.presets import BUNDLES, pick
@@ -376,8 +377,8 @@ class Floating(HasButtons):
 
     def show(self):
         unlocked = self.overlay.unlocked
-        if not self.enabled() or not (unlocked or self.has_content()):
-            self.hide()
+        if not PG.kind_on(self.app, self.kind) or not self.enabled() or not (unlocked or self.has_content()):
+            self.hide()                 # (its plugin off: plugins.py)
             return
         w, h = self.render(self.canvas)
         if not self.drag:
@@ -445,7 +446,8 @@ class Floating(HasButtons):
     def pointer_on_me(self):
         try:
             x, y = self.top.winfo_pointerxy()
-            return 0 <= x - self.top.winfo_rootx() < self.top.winfo_width() and                 0 <= y - self.top.winfo_rooty() < self.top.winfo_height()
+            return 0 <= x - self.top.winfo_rootx() < self.top.winfo_width() and \
+                0 <= y - self.top.winfo_rooty() < self.top.winfo_height()
         except tk.TclError:
             return False
 

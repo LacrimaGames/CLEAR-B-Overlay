@@ -20,8 +20,9 @@ The copy (and its ETag) is kept in the app's data folder, so a restart can get a
 
 The API's sales figures have a median only from 5 sales. For fewer, the site's own files of each
 zone's sales in the last 7 days (SALES_URL, the files its pages show "recent sales" from, about
-440 KB for all three zones) are read too, right after each check of the API and the same way
-(its ETag sent back: an unchanged file is an empty 304, after the first time nearly always).
+440 KB for all three zones) are read too, right after a check of the API: only those of the zones
+read again since their file was last had (the zones are read at different times, so usually one
+per check), the same way (its ETag sent back: an unchanged file is an empty 304).
 Only the unmodified sales count (as the API's median), each one's price per item: from 2 of
 them an item gets a 7-day median (ItemPrices.recent_median). They're kept in their own file
 beside the copy (bazaar_sales.json), item by item.
@@ -50,6 +51,7 @@ PATH = os.path.join(DATA_DIR, "bazaar_prices.json")
 SALES_FILE = "bazaar_sales.json"     # (beside PATH)
 RECENT = 7 * 86400                   # the sales files' span; older kept sales don't count
 RECENT_MEDIAN_FROM = 2               # unmodified sales in that span for a 7-day median
+SALES_SETTLE = 120                   # seconds after a zone's reading its sales file counts as written
 NO_EFFECT = (0, 0xFFFFFFFF)          # a sale's basicEffect / specialEffect when it has none
 ZONE_EVERY = 900            # seconds between a zone's readings
 STALE_AFTER = 40 * 60       # the data is old after this long (the site's own warning)
@@ -227,9 +229,22 @@ class ItemPrices:
         return (recent, "7-day median") if recent else (None, None)
 
     def cheapest(self):
-        """The cheapest listing per item, unmodified ones first (a modified one isn't comparable)."""
-        plain = [l for l in self.listings if not l.modified]
-        return min(plain or self.listings, key=lambda l: l.each, default=None)
+        return cheapest_of(self.listings)
+
+
+def cheapest_of(listings):
+    """The cheapest listing per item, unmodified ones first (a modified one isn't comparable)."""
+    plain = [l for l in listings if not l.modified]
+    return min(plain or listings, key=lambda l: l.each, default=None)
+
+
+def shared(app):
+    """The app's one copy of the prices (app.market), made the first time one is needed: every
+    panel, the prices on hover, the Wishlist and the Run Log share it and its schedule (the site
+    owner's rule: the same file never fetched twice)."""
+    if getattr(app, "market", None) is None:
+        app.market = Market()
+    return app.market
 
 
 def item_prices(data, item, recent=()):
@@ -319,6 +334,7 @@ class Market:
             globals()["fetch_sales"] if fetch is globals()["fetch"] else None)
         self.sales_path = os.path.join(os.path.dirname(path), SALES_FILE)
         self.sold, self.sold_etags = {}, {}       # zone (str) -> {item: [[each, at]]}, its file's ETag
+        self.sold_reads = {}                      # zone (str) -> the zone's "read" its sales file is up to
         self.sold_index = {}                      # item (str) -> [[each, at]] of every zone
         self.data, self.etag = None, None
         self.next_at = 0.0          # Unix time of the next check
@@ -353,6 +369,7 @@ class Market:
             if isinstance(kept, dict) and isinstance(kept.get("zones"), dict):
                 self.sold = {str(z): v for z, v in kept["zones"].items() if isinstance(v, dict)}
                 self.sold_etags = {str(z): e for z, e in (kept.get("etags") or {}).items() if isinstance(e, str)}
+                self.sold_reads = {str(z): r for z, r in (kept.get("reads") or {}).items() if isinstance(r, str)}
         except (OSError, ValueError):
             pass
         self._index_sold()
@@ -364,14 +381,19 @@ class Market:
                 index.setdefault(item, []).extend(s for s in sold if isinstance(s, list) and len(s) == 2)
         self.sold_index = index                   # (swapped in whole: the panels read it)
 
-    def _check_sales(self):
-        """Each zone's sales file, if it changed (its ETag): a failure keeps the copy had."""
+    def _check_sales(self, now=None):
+        """The sales file of each zone read again since its file was last had (its "read" in the
+        copy), if it changed (its ETag): a zone not read again can't have new sales, so it isn't
+        asked. A file still unchanged right after a reading (SALES_SETTLE: the site may not have
+        written it yet) is asked again at the next check. A failure keeps the copy had."""
         if self._fetch_sales is None:
             return
+        now = time.time() if now is None else now
         changed = False
-        sold, etags = dict(self.sold), dict(self.sold_etags)
-        for zone in list(self.zones()):
-            if not str(zone).isdigit():
+        sold, etags, reads = dict(self.sold), dict(self.sold_etags), dict(self.sold_reads)
+        for zone, info in list(self.zones().items()):
+            read = (info or {}).get("read") if isinstance(info, dict) else None
+            if not str(zone).isdigit() or (read and str(zone) in sold and reads.get(str(zone)) == read):
                 continue
             try:
                 data, etag = self._fetch_sales(zone, etags.get(str(zone)))
@@ -381,11 +403,16 @@ class Market:
             if data is not None:
                 sold[str(zone)], etags[str(zone)] = sale_prices(data), etag
                 changed = True
+            elif str(zone) not in sold or (read_time(read) or now) > now - SALES_SETTLE:
+                continue                     # (unchanged, but maybe not written yet: asked again)
+            if read and reads.get(str(zone)) != read:
+                reads[str(zone)] = read
+                changed = True
         if changed:
-            self.sold, self.sold_etags = sold, etags
+            self.sold, self.sold_etags, self.sold_reads = sold, etags, reads
             self._index_sold()
             try:
-                atomic_write(self.sales_path, json.dumps({"etags": etags, "zones": sold}))
+                atomic_write(self.sales_path, json.dumps({"etags": etags, "reads": reads, "zones": sold}))
             except Exception as e:
                 log.debug("bazaar sales not saved: %s", e)
             log.info("bazaar sales: %s items sold in the last 7 days", len(self.sold_index))
@@ -495,7 +522,8 @@ class Market:
         """One line on the data: how old it is, when the next update is due, or why there's none."""
         now = time.time() if now is None else now
         if self.retired:
-            return "The site's price data has moved on: update CLEAR-B Overlay to see prices again.", True
+            return ("The bazaar site has changed its price data format. Update CLEAR-B Overlay to restore price "
+                    "checks."), True
         if self.data is None:
             return ("Can't get the prices: " + self.error, True) if self.error else ("Getting the prices…", False)
         old = self.oldest(now)
@@ -505,6 +533,8 @@ class Market:
             left = due - now
             text += f" · next update in {int(left // 60)}:{int(left % 60):02d}" if left > 0 else " · update pending"
         stale = old is not None and old > STALE_AFTER
-        if stale:
+        if stale and self.error:          # (offline, say: the fetch failed, not the site)
+            text += f" (old: can't get new prices: {self.error})"
+        elif stale:
             text += " (old: the site may not be reading the game)"
         return text, stale

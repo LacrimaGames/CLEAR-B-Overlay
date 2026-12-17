@@ -213,7 +213,7 @@ class GuideMaker:
 
     def add_floor(self):
         if len(self.guide["floors"]) >= D.MOST_FLOORS:
-            self.say(f"A guide has {D.MOST_FLOORS} floors at most.")
+            self.say(f"A guide can contain up to {D.MOST_FLOORS} floors.")
             return
         self.store_floor()
         self.guide["floors"].append(D.new_floor(f"Floor {len(self.guide['floors']) + 1}"))
@@ -221,7 +221,7 @@ class GuideMaker:
 
     def remove_floor(self):
         if len(self.guide["floors"]) <= 1:
-            self.say("A guide keeps at least one floor.")
+            self.say("A guide must contain at least one floor.")
             return
         del self.guide["floors"][self.cur]
         self.load_floor(min(self.cur, len(self.guide["floors"]) - 1), store=False)
@@ -252,13 +252,13 @@ class GuideMaker:
         """The room your character is in is (part of) this floor."""
         client = self.client()
         if client is None:
-            self.say("Log in to the game first: the floor is read from where your character is.", T.RED)
+            self.say("Log in to the game first. The current floor is detected from your character’s location.", T.RED)
             return
         try:
             zone = int(client.reads.zone())
         except Exception as e:
             log.debug("guide maker: zone read failed: %s", e)
-            self.say("Couldn't read where your character is (a loading screen?): try again.", T.RED)
+            self.say("Could not determine your character’s location. You may be on a loading screen; try again.", T.RED)
             return
         name = self.app.zone_names.of(client.pid, zone)
         floor = self.guide["floors"][self.cur]
@@ -282,12 +282,14 @@ class GuideMaker:
     def show_zones(self):
         zones = self.guide["floors"][self.cur]["zones"]
         if zones:
-            self.zones_note.configure(text=f"Shows when you enter it ({len(zones)} room{'s' if len(zones) != 1 else ''} "
-                                           "read).")
+            self.zones_note.configure(text=(f"Show this guide when you enter the dungeon ({len(zones)} rooms "
+                                            "detected)." if len(zones) != 1 else
+                                            f"Show this guide when you enter the dungeon ({len(zones)} room "
+                                            "detected)."))
             self.clear_zones.pack(anchor="w", pady=(4, 0))
         else:
-            self.zones_note.configure(text="Not read yet: stand on this floor in the game and click "
-                                           "The floor I'm on. Until then it opens on the first floor.")
+            self.zones_note.configure(text="This floor has not been detected yet. Stand on it in-game and select "
+                                           "The Floor I’m On. Until then, the guide opens on the first floor.")
             self.clear_zones.pack_forget()
 
     # ------------------------------------------------------------ one floor's parts
@@ -307,8 +309,8 @@ class GuideMaker:
             return frame
 
         self.route_part = part(self.v_route_on, "There's a route to follow on this floor")
-        T.label(self.route_part, "Paste the steps. 1. / 1) / A) / a. / Step 1: / - all work; a line without a "
-                                 "number joins the step above.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
+        T.label(self.route_part, "Paste your route steps. Supported formats include 1., 1), A), a., Step 1:, and "
+                                 "-. Unnumbered lines are appended to the step above.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
                 justify="left").pack(anchor="w")
         self.route = text_box(self.route_part, 6)
         self.route.pack(fill="x", pady=(2, 0))
@@ -329,8 +331,8 @@ class GuideMaker:
         self.map_canvas.pack(anchor="w", pady=(6, 0))
         self.map_canvas.bind("<Button-1>", self.put_mark)
         self.map_canvas.bind("<Button-3>", self.take_mark)
-        T.label(self.map_part, "Click on the map to put the route's step 1, 2, ... on it; a right-click takes the "
-                               "last one off.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
+        T.label(self.map_part, "Click the map to place route markers in order (1, 2, 3, …). Right-click to "
+                               "remove the last marker.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
                 justify="left").pack(anchor="w", pady=(2, 0))
 
         self.boss_part = part(self.v_boss_on, "Boss on this floor")
@@ -340,7 +342,7 @@ class GuideMaker:
             anchor="w", pady=(6, 0))
 
         self.loot_part = part(self.v_loot_on, "Loot table")
-        T.label(self.loot_part, "Divide each entry with a ;", fg=T.FAINT, font=T.FONT_SMALL).pack(anchor="w")
+        T.label(self.loot_part, "Separate entries with semicolons (;).", fg=T.FAINT, font=T.FONT_SMALL).pack(anchor="w")
         self.loot = text_box(self.loot_part, 3)
         self.loot.pack(fill="x", pady=(2, 0))
         self.loot.bind("<KeyRelease>", lambda e: self.show_loot())
@@ -410,13 +412,15 @@ class GuideMaker:
 
     def show_steps(self):
         steps = D.split_steps(self.route.get("1.0", "end"))
-        self.steps_note.configure(text=(f"Read as {len(steps)} step{'s' if len(steps) != 1 else ''}:\n" +
+        self.steps_note.configure(text=((f"Read as {len(steps)} steps:\n" if len(steps) != 1 else
+                                         f"Read as {len(steps)} step:\n") +
                                         "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))) if steps else "")
         self.fit()
 
     def show_loot(self):
         items = D.split_loot(self.loot.get("1.0", "end"))
-        self.loot_note.configure(text=f"{len(items)} entr{'ies' if len(items) != 1 else 'y'}: " + "  ·  ".join(items)
+        self.loot_note.configure(text=(f"{len(items)} entries: " if len(items) != 1 else
+                                       f"{len(items)} entry: ") + "  ·  ".join(items)
                                  if items else "")
         self.fit()
 
@@ -434,7 +438,7 @@ class GuideMaker:
             self.guide["floors"][self.cur]["map"] = image_to_map(self.win, image)
         except (tk.TclError, OSError, ValueError) as e:
             log.warning("guide map not usable: %s", e)
-            self.say("Can't use that picture: try another one.", T.RED)
+            self.say("This image cannot be used. Try a different image.", T.RED)
             return
         self.v_map_on.set(True)
         self.draw_map()
@@ -450,7 +454,8 @@ class GuideMaker:
         try:
             image = OWN.from_file(self.win, path)
         except tk.TclError:
-            self.say("That picture can't be read: a PNG or GIF works (for a JPG: open it, copy it, and Paste).",
+            self.say(("Could not read this image. PNG and GIF files are supported. For a JPG, open the image, "
+                      "copy it, and paste it here."),
                      T.RED)
             return
         self.set_map(image)
@@ -462,7 +467,8 @@ class GuideMaker:
             log.debug("clipboard picture: %s", e)
             image = None
         if image is None:
-            self.say("There's no picture on the clipboard: copy one first (right-click a picture, Copy image).",
+            self.say(("The clipboard does not contain an image. Copy an image first (right-click it and select "
+                      "Copy Image)."),
                      T.RED)
             return
         self.set_map(image)
@@ -472,7 +478,8 @@ class GuideMaker:
             OWN.start_snip()
         except OSError as e:
             log.warning("can't open the screen snip: %s", e)
-            self.say("Windows' screen snip didn't open (Windows key + Shift + S works too, then Paste).", T.RED)
+            self.say(("Windows Snipping Tool did not open. You can also press Windows + Shift + S, then paste the "
+                      "screenshot here."), T.RED)
             return
         self.snip = (OWN.clipboard_number(), time.monotonic() + OWN.WAIT_FOR_SNIP)
         self.say("Draw a box around the map...")
@@ -489,7 +496,7 @@ class GuideMaker:
             return
         if time.monotonic() > until:
             self.snip = None
-            self.say("No screenshot came: click Screenshot to try again.")
+            self.say("No screenshot was captured. Select Screenshot to try again.")
             return
         if OWN.clipboard_number() == number:
             self.win.after(SNIP_EVERY_MS, self.watch_snip)
@@ -513,7 +520,7 @@ class GuideMaker:
         m = self.guide["floors"][self.cur]["map"]
         if not m:
             c.configure(height=40)
-            c.create_text(PREVIEW_W // 2, 20, text="No map yet: Add image, Screenshot or Paste.", fill=T.FAINT,
+            c.create_text(PREVIEW_W // 2, 20, text="No map added yet. Select Add Image, Screenshot, or Paste.", fill=T.FAINT,
                           font=T.FONT)
             return
         k = self.preview_scale()
@@ -525,7 +532,7 @@ class GuideMaker:
                 image = small
         except tk.TclError:
             c.configure(height=40)
-            c.create_text(PREVIEW_W // 2, 20, text="This map can't be shown.", fill=T.RED, font=T.FONT)
+            c.create_text(PREVIEW_W // 2, 20, text="This map cannot be displayed.", fill=T.RED, font=T.FONT)
             return
         self.preview_image = image
         c.configure(width=max(PREVIEW_W, image.width()), height=image.height())
@@ -574,10 +581,10 @@ class GuideMaker:
             return
         client = self.client()
         if client is None or getattr(client, "buffs", None) is None:
-            self.say("Log in to the game first: the pop-up shows over the game.", T.RED)
+            self.say("Log in to the game first. The guide is displayed over the game window.", T.RED)
             return
         client.buffs.dungeon_guide.open(guide, self.cur)
-        self.say(f"Shown over the game for {client.name}, at this floor (switch to the game to see it).", T.GREEN)
+        self.say(f"Showing the guide over {client.name} at this floor. Switch to the game to view it.", T.GREEN)
 
     def export(self):
         guide = self.built()
@@ -594,13 +601,13 @@ class GuideMaker:
         except OSError as e:
             self.say(f"Couldn't save it: {e}", T.RED)
             return
-        self.say(f"Saved as {os.path.basename(path)}: send that file, and it can be taken in with Import.",
+        self.say(f"Saved as {os.path.basename(path)}. Share this file with others; they can load it using Import.",
                  T.GREEN)
 
     def save(self):
         guide = self.built()
         if guide is None:
-            self.say("Give the guide its dungeon first (pick it from the list, or type its name).", T.RED)
+            self.say("Select or enter the dungeon name before saving the guide.", T.RED)
             return
         try:
             if self.old_dungeon and D.key(self.old_dungeon) != D.key(guide["dungeon"]):

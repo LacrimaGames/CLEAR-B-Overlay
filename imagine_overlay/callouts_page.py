@@ -26,10 +26,11 @@ class CalloutsPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         body = app._section(left, "Callouts",
-                            "A sound and a big banner over the game when an enemy begins a dangerous cast, when "
-                            "an enemy you wait for appears, or while you stand too close to one, like Cactbot in "
-                            "FFXIV. It reads the enemies around you a few times a second (reading only). For "
-                            "every character. Drag the banner with the overlays unlocked.")
+                            "Plays an alert and displays a prominent in-game banner when an enemy starts a "
+                            "dangerous cast, a tracked enemy appears, or you get too close to a threat. Similar "
+                            "to Cactbot for FFXIV. CLEAR-B checks nearby enemies several times per second and "
+                            "only reads game data. Applies to all characters. Unlock the overlays to move the "
+                            "banner.")
         ticks = tk.Frame(body, bg=T.CARD)
         ticks.grid(row=2, column=0, sticky="w", pady=(2, 6))
         self.v_on = tk.BooleanVar(value=bool(app.settings.get("callouts_on", True)))
@@ -57,10 +58,12 @@ class CalloutsPage:
         body.columnconfigure(0, weight=1)
 
         body = app._section(left, "The callout picked",
-                            "A cast: the skill's number (see Seen lately) or its name as the cast bar shows it; "
-                            "Cast by: only that enemy's (empty: anyone's); Range: the banner says if you're in it. "
-                            "An enemy: its name; whole words, so \"Mot\" isn't \"Mothman\". You're close to: "
-                            "within Range of that enemy (the game's units: Sol Niger's 120).")
+                            "Cast: enter the skill ID (see Seen Lately) or the name shown on the cast bar. Cast "
+                            "By: restrict the callout to a specific enemy, or leave blank for any enemy. Range: "
+                            "the banner indicates whether you are within range. Enemy: enter the full enemy "
+                            "name; matching uses whole words, so “Mot” will not match “Mothman.” You’re Close "
+                            "To: trigger the callout when you enter the specified range of that enemy (using "
+                            "game units; Sol Niger’s range is 120).")
         form = tk.Frame(body, bg=T.CARD)
         form.grid(row=2, column=0, sticky="ew")
         self.v = {k: tk.StringVar() for k in ("when", "what", "by", "range", "label", "note", "sound", "file",
@@ -99,8 +102,8 @@ class CalloutsPage:
         from . import tool_previews as TP
         self.preview = TP.CalloutPreview(app, right)
         body = app._section(left, "Seen lately",
-                            "The casts the enemies around you began since the app started, the latest first "
-                            "(flies left out). Pick one and press Make a callout.")
+                            "Shows casts started by nearby enemies since the app launched, with the most recent "
+                            "first (flying enemies are excluded). Select a cast and choose Make a Callout.")
         box = tk.Frame(body, bg=T.CARD)
         box.grid(row=2, column=0, sticky="ew")
         self.seen = ttk.Treeview(box, columns=("caster", "skill", "number", "times"), show="headings", height=14,
@@ -165,7 +168,7 @@ class CalloutsPage:
         self.tree.selection_remove(*self.tree.selection())
         self._fill({"on": True, "when": "cast", "what": "", "by": "", "range": 0, "label": "", "note": "",
                     "sound": "alarm", "file": "", "color": "red"})
-        self.status.configure(text="A new callout: fill it in and press Save.")
+        self.status.configure(text="Configure the new callout, then select Save.")
 
     def _form_rule(self):
         def key_of(table, shown, default):
@@ -178,14 +181,19 @@ class CalloutsPage:
                               "color": key_of(CO.COLOR_NAMES, self.v["color"].get(), "red")})
 
     def save(self):
+        typed = self.v["range"].get().strip()
+        if typed and not typed.isdigit():
+            self.status.configure(text="Range must be a whole number of game units (empty or 0: any distance).")
+            return
         rule = self._form_rule()
         if rule is None:
-            self.status.configure(text="Write what it's about: a skill's number or name, or an enemy's name.")
+            self.status.configure(text=("Enter a skill ID or name, or an enemy name, to define the callout "
+                                        "trigger."))
             return
         if rule["file"]:
             problem = sounds.check(rule["file"])
             if problem:
-                self.status.configure(text=f"Your own sound can't be used: {problem}.")
+                self.status.configure(text=f"Could not use your custom sound: {problem}.")
                 return
         rules = self.rules()
         if self.picked is None or self.picked >= len(rules):
@@ -240,8 +248,8 @@ class CalloutsPage:
         alert = CO.Alert(rule, CO.title_of(rule), line, now, expected,
                          now + (expected + CO.AFTER_LAND if expected else CO.SPAWN_SHOW), ("test", now))
         shown = self.app.fire_callout(alert)
-        self.status.configure(text="Played. The banner shows over the game while it's in front." if shown else
-                              "Played. The banner shows over the game: log in, and have the game in front.")
+        self.status.configure(text="Test alert played. The banner appears while the game is in the foreground." if shown else
+                              "Test alert played. Log in and bring the game to the foreground to see the banner.")
 
     # ------------------------------------------------------------ seen lately
 
@@ -268,10 +276,10 @@ class CalloutsPage:
     def from_seen(self):
         sel = self.seen.selection()
         if not sel:
-            self.status.configure(text="Pick a cast under Seen lately first.")
+            self.status.configure(text="Select a cast under Seen Lately first.")
             return
         caster, skill, number, _ = self.seen.item(sel[0], "values")
         self.new()
         self._fill({"on": True, "when": "cast", "what": str(number), "by": caster, "range": 0, "label": skill,
                     "note": "", "sound": "alarm", "file": "", "color": "red"})
-        self.status.configure(text=f"{skill} from {caster}: change what you like and press Save.")
+        self.status.configure(text=f"{skill} cast by {caster}. Adjust the callout settings, then select Save.")

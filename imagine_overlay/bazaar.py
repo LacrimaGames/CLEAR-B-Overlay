@@ -67,7 +67,7 @@ TITLE_H = 20                    # a list's title's height
 BAR_W = 18                      # its scrollbar's width
 ICONS_AT_ONCE = 3               # icons loaded per turn of the app's loop
 TABS = (("buying", "Buying"), ("listing", "Selling"))
-HINT = "Type a part of an item's name: Check shows its prices."
+HINT = "Enter part of an item name, then select Check to view its prices."
 MOST_LISTINGS = 12              # listings shown in an item's prices (the rest: on the site)
 MAP_W, MAP_H = 356, 300         # a stall's map in the panel (its width: the panel's, less its padding)
 MOVED = 25                      # zone units walked before your heading on the map changes
@@ -94,6 +94,8 @@ SLOTS = 15                      # a bazaar's
 TAIL = struct.pack("<If", SLOTS, -1.0)      # after the bazaar's head and item count
 RECORD_AT, COUNT_AT = 0x10, 24  # a bazaar node's item record; the count in it
 TAROT_AT, SOUL_AT = 38, 40      # in an item record: its tarot and soul stone (u16; 0: none)
+# in an item record: the items an SI'd piece's S2 and S3 come from (i32; -1: its own; equip.py)
+SI_STATS_AT, SI_SPECIAL_AT = 56, 60
 
 
 def beside(x0, x, w, cw, width=WIDTH):
@@ -150,7 +152,7 @@ def listing_rows(sections, text=""):
                 continue
         rows.append(("title", title))
         if items is None:
-            rows.append(("note", "Looking for them (the first time takes a moment)…"))
+            rows.append(("note", "Searching for items… The first search may take a moment."))
         elif not items:
             rows.append(("note", empty))
         rows += [("item", item, name, count) for item, name, count in items or ()]
@@ -255,10 +257,11 @@ def walk_post(mem, holder):
     return walk_items(mem, head, size, SLOTS)
 
 
-def walk_items(mem, head, size, slots, full=False):
+def walk_items(mem, head, size, slots, full=False, si=False):
     """[(slot, item, count)] in a tree of item records (the bazaar's, a depository box's: like the
     inventory's), by slot; None if it isn't one of `size` items in `slots` slots. `full`: (slot,
-    item, count, tarot, soul stone) each (TAROT_AT, SOUL_AT in a record)."""
+    item, count, tarot, soul stone) each (TAROT_AT, SOUL_AT in a record). `si`: and the items its
+    S2 and S3 come from at the end of each (SI_STATS_AT, SI_SPECIAL_AT; -1: its own)."""
     if size > slots or mem.read(head + RD.ITEM_NIL, 1) != b"\x01":
         return None
     root = struct.unpack("<I", mem.read(head + 4, 4))[0]
@@ -270,22 +273,23 @@ def walk_items(mem, head, size, slots, full=False):
         seen.add(n)
         if len(seen) > slots + 1:
             return None
-        raw = mem.read(n, RECORD_AT + SOUL_AT + 2)           # (one read: the node and its record)
+        raw = mem.read(n, RECORD_AT + (SI_SPECIAL_AT + 4 if si else SOUL_AT + 2))   # (one read: the node and its record)
         left, _, right = struct.unpack_from("<3I", raw)
         slot, _, again, item = struct.unpack_from("<4I", raw, RECORD_AT)
         if slot != again or slot >= slots or not item:
             return None
         count = struct.unpack_from("<H", raw, RECORD_AT + COUNT_AT)[0]
+        row = (slot, item, count or 1)
         if full:
-            tarot, soul = struct.unpack_from("<2H", raw, RECORD_AT + TAROT_AT)
-            out.append((slot, item, count or 1, tarot, soul))
-        else:
-            out.append((slot, item, count or 1))
+            row += struct.unpack_from("<2H", raw, RECORD_AT + TAROT_AT)
+        if si:
+            row += struct.unpack_from("<2i", raw, RECORD_AT + SI_STATS_AT)
+        out.append(row)
         todo += [left, right]
     return sorted(out) if len(out) == size else None
 
 
-def read_boxes(mem, post_holder, full=False):
+def read_boxes(mem, post_holder, full=False, si=False):
     """[[(slot, item, count)] per box] in the depository, from the bazaar's holder (the boxes'
     holders are BOXES_BEFORE_POST before it); None if they aren't there."""
     at = post_holder - BOXES_BEFORE_POST
@@ -294,7 +298,7 @@ def read_boxes(mem, post_holder, full=False):
         head, count = struct.unpack("<2I", mem.read(at + BOX_ENTRY * i, 8))
         if not head or head & 3:
             return None
-        got = walk_items(mem, head, count, BOX_SLOTS, full)
+        got = walk_items(mem, head, count, BOX_SLOTS, full, si)
         if got is None:
             return None
         boxes.append(got)
@@ -341,17 +345,11 @@ def in_program(pid, addresses):
     file, MEM_IMAGE): the game's look-alike of the bazaar and depository is there, yours never
     (made at login). An empty set if Windows can't be asked."""
     import ctypes
-    from ctypes import wintypes as W
-    from .gear import _MBI
+    from .memscan import MBI as _MBI, kernel32
     out = set()
     if not pid or not addresses:
         return out
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-    k32.VirtualQueryEx.restype = ctypes.c_size_t
-    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32 = kernel32()
     h = k32.OpenProcess(0x0400, False, pid)              # QUERY_INFORMATION
     if not h:
         return out
@@ -480,19 +478,19 @@ class BazaarPost(GameWindow):
         self.look_again()
         return None
 
-    def boxes(self, full=False):
+    def boxes(self, full=False, si=False):
         """[[(slot, item, count)] per box] in the depository, or None while they aren't known (they
-        are found with the bazaar)."""
-        return self.boxes_state(full)[0]
+        are found with the bazaar). `full`, `si`: read_boxes'."""
+        return self.boxes_state(full, si)[0]
 
-    def boxes_state(self, full=False):
+    def boxes_state(self, full=False, si=False):
         """(boxes, loaded): boxes() and, per box, whether the game has its items (loaded_boxes;
         None if unknown). (None, None) while yours aren't found: never the look-alike's."""
         self.check_reentry()
         best, best_loaded, score = None, None, None
         for holder in self.yours():
             try:
-                got = read_boxes(self.client.mem, holder, full)
+                got = read_boxes(self.client.mem, holder, full, si)
             except Exception:
                 got = None
             if got is None:
@@ -672,6 +670,24 @@ class ItemList:
             self.loading = c.after(1, self._load_icons)
 
 
+class PostOnly:
+    """In place of the price check while the Bazaar plugin is off (plugins.py): no panel, nothing
+    read or fetched, only the search for your bazaar and depository (BazaarPost), which looks only
+    when something asks for it: the Gear Swapper's boxes, Item Lookup's SI'd pieces."""
+
+    def __init__(self, client):
+        self.post = BazaarPost(client)
+
+    def tick(self):
+        pass
+
+    def hide(self):
+        pass
+
+    def close(self):
+        pass
+
+
 class PriceCheck(GamePanel):
     """The price check panel beside a client's Bazaar Post, while it is open."""
 
@@ -687,9 +703,7 @@ class PriceCheck(GamePanel):
         self.carried = None              # [(item, name, count)] in the inventory (None: not known yet)
         self.posted = None               # [(item, name, count)] in the bazaar (None: not known yet)
         self.shown = {}                  # what each list shows now (rebuilt only on a change)
-        if getattr(app, "market", None) is None:
-            app.market = PR.Market()     # (one copy of the prices for every panel)
-        self.market = app.market
+        self.market = PR.shared(app)     # (one copy of the prices for every panel)
         self.prices_seen = None          # the copy of the prices the lists were drawn with
         self.detail = None               # (item, name) whose prices show, or None
         self.map_of = None               # the Listing whose stall's map shows, or None
@@ -923,14 +937,14 @@ class PriceCheck(GamePanel):
         elif sales is None or sales.median is None:
             if recent:
                 T.label(d, f"7-day median {PR.macca(recent)} each", font=T.FONT_BOLD).pack(anchor="w")
-                T.label(d, f"From its {len(ip.recent)} unmodified sales in the last 7 days (too few in all "
-                           "for the full median)", fg=T.MUTED, font=T.FONT_SMALL, wraplength=WIDTH - 30,
+                T.label(d, f"Based on {len(ip.recent)} unmodified sales over the last 7 days (not enough data for "
+                           "a full median)", fg=T.MUTED, font=T.FONT_SMALL, wraplength=WIDTH - 30,
                         justify="left").pack(anchor="w")
             else:
-                T.label(d, "Too few sales of unmodified ones for a median.", fg=T.MUTED).pack(anchor="w")
+                T.label(d, "Not enough unmodified sales to calculate a median price.", fg=T.MUTED).pack(anchor="w")
         else:
             T.label(d, f"Median {PR.macca(sales.median)} each", font=T.FONT_BOLD).pack(anchor="w")
-            T.label(d, f"Most sales between {PR.macca(sales.low)} and {PR.macca(sales.high)} (the middle half)",
+            T.label(d, f"The middle half of sales fell between {PR.macca(sales.low)} and {PR.macca(sales.high)}",
                     fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
         if sales is not None:
             line = f"{sales.count:,} sold since 2026-10-11 · {sales.last7:,} in the last 7 days"
@@ -1079,8 +1093,9 @@ class PriceCheck(GamePanel):
         c.create_oval(tx - 5, ty - 5, tx + 5, ty + 5, fill=accent, outline="")
         if not here:
             elsewhere = "You're not in this zone" if me is not None else "Your position can't be read"
-            self.map_note.configure(text=f"{elsewhere}: the stall is in {listing.zone}. Grey: the other stalls (bright: "
-                                         "something on sale now; small: seen before).")
+            self.map_note.configure(text=f"{elsewhere}: stall located in {listing.zone}. Other stalls are shown "
+                                         "in grey; highlighted stalls have current listings, and smaller markers "
+                                         "indicate previously seen stalls.")
             return
         import math
         x, y = me[1], me[2]
@@ -1098,9 +1113,10 @@ class PriceCheck(GamePanel):
             c.create_oval(mx - 5, my - 5, mx + 5, my + 5, fill=you, outline="")
         dx, dy = listing.position[0] - x, listing.position[1] - y
         far = math.hypot(dx, dy)
-        line = "You're there" if far < 150 else f"About {far:,.0f} away, {PR.bearing(dx, dy)} of you"
-        self.map_note.configure(text=f"{line}. Pink: you (the arrow: the way you last walked). Grey: the other "
-                                     "stalls (bright: something on sale now; small: seen before).")
+        line = "You're there" if far < 150 else f"Approximately {far:,.0f} away, {PR.bearing(dx, dy)} from you"
+        self.map_note.configure(text=f"{line}. You are shown in pink; the arrow marks your last direction of "
+                                     "travel. Other stalls are grey. Highlighted stalls have current listings, "
+                                     "while smaller markers indicate previously seen stalls.")
 
     def _open_first(self):
         found = search(_known_names(), self.text.get(), 1, self.keep)
@@ -1126,7 +1142,7 @@ class PriceCheck(GamePanel):
         elif not found:
             hint = "No item of that name can go in a bazaar."
         elif len(found) >= FOUND:
-            hint = f"The first {FOUND}: type more of the name to narrow it."
+            hint = f"Showing the first {FOUND} results. Enter more of the item name to narrow the search."
         else:
             hint = f"{len(found)} found"
         self.hint.configure(text=hint)
@@ -1399,10 +1415,11 @@ class DepositoryCheck(PriceCheck):
         filled = [(name, items, "") for name, items in self.boxes if items]
         if not filled and not any(self.raw_counts or ()):
             # (the game has a box's items only once that box was opened since logging in)
-            return [("In your depository", [], "Nothing found yet. Open a box: the game only has a box's "
-                                                "items once you've opened it since logging in. Still "
-                                                "nothing? Open your Bazaar Post once (the game keeps the "
-                                                "depository's items with your bazaar's), then come back here")] + [inventory]
+            return [("In your depository", [], "No items found yet. Open the relevant depository box once after "
+                                               "logging in; the game exposes a box’s contents only after it has "
+                                               "been opened. Still no results? Open your Bazaar Post once as "
+                                               "well (the game reports depository contents together with your "
+                                               "bazaar inventory), then try again.")] + [inventory]
         return (filled or [("In your depository", [], "Nothing that can go in a bazaar")]) + [inventory]
 
     def _place(self):

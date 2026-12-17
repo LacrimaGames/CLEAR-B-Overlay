@@ -59,15 +59,15 @@ def read_status_table(m, where=None):
     else:
         obj = u32(STATUS_TABLE_GLOBAL)
         if m.read(obj + 8, len(STATUS_FORMAT)) != STATUS_FORMAT:
-            raise RuntimeError("the client's status table is not where expected")
+            raise RuntimeError("The client’s status table is not at the expected location")
         if u32(obj - 0x24) != RECORD_SIZE:
-            raise RuntimeError("the client's status records are not the expected size")
+            raise RuntimeError("The client’s status records have an unexpected size")
         records, count = u32(obj - 0x10), u32(obj - 0x0C)
     if not 0 < count < 50_000:
-        raise RuntimeError(f"the client's status table claims {count} records")
+        raise RuntimeError(f"The client’s status table reports {count} records")
     data = m.read(records, count * RECORD_SIZE)
     if not looks_like_records(data, 3):
-        raise RuntimeError("the client's status records don't look right")
+        raise RuntimeError("The client’s status records are malformed")
     table = {}
     for i in range(count):
         rec = data[i * RECORD_SIZE:(i + 1) * RECORD_SIZE]

@@ -1,5 +1,6 @@
 """Remembering what's in the depository boxes (depot_memory), the boxes the game has loaded
 (bazaar.loaded_boxes), and the Gear Swapper finding a piece again once its box is open."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import json
 import os
 import sys
@@ -102,7 +103,7 @@ class LoadedBytes(unittest.TestCase):
         post = BZ.BazaarPost(types.SimpleNamespace(mem=object(), pid=None, label=lambda: "Hero"))
         post.holders = [1, 2]                        # 1: the game's empty look-alike; 2: yours, nothing in it yet
         real_boxes, real_loaded = BZ.read_boxes, BZ.loaded_boxes
-        BZ.read_boxes = lambda mem, holder, full=False: [[]] * 10
+        BZ.read_boxes = lambda mem, holder, full=False, si=False: [[]] * 10
         BZ.loaded_boxes = lambda mem, holder: [holder == 2] + [False] * 9
         self.addCleanup(setattr, BZ, "read_boxes", real_boxes)
         self.addCleanup(setattr, BZ, "loaded_boxes", real_loaded)

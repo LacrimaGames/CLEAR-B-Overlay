@@ -237,7 +237,8 @@ class GearSetsBar(Floating):
             name = f"set:{i}"
             self.zones[name] = (x, y, x + icon, y + icon)
             running = self.running_here()
-            lit = (self.hover == name and (not running or running == s.get("name"))) or                 (self.overlay.panel_is(self.kind) and i == self.picked)
+            lit = (self.hover == name and (not running or running == s.get("name"))) or \
+                (self.overlay.panel_is(self.kind) and i == self.picked)
             c.create_rectangle(x - 1, y - 1, x + icon, y + icon, width=2 if lit else 1,
                                outline=COLORS["ok"] if lit else COLORS["border"])
         if self.setup_shown():

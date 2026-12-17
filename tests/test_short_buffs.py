@@ -1,5 +1,6 @@
 """Short buffs and debuffs warn and blink by their own settings (Rotation bar tab); long buffs by
 the Buff list tab's."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import types
 import unittest

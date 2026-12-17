@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from tkinter import ttk
 
 from . import popups, safety as S, theme as T
-from .winutil import stay_on_top
+from .winutil import at_game_top, stay_on_top
 
 log = logging.getLogger("problems")
 
@@ -31,14 +31,14 @@ AGAIN = {"gear": "click the set again", "setup": "click Setup again", "repair": 
          "kits": "use the kits again", "mixing": "press Start again", "recipe": "test it again",
          "teleport": "click the place again", "store": "press Store again", "fixer": "press Fix again"}
 # the headline when the feature doesn't say what came of it
-HEADLINES = {"gear": "The set wasn't put on", "setup": "The depository scan stopped",
-             "repair": "Repair All stopped", "kits": "The repair kits weren't used", "mixing": "Auto Mixing stopped",
-             "recipe": "The recipe wasn't added", "teleport": "The warp didn't happen",
+HEADLINES = {"gear": "The gear set could not be equipped", "setup": "The depository scan was interrupted",
+             "repair": "Repair All stopped", "kits": "The Repair Kits could not be used", "mixing": "Auto Mixing stopped",
+             "recipe": "The recipe could not be added", "teleport": "The warp failed",
              "store": "Storing in the Material Tank stopped", "fixer": "The UI Fixer stopped"}
 MOST_SHOWN = 3                  # reasons in one popup (a run's others: in the feature's own place)
 SETTING = "problem_popups"      # the app setting that turns the popups off (on at first)
 SETTING_SECTION = "When a feature stops"
-SETTING_TEXT = "Show a warning over the game: why a function failed, and how to fix it"
+SETTING_TEXT = "Show an in-game warning when an automation fails, explaining the cause and how to resolve it."
 DONT_SHOW = "Don't show these"
 TURNED_OFF = f"Turned off. Turn them back on under Settings, {SETTING_SECTION}."
 TODO = "What to do"
@@ -58,197 +58,255 @@ class Explained:
 # a fix the popup can do with a button: {action: the button's text}
 SCAN = "scan"
 ACTIONS = {SCAN: "Scan depository"}
-SCAN_FIX = ("Press Scan depository: it opens each box once so the app sees where everything is now, "
-            "then puts the set on.")
+SCAN_FIX = ("Select Scan Depository to open each box once and refresh item locations. The app will then equip "
+            "the selected set.")
 
 # (feature, or None for any; the stop's message, searched; what; fix[; action, fix without it]) -
 # "{again}" is the feature's own "start it again" (AGAIN), "{box}" etc. the pattern's named parts
 RULES = [
+    # a vendor's, a stall's, the Bazaar Post's or the trade window open (safety.HANDOVER_TEXT)
+    (None, (r"(?P<what>A conversation with an NPC|A vendor's or a bazaar stall's window|The Bazaar Post|"
+            r"The trade window) is open in the game: close it first"),
+     "{what} was open in the game. The app never double-clicks an item while one is open, so nothing was "
+     "clicked.",
+     "Close that window in the game (or end the conversation), then {again}."),
+    # keys and clicks only with the game in front (safety.NOT_IN_FRONT)
+    (None, r"game window isn't in front",
+     "The game window was not in front (another window was selected, or the game was minimized), so the app "
+     "stopped before clicking or typing.",
+     "Keep the game in front until the operation finishes, then {again}."),
+    # a drag's let-go with neither window left to let go over
+    (None, r"inventory and the box closed during the drag",
+     "The inventory and the depository box were both closed while an item was being moved.",
+     "Check the game: if it asks whether to throw the item away, select No. Then open the Item Depository and "
+     "{again}."),
+    (None, r"pointer left the (?P<thing>depository button|box slot)",
+     "The pointer moved off the {thing} just before the click, so the app did not click.",
+     "Do not move the mouse until the operation finishes, then {again}."),
     # the depository's windows (Gear Swapper, Depository Setup)
-    (("gear", "setup"), r"title bar is covered",
-     "A depository window's title bar is under another window (your inventory), so the app can't move it "
-     "out of the way.",
-     "Drag that box (or your inventory) a little so the box's title bar is free, then {again}."),
-    (("gear", "setup"), r"can't all fit side by side",
-     "Your inventory, the Item Depository List and the boxes don't fit next to each other in the game window.",
-     "Make the game window bigger, or close the boxes you don't need, then {again}."),
-    (("gear", "setup"), r"a window didn't move",
-     "The app tried to move a box's window out of the way, but it didn't move.",
-     "Move that box yourself so it doesn't overlap your inventory, then {again}."),
+    (("gear", "setup", "fixer"), r"title bar is (covered|obscured)",
+     "Another window (usually your inventory) is covering the depository window’s title bar, so the app cannot "
+     "move it.",
+     "Move the box or your inventory slightly so the box’s title bar is visible, then {again}."),
+    (("gear", "setup", "fixer"), r"can't all fit side by side|cannot all fit side by side",
+     ("Your inventory, the Item Depository List, and the depository boxes cannot all fit side by side in the game "
+      "window."),
+     "Enlarge the game window or close any boxes you do not need, then {again}."),
+    (("gear", "setup", "fixer"), r"a window didn't move|window could not be moved",
+     "The app tried to move a depository box window, but the window did not move.",
+     "Move the box manually so it no longer overlaps your inventory, then {again}."),
     (None, r"Item Depository List (isn't open|first|closed)|open the Item Depository List",
-     "The Item Depository List isn't open.",
-     "Talk to the depository NPC (or use Remote Item Depository) so the list shows, then {again}."),
+     "The Item Depository List is not open.",
+     "Talk to the Item Depository NPC or use Remote Item Depository to open the list, then {again}."),
     (None, r"Open button isn't there|Close button isn't there",
-     "A button of the Item Depository List isn't showing (another window may cover it).",
-     "Make sure the whole Item Depository List is visible, then {again}."),
+     "A button on the Item Depository List is not visible. Another window may be covering it.",
+     "Make sure the entire Item Depository List is visible, then {again}."),
     (None, r"box (?P<box>.+?) didn't open",
      "Box {box} didn't open.",
-     "Open box {box} yourself in the Item Depository List, then {again}."),
+     "Open box {box} manually from the Item Depository List, then {again}."),
     (None, r"box (?P<box>.+?) isn't in the Item Depository List",
-     "No box is called \"{box}\" in the Item Depository List (renamed since?).",
-     "Open the Item Depository List once so the app learns the boxes' names, then {again}."),
+     "The Item Depository List does not contain a box named “{box}.” Was it renamed?",
+     "Open the Item Depository List once so the app can read the box names, then {again}."),
     (None, r"Item Depository List shows \d+ boxes",
-     "The Item Depository List doesn't show all 10 boxes.",
-     "Move the list so it is completely inside the game window, then {again}."),
+     "The Item Depository List is not showing all 10 boxes.",
+     "Move the list fully inside the game window, then {again}."),
     (None, r"doesn't show its \d+ slots|cell doesn't show slot",
-     "A box's window looks different than expected (part of it is hidden).",
-     "Move the box so it is completely inside the game window, then {again}."),
+     "A depository box window does not match the expected layout. Part of it may be hidden.",
+     "Move the box fully inside the game window, then {again}."),
     (None, r"not in box (?P<box>.+?) any more",
-     "It isn't in box {box} any more: it was moved to another box since the app last looked.",
+     "The item is no longer in box {box}. It may have been moved to another box since the last scan.",
      SCAN_FIX, SCAN,
-     "Open the box it's in now once (in the Item Depository List), then {again}."),
+     "Open the box that now contains the item from the Item Depository List, then {again}."),
     # (a piece of the set found nowhere: the gear swap's own "not found")
     (("gear",), r"not in your bag, depository or bazaar",
-     "Not found in your bag, your depository or your bazaar. It was probably moved to another box since "
-     "the app last looked in it.",
+     "Item not found in your inventory, depository, or bazaar. It may have been moved to another box since the "
+     "last scan.",
      SCAN_FIX, SCAN,
-     "Every box has been looked in this session and it isn't in any of them: check whether another "
-     "character has it."),
+     "All depository boxes have been scanned during this session, but the item was not found. Check whether "
+     "another character has it."),
     (("gear",), r"in your bazaar: take it out",
-     "It's posted in your bazaar, so it can't be put on.",
-     "Take it out of your bazaar (Bazaar Post), then {again}."),
+     "This item is listed in your bazaar and cannot be equipped.",
+     "Remove the item from your Bazaar Post, then {again}."),
     (("gear",), r"no free slot in your bag",
      "Your bag had no free slot to take it out of the depository.",
-     "Free one slot in your bag, then {again}."),
-    (("gear",), r"not in your bag or bazaar",
+     "Free up one inventory slot, then {again}."),
+    (("gear",), r"not in your bag or bazaar|Not found in your inventory or bazaar",
      "Not found: the app hasn't seen your depository's boxes yet.",
      SCAN_FIX, SCAN,
      "Open the box it's in once (in the Item Depository List), then {again}."),
     (None, r"didn't come into the bag",
-     "It didn't land in your bag.",
-     "Make sure your bag has a free slot, then {again}."),
+     "The item was not moved into your inventory.",
+     "Make sure your inventory has a free slot, then {again}."),
     (None, r"open the inventory: the piece",
      "Your inventory isn't open.",
      "Open your inventory, then {again}."),
     (None, r"bag can't be read|game couldn't be read|can't read your gear",
-     "The app couldn't read your bag or gear just then.",
-     "Wait a few seconds (after a zone change or a login), then {again}."),
-    (None, r"double click isn't reaching the game",
-     "Windows' double click isn't reaching the game, so the pieces weren't put on.",
-     "Check Windows' double-click speed (Mouse settings) and programs that change the mouse, then {again}."),
+     "The app could not read your inventory or equipped gear.",
+     "Wait a few seconds after changing zones or logging in, then {again}."),
+    (None, r"double click isn't reaching the game|game did not receive the double-click",
+     "The game did not receive the double-click, so the items were not equipped.",
+     ("Check the Windows double-click speed (Mouse settings) and any software that controls the mouse, then "
+      "{again}.")),
     (None, r"the game didn't put it on",
-     "The game didn't put it on.",
-     "Check you meet the piece's level and class, or double-click it in your bag yourself."),
-    (None, r"item depository stayed open|still talking to the NPC",
-     "The Item Depository stayed open, so the pieces couldn't be put on (they're in your bag).",
+     "The game did not equip the item.",
+     ("Check that you meet the item’s level and class requirements, or double-click it in your inventory to equip "
+      "it manually.")),
+    (None, r"item depository stayed open",
+     ("The Item Depository is still open, so the gear could not be equipped. The items have been moved to your "
+      "inventory."),
      "Close the Item Depository, then {again}."),
+    (None, r"still talking to the NPC",
+     "A conversation with an NPC (such as the Item Depository) was still open, so the gear could not be put on.",
+     "End the conversation, then {again}."),
+    (None, r"item depository wasn't opened",
+     "The Item Depository was not opened in time, so the items in its boxes could not be taken out.",
+     "Talk to the Item Depository NPC (or use Remote Item Depository) when the app asks, then {again}."),
+    (None, r"can't tell which boxes the game has",
+     "The app could not tell which depository boxes the game has loaded.",
+     "Open the Item Depository List once, close it, then {again}."),
     # Repair All and the kits
     (None, r"repair window is not open",
      "The repair window isn't open.",
-     "Talk to the repair NPC so the repair window shows, then {again}."),
+     "Talk to the Repair NPC to open the repair window, then {again}."),
     (None, r"repair window closed during the run",
-     "The repair window closed while it worked (what was repaired stays repaired).",
+     "The repair window closed while the operation was running. Any completed repairs have been kept.",
      "Open the repair window again, then {again}."),
-    (None, r"reached the cap of (?P<cap>\S+) macca",
+    (None, r"(?:reached the cap of|Macca spending limit of) (?P<cap>\S+)",
      "It stopped at your limit of {cap} macca.",
      "Raise \"Most macca to spend\" in the Repair settings, or repair the rest by hand."),
     (None, r"macca did not change|repair may have been refused",
-     "The game refused a repair (not enough macca?).",
-     "Check your macca, then {again}."),
+     "The game rejected the repair. You may not have enough Macca.",
+     "Check your Macca balance, then {again}."),
     (None, r"no item grid where expected|expected 2 buttons on the repair window|no Confirm and Cancel",
-     "The repair window looks different than expected.",
-     "Move the repair window so it is completely visible, then {again}."),
+     "The repair window does not match the expected layout.",
+     "Move the repair window fully into view, then {again}."),
     (None, r"inventory did not open|inventory window is not open",
      "Your inventory didn't open.",
      "Open your inventory, then {again}."),
-    (None, r"no kit was used up|server may have refused",
-     "The game didn't use the repair kit.",
-     "Check the item still has durability to restore, then {again}."),
+    (None, r"no kit was used up|server may have refused|no Repair Kit was consumed",
+     "The game did not consume the Repair Kit.",
+     "Check that the item has lost durability, then {again}."),
     # Auto Mixing and Taurine Drinks
-    (None, r"vendor isn't here",
-     "You're not next to the Taurine Drink vendor.",
-     "Walk up to the vendor, then {again}."),
+    (None, r"vendor isn't here|vendor is out of range",
+     "You are not close enough to the Taurine Drink vendor.",
+     "Move closer to the vendor, then {again}."),
     (None, r"not enough macca for",
-     "You don't have enough macca for the Taurine Drinks.",
-     "Get more macca, or untick \"Buy Taurine Drinks\", then {again}."),
+     "You do not have enough Macca to buy the required Taurine Drinks.",
+     "Get more Macca or disable “Buy Taurine Drinks,” then {again}."),
     (None, r"Taurine Drink costs",
-     "The Taurine Drink's price isn't what it should be, so nothing was bought.",
+     "The Taurine Drink price does not match the expected value. No drinks were purchased.",
      "Check the vendor's price yourself."),
     (None, r"inventory is full",
      "Your inventory is full.",
-     "Free one inventory slot, then {again}."),
-    (None, r"Split button is greyed out|an item is selected already",
-     "An item is selected in your inventory.",
-     "Click an empty inventory slot so nothing is selected, then {again}."),
+     "Free up one inventory slot, then {again}."),
+    (None, r"Split window shows a stack of",
+     "The Split window opened for a different stack than the one the app selected, so it cancelled the split.",
+     "Select an empty inventory slot to clear the selection, then {again}."),
+    (None, r"the total shows .* expected .*not buying",
+     "The total price in the amount window was not what the app expected, so nothing was bought.",
+     "Check the vendor's price yourself, then {again}."),
+    (None, r"vendor window isn't a Buy list|wasn't opened from a vendor's Buy list|aren't exactly Confirm and Close",
+     ("The vendor's window did not look like the Taurine Drink vendor's Buy list, so the app clicked nothing "
+      "in it."),
+     "Close the vendor's window, talk to the Taurine Drink vendor and pick Buy yourself once, then {again}."),
+    (None, r"Split button is greyed out|an item is selected already|item is already selected",
+     "An item is currently selected in your inventory.",
+     "Select an empty inventory slot to clear the current selection, then {again}."),
     (None, r"couldn't open Item Mix",
-     "The Item Mix window didn't open.",
-     "Open Item Mix once yourself (inventory, Item Mix), close it, then {again}."),
+     "The Item Mix window could not be opened.",
+     "Open Item Mix manually from your inventory, close it, then {again}."),
     (None, r"put the (two )?items? in inventory slot",
-     "The items aren't in the first inventory slots.",
-     "Put the two items in the first two inventory slots (top left), then {again}."),
+     "The ingredients are not in the first inventory slots.",
+     "Place the two ingredients in the first two inventory slots (top-left), then {again}."),
     (None, r"slot 1 has .*needs",
-     "There aren't enough of the items in the first slots for one mix.",
-     "Put enough of both items in the first two inventory slots, then {again}."),
+     "The first inventory slots do not contain enough ingredients for one mix.",
+     "Place enough of both ingredients in the first two inventory slots, then {again}."),
     (None, r"test mix made nothing new|test mix seems to have made several",
-     "The test mix didn't make one new item.",
-     "Check the amounts, and that these two items really mix."),
+     "The test mix did not produce exactly one item.",
+     "Check the ingredient quantities and make sure these items can be mixed together."),
     # the Teleporter
     (None, r"isn't in this character's destination list",
-     "This character hasn't unlocked that place.",
-     "Unlock it in the game first, or pick another place."),
+     "This character has not unlocked that destination.",
+     "Unlock the destination in-game first, or select a different one."),
     (None, r"warp question is open",
-     "A warp question is already open in the game.",
-     "Answer it in the game (Yes or No), then {again}."),
+     "A warp confirmation is already open in the game.",
+     "Answer the prompt in-game (Yes or No), then {again}."),
     (None, r"skill hotbar's page|turn the skill hotbar|hotbar's (▲|▼|arrows)",
-     "The skill bar didn't turn to the Ariadne skill's page.",
-     "Turn your skill bar to that page yourself, or check the Ariadne key in the Teleporter settings, then "
-     "{again}."),
+     "The skill bar did not switch to the page containing the Ariadne skill.",
+     "Switch the skill bar to that page manually, or check the Ariadne key in Teleporter settings, then {again}."),
     (None, r"inventory window is over the hotbar",
-     "Your inventory covers the skill bar's arrows.",
-     "Move your inventory away from the skill bar, then {again}."),
+     "Your inventory is covering the skill bar arrows.",
+     "Move your inventory so the skill bar arrows are visible, then {again}."),
     (None, r"couldn't scroll to the place|list moved after picking",
-     "The destination list didn't scroll to the place.",
-     "{again_cap}; if it happens again, scroll the list yourself once."),
-    (None, r"Windows didn't take the double click",
-     "Windows didn't take the double click on this PC; from now on the app picks the place and presses Warp.",
+     "Could not scroll the destination list to the selected location.",
+     "{again_cap}. If the issue persists, scroll the list manually once."),
+    (None, r"no Ariadne's Thread in the inventory",
+     "There is no Ariadne's Thread in your inventory, and no key is set for the Ariadne skill.",
+     "Put an Ariadne's Thread in your inventory, or set your Ariadne skill's key under Tools → Teleporter, "
+     "then {again}."),
+    (None, r"Ariadne's Thread didn't open the destination list",
+     "The Ariadne's Thread was used, but the destination list did not open. The Thread may have expired.",
+     "Check the Thread in your inventory (use a new one if it has expired), then {again}."),
+    (None, r"pressing (?P<key>\S+) didn't open the destination list",
+     "Pressing {key} did not open the destination list.",
+     "Check that the Ariadne skill is on the {key} key of your skill bar (Tools → Teleporter), then {again}."),
+    (None, r"pointer isn't over the destination list",
+     "The pointer was not over the destination list, so the app did not scroll it.",
+     "Do not move the mouse until the warp starts, then {again}."),
+    (None, r"buttons aren't Cancel and Warp",
+     "The Choose Destination window's buttons do not match the expected layout, so the app did not warp.",
+     "Close the window, then {again}."),
+    (None, r"Windows didn't take the double click|Windows did not register the double-click",
+     ("Windows did not register the double-click on this PC. The app will select the destination and press Warp "
+      "instead."),
      "{again_cap}."),
     # the UI Fixer
     (None, r"moved the mouse while it typed|lost the text cursor",
-     "The mouse moved (or the name box lost the text cursor) while it typed a name.",
-     "Keep your hands off the mouse and keyboard until it's done, then {again}."),
+     "The mouse moved or the name field lost focus while the text was being entered.",
+     "Do not use the mouse or keyboard until the operation finishes, then {again}."),
     (None, r"the game took .* not .*too long",
-     "The game cut a box's name short.",
-     "Use a shorter name."),
+     "The game truncated the box name.",
+     "Enter a shorter name."),
     (None, r"Settings window didn't open|has no Settings button",
-     "A box's Settings window didn't open.",
+     "Could not open the box’s Settings window.",
      "Open that box's Settings yourself once, close it, then {again}."),
     (None, r"color sliders stopped at",
-     "A box's colour didn't set.",
+     "Could not apply the box colour.",
      "{again_cap}."),
 ]
 
 # the rest of the features' own stops
 RULES += [
     (None, r"isn't in the bag slot it should be in",
-     "It moved in your bag while the app worked.",
-     "Don't move items in your bag during a swap, then {again}."),
+     "The item moved to a different inventory slot while the operation was running.",
+     "Do not move items in your inventory while a gear swap is running, then {again}."),
     (None, r"doesn't hold that piece",
-     "It isn't where the app expected it in the box any more.",
-     "Open that box once so the app sees where the piece is now, then {again}."),
+     "The item is no longer in the expected slot in the depository box.",
+     "Open the box once to refresh its contents, then {again}."),
     (None, r"has no × to close it",
      "A box's window has no × showing.",
      "Close the box yourself, then {again}."),
     (None, r"can't split .* off a stack",
-     "A stack is smaller than one mix needs.",
-     "Put more of that ingredient in your bag, then {again}."),
+     "The stack does not contain enough items for one mix.",
+     "Add more of that ingredient to your inventory, then {again}."),
     (None, r"amount window has .* keys|vendor shows no items|first item on the second tab",
-     "The Taurine Drink vendor's window looks different than expected.",
-     "Close the vendor's window, talk to the vendor once yourself, then {again}."),
+     "The Taurine Drink vendor window does not match the expected layout.",
+     "Close the vendor window, speak to the vendor manually once, then {again}."),
     (None, r"cost more than the .* macca expected",
-     "The drinks cost more than expected, so it stopped buying.",
-     "Check your macca and the vendor's price."),
+     "The drinks cost more than expected. Purchasing has been stopped.",
+     "Check your Macca balance and the vendor’s price."),
     (None, r"has no cell in the repair window",
-     "Part of the repair window's item grid is hidden.",
-     "Move the repair window so it is completely visible, then {again}."),
+     "Part of the repair window’s item grid is obscured.",
+     "Move the repair window fully into view, then {again}."),
     (None, r"confirm popup has no buttons",
-     "The repair kit's confirm popup looks different than expected.",
+     "The Repair Kit confirmation dialog does not match the expected layout.",
      "Close it, then {again}."),
     (None, r"Settings window's name box|Settings window shows .* color sliders|Settings window's name can't|"
            r"Settings window's .* button isn't there",
-     "A box's Settings window looks different than expected.",
+     "The box Settings window does not match the expected layout.",
      "Close the Settings window, then {again}."),
     (None, r"destination list|scroll bar isn't as expected|can't find the destination list's scroll bar",
-     "The Choose Destination window looks different than expected.",
+     "The Choose Destination window does not match the expected layout.",
      "Close it, then {again}."),
 ]
 
@@ -258,14 +316,14 @@ RULES += [
      "This character isn't logged in.",
      "Log in with it, then {again}."),
     (None, r"Wait for (?P<other>.+?) (to finish|under way)",
-     "Something else is running ({other}).",
-     "Wait for it to finish, then {again}."),
+     "Another operation is already running ({other}).",
+     "Wait for the current operation to finish, then {again}."),
     (None, re.escape(S.LOSS_STOPPED.split(".")[0]),
-     "Everything is stopped: the game asked to throw an item away.",
-     "Answer the question in the game, then press OK in the red window."),
-    (None, r"Set the key your Ariadne skill is on",
-     "The key your Ariadne skill is on isn't set.",
-     "Set it in Tools, Teleporter, then {again}."),
+     S.LOSS_STOPPED_SHORT,
+     "Resolve the prompt in-game, then select OK in the red warning window."),
+    (None, r"Configure the hotkey for your Ariadne skill|Set the key your Ariadne skill is on",
+     "The Ariadne skill hotkey has not been configured.",
+     "Configure it under Tools → Teleporter, then {again}."),
     (None, r"Nothing has lost durability",
      "Nothing has lost durability.",
      "Nothing to do."),
@@ -274,23 +332,33 @@ RULES += [
 # what the catalogue doesn't name: by kind (the first that fits)
 KINDS = [
     ("mouse", r"moved the mouse|mouse moved|mouse kept|mouse was in use|pointer is held|button stayed held",
-     "The mouse moved, or another window covered what it was clicking.",
-     "Keep your hands off the mouse until it says it's done, then {again}."),
+     "The mouse moved or another window obscured the control being clicked.",
+     "Do not move the mouse until the operation finishes, then {again}."),
     ("loading", r"loading screen|was loading|game closed|client has exited",
-     "The game was loading, or closed.",
-     "Wait until the game has loaded, then {again}."),
+     "The game was still loading or had closed.",
+     "Wait until the game has finished loading, then {again}."),
     ("slow", r"timed out|didn't open|did not open|didn't close|did not close|opened no|no confirm popup|"
-             r"didn't (move|turn|come|get onto|take|clear)|stayed open|click not taken|didn't take a click",
-     "The game didn't react in time (lag?).",
-     "{again_cap}; if it keeps happening, do this step by hand once."),
+             r"didn't (move|turn|come|get onto|take|clear)|stayed open|click not taken|didn't take a click|"
+             r"could not reach|could not be moved|did not register a click|did not accept",
+     "The game did not respond in time. This may be caused by lag.",
+     "{again_cap}. If the issue persists, perform this step manually once."),
 ]
-SAFETY = ("The app held back a click that didn't look safe, so nothing was clicked.",
-          "{again_cap}. If it keeps happening, send a Debug report (Settings, Debug report) so it can be fixed.")
-OTHER = ("Something went wrong that the app didn't expect.",
-         "{again_cap}. If it keeps happening, send a Debug report (Settings, Debug report) so it can be fixed.")
-SAFETY_TEXT = re.compile(r"not allowed|is never (clicked|pressed|typed)|: not (clicking|pressing|using|taking|"
-                         r"selecting|equipping|storing|answering|warping|buying|splitting|scrolling)|"
-                         r"needs .*'s Game|moves no items|isn't a name to type|can't be changed", re.I)
+SAFETY = ("The app blocked a click because the target did not pass its safety checks. Nothing was clicked.",
+          ("{again_cap}. If the issue persists, send a Debug Report from Settings → Debug Report so it can be "
+           "investigated."))
+OTHER = ("An unexpected error occurred.",
+         ("{again_cap}. If the issue persists, send a Debug Report from Settings → Debug Report so it can be "
+          "investigated."))
+SAFETY_TEXT = re.compile(r"not allowed|is never (clicked|pressed|typed)|[:;] not (clicking|pressing|using|taking|"
+                         r"selecting|equipping|storing|answering|warping|buying|splitting|scrolling|closing)|"
+                         r"(is not|isn't) shown|is not inside|not on the (control|scroll bar|entry)|"
+                         r"are only allowed on|is not (a|one of)|isn't (a|an) |there is no box|never selects|"
+                         r"keeps the Item Depository List open|read access does not|reading can't|"
+                         r"isn't (open|in the Buy list)|not a piece of the set|"
+                         r"needs .*'s Game|moves no items|isn't a name to type|can't be changed|"
+                         # (the same, as the texts say it since 1.22.0)
+                         r"Purchase cancelled|must use the .* game instance|does not move items|cannot be modified|"
+                         r"No buttons? (were|was) (clicked|pressed)|prompt was not answered", re.I)
 
 
 def _fill(text, feature, groups):
@@ -394,18 +462,7 @@ def card(app, headline, sub="", items=(), todo=(), color=ORANGE, buttons=(("OK",
     win.bind("<Escape>", lambda e: close())
     main = next((d for _, d, m in buttons if m), None)
     win.bind("<Return>", lambda e: press(main))
-    win.update_idletasks()
-    x, y = win.winfo_screenwidth() // 2, 80
-    try:
-        import ctypes
-        import ctypes.wintypes
-        rect = ctypes.wintypes.RECT()
-        hwnd = getattr(client, "hwnd", None)
-        if hwnd and ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-            x, y = (rect.left + rect.right) // 2, rect.top + 60      # (the top of that game)
-    except Exception:
-        pass
-    win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
+    at_game_top(win, client)
     popups.dress(win, app)
     stay_on_top(win)
     return win
@@ -512,14 +569,6 @@ class Problems:
         self.window = card(self.app, headline or f"{FEATURES.get(feature, feature)} stopped", sub,
                            [(name, e.what) for e, name, _ in items], todo, buttons=buttons,
                            check=(DONT_SHOW, self.dont_show), client=client, more=more, on_close=self.close)
-
-    def act(self, do):
-        """A reason's button pressed: the popup closes, then the feature does the fix."""
-        self.close()
-        try:
-            do()
-        except Exception:
-            log.exception("the popup's button failed")
 
     def close(self):
         win, self.window = self.window, None

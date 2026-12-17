@@ -2,6 +2,8 @@
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
+from . import i18n
+
 BG = "#0e0e13"          # window
 SIDEBAR = "#131319"
 CARD = "#17171f"
@@ -28,9 +30,13 @@ FONT_LABEL = ("Segoe UI Semibold", 8)
 
 
 def mix(a, b, share):
-    """Colour `a` moved `share` (0 to 1) of the way to `b`."""
-    x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-    y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    """Colour `a` moved `share` (0 to 1) of the way to `b` (both "#rrggbb"; a colour by name can't
+    be faded: the nearer of the two)."""
+    try:
+        x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+        y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    except (TypeError, ValueError):
+        return b if share >= 0.5 else a
     return "#%02x%02x%02x" % tuple(round(p + (q - p) * share) for p, q in zip(x, y))
 
 
@@ -121,6 +127,9 @@ class ReusingCanvas(tk.Canvas):
                 self.tag_raise(slot[2])
 
 
+TICK_WRAP = 380      # (translated: a tick's text wraps at this width, setup())
+
+
 def setup(root):
     root.configure(bg=BG)
     # The wheel over a drop-down or number box scrolls the page instead of changing the value.
@@ -150,10 +159,18 @@ def setup(root):
         s.map(f"{name}.TRadiobutton", background=[("active", bg)], foreground=[("disabled", FAINT)],
               indicatorbackground=[("disabled", bg), ("selected", ACCENT), ("pressed", ACCENT_HI)],
               upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
+        if i18n.current() != i18n.DEFAULT:
+            # A tick's text never wraps by itself; translated, often longer, it would widen its card past
+            # the window. It wraps at this width instead (English stays on one line, as it was).
+            for kind in ("TCheckbutton", "TRadiobutton"):
+                s.configure(f"{name}.{kind}", wraplength=TICK_WRAP)
     s.configure("TEntry", fieldbackground=CARD_HI, foreground=TEXT, insertcolor=TEXT,
                 bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER, padding=(6, 3))
     s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)],
           foreground=[("disabled", FAINT)], fieldbackground=[("disabled", CARD)])
+    s.configure("Wrong.TEntry", fieldbackground=CARD_HI, foreground=TEXT, insertcolor=TEXT,
+                bordercolor=RED, lightcolor=RED, darkcolor=RED, padding=(6, 3))
+    s.configure("Wrong.TSpinbox", bordercolor=RED, lightcolor=RED, darkcolor=RED)
     s.configure("Accent.TButton", background=ACCENT, foreground="#ffffff", font=FONT_BOLD,
                 bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(12, 5))
     s.map("Accent.TButton", background=[("active", ACCENT_HI), ("pressed", ACCENT)])
@@ -378,9 +395,27 @@ def scrolled(parent, bg=BG, max_height=None):
     inner = tk.Frame(canvas, bg=bg)
     window = canvas.create_window((0, 0), window=inner, anchor="nw")
 
+    def keep_width():
+        # Tk leaves a page taller than its window as wide as its content asks (the item's width set,
+        # but not applied): its right side was cut off. Placing it again (where it is), once Tk is
+        # done laying it out, applies it.
+        if max_height is None and not getattr(canvas, "width_due", False):
+            canvas.width_due = True
+            canvas.after_idle(apply_width)
+
+    def apply_width():
+        canvas.width_due = False
+        try:
+            width = canvas.winfo_width()
+            if width > 1 and inner.winfo_width() != width:
+                canvas.coords(window, 0, 0)
+        except tk.TclError:
+            pass                            # (closed meanwhile)
+
     def fit(_=None):
         if not bar.winfo_exists():          # its window is closing
             return
+        keep_width()
         canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
         if max_height is not None:
             canvas.configure(width=inner.winfo_reqwidth(), height=min(inner.winfo_reqheight(), max_height))
@@ -402,10 +437,10 @@ def scrolled(parent, bg=BG, max_height=None):
     outer.fit = fit                          # for content that changes its own height
     # Shown again (another tab or character before): its content may have changed meanwhile,
     # when the sizes it is checked against weren't real yet.
-    outer.bind("<Map>", lambda e: outer.after_idle(fit))
+    outer.bind("<Map>", lambda e: (outer.after_idle(fit), keep_width()))
     if max_height is None:
         inner.fills_width = True             # (as wide as its window: paragraph() starts wrapped)
-        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit()))
+        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), fit(), keep_width()))
     def wheel(e):
         # A list or text box under the cursor scrolls itself; the page stays where it is.
         w = e.widget
@@ -418,3 +453,17 @@ def scrolled(parent, bg=BG, max_height=None):
     outer.bind("<Enter>", lambda e: outer.bind_all("<MouseWheel>", wheel))
     outer.bind("<Leave>", lambda e: outer.unbind_all("<MouseWheel>"))
     return outer, inner
+
+
+WRONG_MS = 1500                 # how long a refused value's box stays framed red
+
+
+def show_wrong(field, ms=WRONG_MS):
+    """A value typed into `field` (a ttk.Entry) wasn't taken (it went back to what it was): its
+    frame red for a moment, so it doesn't look as if it was saved."""
+    try:
+        before = field.cget("style")
+        field.configure(style=f"Wrong.{field.winfo_class()}")      # (TEntry, TSpinbox)
+        field.after(ms, lambda: field.winfo_exists() and field.configure(style=before))
+    except tk.TclError:
+        pass

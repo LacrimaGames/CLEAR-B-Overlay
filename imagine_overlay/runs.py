@@ -9,7 +9,8 @@ per hour; when it ends, a summary lists every drop, and the run goes into the lo
 the last KEEP runs).
 
 Read every READ_EVERY seconds: the bag (Reads.inventory: what came in is counted, what went out
-isn't: a potion used doesn't lower the loot), the Macca in it (Macca, and Macca Notes at their
+isn't: a potion used doesn't lower the loot; nothing that came in while the depository, the
+Material Tank, a vendor, a stall, a trade or an NPC talk was open), the Macca in it (Macca, and Macca Notes at their
 worth), your level and XP (world.xp). Magnetite isn't counted. It only reads.
 """
 import json
@@ -23,7 +24,7 @@ from . import prices as PR, theme as T, world, zones as Z
 from .overlays.floating import COLORS, HEAD_H, Floating
 from .storage import DATA_DIR, atomic_write
 from .supplies import counts
-from .winutil import stay_on_top
+from .winutil import at_game_top, stay_on_top
 
 log = logging.getLogger("runs")
 
@@ -40,6 +41,9 @@ LEVEL_IN_MAX = 100 * 3600    # "level in ~..." isn't shown when it's further awa
 FINISH_H = 26                # the overlay's Finish run now button's row
 LAST_DROPS = 3               # drops the overlay lists
 FARMING = "Farming"
+# windows items come into the bag through that aren't drops: the Item Depository List (open with
+# the depository, by its NPC or remotely), the Material Tank, a vendor's or a player's stall
+TRANSFER_WINDOWS = (0x173D34C, 0x171C144, 0x172498C)
 
 
 def gap_of(s):
@@ -101,11 +105,12 @@ class Run:
         self.out_since = None       # when it left the dungeons (the run ends RUN_GAP later)
         self.me = None              # your character's entity number when last read (a new one: re-entered)
 
-    def feed(self, have, xp):
-        """A new count of the bag and the XP."""
+    def feed(self, have, xp, loot=True):
+        """A new count of the bag and the XP. Not `loot`: what came in isn't counted (taken from
+        the depository or the Material Tank, bought, traded)."""
         for item, n in have.items():
             gained = n - self.last.get(item, 0)
-            if gained > 0 and item not in NOT_LOOT:
+            if loot and gained > 0 and item not in NOT_LOOT:
                 self.items[item] = self.items.get(item, 0) + gained
                 self.drops.append((item, gained))
                 self.drops = self.drops[-20:]
@@ -192,8 +197,8 @@ class RunOverlay(Floating):
     # ------------------------------------------------------------ tracking
 
     def tick(self):
-        """Every READ_EVERY seconds (with the overlays shown or not): where you are, the bag, the
-        XP; a run begins, goes on or ends."""
+        """Every READ_EVERY seconds (with the overlays shown or not): where you are, and, during a
+        run or in a dungeon, the bag and the XP; a run begins, goes on or ends."""
         now = time.monotonic()
         if now - self.read_at < READ_EVERY:
             return
@@ -206,15 +211,20 @@ class RunOverlay(Floating):
         client = self.overlay.client
         try:
             zone = int(client.reads.zone())
-            held = world.bag(client)
         except Exception:
             return                              # (a loading screen: next time)
+        area = Z.area(zone) or 0
+        inside = area >= Z.DUNGEON_FROM
+        if self.run is None and not inside:
+            return                              # (no run, outside the dungeons: only the zone is read)
+        try:
+            held = world.bag(client)
+        except Exception:
+            return
         if not held:
             return
         have = counts(held)
         xp = world.xp(client)
-        area = Z.area(zone) or 0
-        inside = area >= Z.DUNGEON_FROM
         name = self._dungeon_name(zone) if inside else None
         run = self.run
         if run is not None and client.name and run.who != client.name:
@@ -225,7 +235,7 @@ class RunOverlay(Floating):
         if run is not None and me is not None and run.me is not None and me != run.me:
             run.last = dict(have)               # (re-entered the game: the bag taken as it is now, nothing counted)
         elif run is not None:
-            run.feed(have, xp)
+            run.feed(have, xp, loot=not self._moving_items(client))
         if run is not None:
             run.me = me
             if run.manual:
@@ -245,6 +255,25 @@ class RunOverlay(Floating):
             self.run.area = area
             self.run.me = getattr(self.overlay, "me", None)
             log.info("%s: run started in %s", client.label(), self.run.where)
+
+    def _moving_items(self, client):
+        """Whether items may be coming into the bag from somewhere other than a drop: talking to
+        an NPC or trading (the buffs overlay's look), or the Item Depository List, the Material
+        Tank or a vendor's or stall's window shown. Reading only."""
+        if getattr(self.overlay, "talking", False):
+            return True
+        windows = self.__dict__.get("transfer_windows")
+        if windows is None:
+            from .tank import GameWindow
+            windows = self.transfer_windows = [type("Transfer", (GameWindow,), {"window_class": c})(client)
+                                               for c in TRANSFER_WINDOWS]
+        for w in windows:
+            try:
+                if w.window():
+                    return True
+            except Exception:
+                pass
+        return False
 
     def _dungeon_name(self, zone):
         names = getattr(self.app, "zone_names", None)
@@ -347,8 +376,10 @@ class RunOverlay(Floating):
             self.text(c, w - 8, 16, f"≈ {money(hourly)} / hour", COLORS["ready"], b, anchor="e")
         n = sum(run.items.values())
         rows = [("Macca", f"{run.macca:+,}", COLORS["text"]),
-                ("Loot", f"≈ {loot:,.0f}  ·  {n} item{'s' if n != 1 else ''}" if loot else
-                 f"{n} item{'s' if n != 1 else ''}", COLORS["ready"] if loot else COLORS["text"]),
+                ("Loot", (f"≈ {loot:,.0f}  ·  {n} items" if n != 1 else
+                          f"≈ {loot:,.0f}  ·  {n} item") if loot else
+                 (f"{n} items" if n != 1 else
+                  f"{n} item"), COLORS["ready"] if loot else COLORS["text"]),
                 ("XP", self._xp_line(run, seconds), COLORS["text"])]
         y = 40
         for k, v, col in rows:
@@ -488,21 +519,10 @@ class Summary:
         ttk.Button(foot, text="OK", style="Accent.TButton", command=self.close).pack(side="right")
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda e: self.close())
-        win.update_idletasks()
-        x, y = win.winfo_screenwidth() // 2, 80
-        try:
-            import ctypes
-            import ctypes.wintypes
-            rect = ctypes.wintypes.RECT()
-            hwnd = getattr(client, "hwnd", None)
-            if hwnd and ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                x, y = (rect.left + rect.right) // 2, rect.top + 60
-        except Exception:
-            pass
-        win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
+        at_game_top(win, client)
         from . import popups
         popups.dress(win, app)
-        stay_on_top(win)
+        stay_on_top(win, focus=False)    # (the game keeps the keyboard: mid-fight)
 
     def _open_log(self):
         self.close()
@@ -532,16 +552,17 @@ class RunsPage:
         left, right = tk.Frame(f, bg=T.BG), tk.Frame(f, bg=T.BG)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        body = app._section(left, "Run Log", "What a dungeon run or a farming session brings in: the Macca, the "
-                            "items that dropped (each at its usual bazaar price) and the XP. A run starts when you "
-                            "enter a dungeon and ends once you've been out of the dungeons as long as set "
-                            "below, or when you enter another one. It only reads.")
+        body = app._section(left, "Run Log", "Track Macca, item drops (valued at their usual bazaar prices), and "
+                                             "XP from dungeon runs and farming sessions. A run starts when you "
+                                             "enter a dungeon and ends after you have been outside all dungeons "
+                                             "for the configured duration, or as soon as you enter another "
+                                             "dungeon. This feature only reads game data.")
         body.columnconfigure(0, weight=1)
         self.card = body.master                  # (the "This is new:" tour frames it)
         self.vars = {}
         for row, (key, text) in enumerate((("run_log", "Keep track of runs"),
                                            ("run_overlay", "Show the run overlay over the game during a run"),
-                                           ("run_summary", "A summary when a run ends")), start=2):
+                                           ("run_summary", "Show a summary when a run ends")), start=2):
             var = tk.BooleanVar(value=True)
             ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
                             command=lambda k=key, v=var: self._toggle(k, v)).grid(row=row, column=0, sticky="w",
@@ -557,8 +578,8 @@ class RunsPage:
         self.gap_box.bind("<FocusOut>", lambda e: self._gap())
         self.gap_box.bind("<Return>", lambda e: self._gap())
         T.label(gap, "seconds before the run ends").pack(side="left")
-        T.paragraph(body, "After you leave the dungeon: the run ends, and its summary shows, once you've been "
-                          "out this long. Entering another dungeon ends it at once.", fg=T.FAINT,
+        T.paragraph(body, "After leaving a dungeon, the run ends and its summary appears once you have stayed "
+                          "outside for this long. Entering another dungeon ends the run immediately.", fg=T.FAINT,
                     font=T.FONT_SMALL).grid(row=6, column=0, sticky="ew", pady=(2, 0))
         farm = tk.Frame(body, bg=T.CARD)
         farm.grid(row=7, column=0, sticky="w", pady=(10, 0))
@@ -566,8 +587,8 @@ class RunsPage:
         self.start_button.pack(side="left")
         self.farm_note = T.label(farm, "", fg=T.MUTED, font=T.FONT_SMALL)
         self.farm_note.pack(side="left", padx=(10, 0))
-        T.paragraph(body, "Farming outside the dungeons: start a run here or with its hotkey (Hotkeys tab), and "
-                          "stop it the same way.").grid(row=8, column=0, sticky="ew", pady=(6, 0))
+        T.paragraph(body, "For farming outside dungeons, start a run here or with the assigned hotkey (Hotkeys "
+                          "tab). Use the same control to stop it.").grid(row=8, column=0, sticky="ew", pady=(6, 0))
         self.week = app._section(left, "This week", None)
         self.last = app._section(left, "Last runs", None)
         from . import tool_previews as TP        # (here: it imports the overlays, which import this)
@@ -627,9 +648,16 @@ class RunsPage:
         self.start_button.configure(text="Stop the run" if going else "Start a farming run")
         self.farm_note.configure(text=f"Running: {run.run.where}, {clock(run.run.seconds())}" if going else "")
         runs = self.app.runs.of(self.app.current) if getattr(self.app, "runs", None) and self.app.current else []
+        week = [r for r in runs if time.time() - (r.get("started") or 0) < 7 * 86400]
+        # (the tables are built again only when a run changed: not every second, which flickered
+        # and could swallow a click on a row)
+        drawn = (self.app.current, len(runs), len(week),
+                 tuple((r.get("started"), r.get("seconds"), r.get("macca"), r.get("loot")) for r in runs[:15]))
+        if drawn == self.__dict__.get("drawn"):
+            return
+        self.drawn = drawn
         for w in self.week.winfo_children()[1:]:
             w.destroy()
-        week = [r for r in runs if time.time() - (r.get("started") or 0) < 7 * 86400]
         if not week:
             T.label(self.week, "No runs in the last 7 days.", fg=T.MUTED).grid(row=1, column=0, sticky="w")
         else:
@@ -662,5 +690,5 @@ class RunsPage:
                                 font=T.FONT_BOLD if c == 1 else T.FONT, cursor="hand2")
                 label.grid(row=r, column=c, sticky="w", padx=(0, 10), pady=2)
                 label.bind("<Button-1>", lambda e, rec=run: Summary(self.app, rec))
-        T.paragraph(self.last, "Click a run for what dropped.").grid(row=40, column=0, columnspan=6, sticky="ew",
+        T.paragraph(self.last, "Select a run to view its drops.").grid(row=40, column=0, columnspan=6, sticky="ew",
                                                                     pady=(8, 0))

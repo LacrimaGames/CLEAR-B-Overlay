@@ -43,7 +43,7 @@ POLL = 0.02
 VK_ESCAPE = 0x1B
 
 
-class Cancelled(S.Stop):
+class Cancelled(S.Cancelled):
     """Escape was pressed: stopped after the stack under way."""
 
 
@@ -206,7 +206,8 @@ def run(pid, items, storable, progress=None, stop=lambda: False, notify=None, na
 
 def summary(done, skipped):
     """What the button says when a run ends."""
-    text = f"Stored {done} stack{'s' if done != 1 else ''}" if done else "Nothing stored"
+    text = (f"Stored {done} stacks" if done != 1 else
+            f"Stored {done} stack") if done else "Nothing stored"
     if skipped:
         text += f"; skipped {', '.join(skipped[:2])}{'…' if len(skipped) > 2 else ''} (full?)"
     return text

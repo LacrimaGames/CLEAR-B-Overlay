@@ -1,6 +1,7 @@
 """Refresh speed (refresh.py): the three stops, the poll and cast loop following them, the round of
 reads spread one a poll, two clients not beginning their rounds in the same poll, and the
 conversation check on its own timer. No window is shown."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 from unittest import mock
@@ -16,7 +17,7 @@ class Speeds(unittest.TestCase):
 
     def test_normal_is_the_old_pace(self):
         self.assertEqual(R.apply("normal"), "normal")
-        self.assertEqual((R.get("poll_ms"), R.get("cast_ms"), R.get("read_every")), (A.POLL_MS, A.CAST_MS, O.READ_EVERY))
+        self.assertEqual((R.get("poll_ms"), R.get("cast_ms"), R.get("read_every")), (100, 33, O.READ_EVERY))      # (the pace before Refresh speed)
 
     def test_the_stops_go_from_slow_to_fast(self):
         for key in ("poll_ms", "cast_ms", "read_every", "talk_every"):

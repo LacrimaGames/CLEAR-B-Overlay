@@ -37,7 +37,6 @@ Reading only, it never clicks. Where things come from:
                 family levels lets you take
 """
 import ctypes
-import ctypes.wintypes as W
 import json
 import logging
 import os
@@ -46,7 +45,7 @@ import threading
 import time
 import tkinter as tk
 
-from . import equip as E, theme as T
+from . import equip as E, memscan as MS, theme as T
 from .storage import asset
 from .winutil import client_origin_and_size, overlay_style
 
@@ -162,7 +161,7 @@ def info(demon, levels, data):
     if need is None and not options:
         return title, [("Not in the game's Digitalize lists", "faint")]
     if levels is None:
-        lines.append(("Your Digitalize levels can't be read yet", "faint"))
+        lines.append(("Your Digitalize levels are not available yet.", "faint"))
     have = lambda f: levels.get(int(f), 0) if levels is not None else None
     mine = have(family)
     if levels is not None and fam is not None:
@@ -254,24 +253,13 @@ class Demons:
 
 # ------------------------------------------------------------------ your levels
 
-class _MBI(ctypes.Structure):
-    _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", W.DWORD),
-                ("PartitionId", W.WORD), ("RegionSize", ctypes.c_size_t), ("State", W.DWORD),
-                ("Protect", W.DWORD), ("Type", W.DWORD)]
 
 
 def find_records(pid):
     """The client's character records that have a progress object (BABEL's search), read-only
     through a handle of its own."""
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-    k32.VirtualQueryEx.restype = ctypes.c_size_t
-    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-    k32.ReadProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-                                      ctypes.POINTER(ctypes.c_size_t)]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    h = k32.OpenProcess(0x0010 | 0x0400, False, pid)       # PROCESS_VM_READ | PROCESS_QUERY_INFORMATION
+    k32 = MS.kernel32()
+    h = k32.OpenProcess(MS.PROCESS_VM_READ | MS.PROCESS_QUERY_INFORMATION, False, pid)
     if not h:
         return []
 
@@ -283,10 +271,8 @@ def find_records(pid):
 
     found, needle = [], struct.pack("<I", RECORD_VTABLE)
     try:
-        addr, mbi = 0x02000000, _MBI()
-        while addr < 0x7FFF0000 and k32.VirtualQueryEx(h, ctypes.c_void_p(addr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
-            base, size = mbi.BaseAddress or 0, mbi.RegionSize
-            if mbi.State == 0x1000 and mbi.Protect & 0x66 and not mbi.Protect & 0x100 and size < 0x10000000:
+        for base, size in MS.regions(k32, h, 0x02000000):
+            if size < 0x10000000:
                 for off in range(0, size, 1 << 22):
                     data = read(base + off, min(1 << 22, size - off))
                     if not data:
@@ -300,7 +286,6 @@ def find_records(pid):
                                 if head and struct.unpack("<I", head)[0] == PROGRESS_VTABLE:
                                     found.append(base + off + i)
                         i = data.find(needle, i + 1)
-            addr = base + size
     finally:
         k32.CloseHandle(h)
     return found
@@ -439,7 +424,7 @@ def time_lines(minutes, bowl_left, mitama, now_wall=None, gear=0, typed=False, m
         lines.append((f"Not counted: +{value}% ({condition})", "faint"))
     if bowl_left:
         ends = (time.time() if now_wall is None else now_wall) + bowl_left + 30      # (to the nearest minute)
-        lines.append((f"Beef Bowl +{BOWL}% · until {time.strftime('%H:%M', time.localtime(ends))}", "bowl"))
+        lines.append((f"Beef Bowl · +{BOWL}% · expires at {time.strftime('%H:%M', time.localtime(ends))}", "bowl"))
     else:
         lines.append(("Beef Bowl: off", "faint"))
     if minutes is not None:
@@ -483,8 +468,10 @@ class DigiInfo:
         gui = getattr(client, "gui", None)
         if gui is None:
             return
+        # (the levels' record is looked for - a search of all of the game's memory - only once a demon
+        # in the Digitalize window is pointed at: levels.get() below starts it; never for players
+        # who don't open the window)
         levels = self._levels()
-        levels.start()
         try:
             at = slot_at(gui)
             demon = entry = None
@@ -508,8 +495,9 @@ class DigiInfo:
             lines = lines + time_lines(time_minutes(data, demon["family"], levels.assists), bowl,
                                        demon.get("mitama", True), gear=gear, typed=typed, maybe=maybe)
         wx, wy, ww, wh = at[2]
-        ox, oy, _, _ = client_origin_and_size(client.hwnd)
-        self.show(demon["name"], left, mode(demon.get("mitama", True)), lines, ox + wx, oy + wy + wh, ww)
+        ox, oy, cw, ch = client_origin_and_size(client.hwnd)
+        self.show(demon["name"], left, mode(demon.get("mitama", True)), lines, ox + wx, oy + wy + wh, ww,
+                  bounds=(ox, oy, cw, ch))
 
     def _gear(self, now=None):
         """(the Digitalize Duration % the worn gear adds, whether it is the one typed in Settings,
@@ -551,9 +539,10 @@ class DigiInfo:
             self.fonts[key] = T.Font(family="Segoe UI", size=size, weight="bold" if bold else "normal")
         return self.fonts[key]
 
-    def show(self, name, left, mode_text, lines, x, y, width):
+    def show(self, name, left, mode_text, lines, x, y, width, bounds=None):
         """The panel at screen (x, y), `width` wide (the Digitalize window's): the demon on the
-        left (its name, then [(label, value)]), the Digitalize part on the right (the mode, lines)."""
+        left (its name, then [(label, value)]), the Digitalize part on the right (the mode, lines).
+        Kept inside `bounds` (the game window: whichever monitor it is on), else the main screen."""
         from .overlays import floating as F
         c = F.COLORS
         if self.top is None:
@@ -595,9 +584,11 @@ class DigiInfo:
                     label(row, words, colors.get(how, TIP_TEXT),
                           self._font(13, True) if how == "time" else self._font(9)).pack(side="left")
         self.top.update_idletasks()
-        sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
+        bx, by, bw, bh = bounds if bounds and bounds[2] > 0 and bounds[3] > 0 else \
+            (0, 0, self.top.winfo_screenwidth(), self.top.winfo_screenheight())
         tw, th = max(int(width), self.top.winfo_reqwidth()), self.top.winfo_reqheight()
-        self.top.geometry(f"{tw}x{th}+{int(max(0, min(x, sw - tw)))}+{int(max(0, min(y, sh - th)))}")
+        x, y = max(bx, min(x, bx + bw - tw)), max(by, min(y, by + bh - th))
+        self.top.geometry(f"{tw}x{th}+{int(x)}+{int(y)}")
         if not self.top.winfo_viewable():
             self.top.deiconify()
             overlay_style(self.top, click_through=True)
@@ -614,3 +605,9 @@ class DigiInfo:
             except tk.TclError:
                 pass
             self.top = None
+        if self.own is not None:             # (its own handle on the game's memory)
+            try:
+                self.own[0].close()
+            except Exception:
+                pass
+            self.own = None

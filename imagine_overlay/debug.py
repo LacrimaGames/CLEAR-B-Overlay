@@ -1,6 +1,6 @@
 """Debug reports: one zip a user can send in when something is wrong or missing.
 
-"Create debug dump and send it" (Settings tab; debug_wizard.py) and the offer made when the app stops with an
+"Create debug report" (Settings tab; debug_wizard.py) and the offer made when the app stops with an
 error write CLEAR-B-Overlay-debug-<date>-<time>.zip to the Desktop. It holds:
 
   problem.txt    the user's description of the problem, and which character it is about

@@ -33,12 +33,14 @@ REMINDER_AT, NOT_REMINDER_AT = 3, 6
 KINDS = ("list", "bar", "target", "party")
 # The made-up target's affinities: reflects Ice, weak to Fire and Expel.
 AFFINITIES = (AF.Affinity(7, 0, 1002), AF.Affinity(6, -50, 0), AF.Affinity(11, -25, 0))
-OFF = {"list": "The buff list is off (Enable my list of buffs).", "bar": "The rotation bar is off.",
-       "target": "The target overlay is off.", "party": "The party overlay is off (Enable party overlay)."}
-EMPTY = {"list": "No buffs to show: watch some with Choose buffs (Overlays, Buffs).",
-         "bar": "No buff on the rotation bar with these settings: short buffs, and those put there "
-                "with Where in Choose buffs, come here.",
-         "target": "Nothing to show.", "party": "No party buffs: tick some under Party in Choose buffs."}
+OFF = {"list": "The Buff List is disabled. Enable My List of Buffs to show it.", "bar": "The Rotation Bar is disabled.",
+       "target": "The Target overlay is disabled.", "party": ("The Party overlay is disabled. Enable Party Overlay to "
+                                                         "show it.")}
+EMPTY = {"list": "No buffs are being tracked. Select buffs under Overlays → Buffs → Choose Buffs.",
+         "bar": "No buffs are assigned to the Rotation Bar. Short-duration buffs and buffs assigned to the bar "
+                "under Where in Choose Buffs will appear here.",
+         "target": "Nothing to show.", "party": ("No party buffs are being tracked. Select buffs under Party in "
+                                                 "Choose Buffs.")}
 
 
 class _Durations:
@@ -204,7 +206,8 @@ class Previews:
         examples = tracked or [(i + 1, name, icon) for i, (name, icon) in
                                enumerate(zip(("Gambler's Ruin", "Tetrakarn", "Concentrate"), icons))]
         states = [(0.0, 90.0), (90.0 - elapsed % 60, 90.0), (max(0.1, 3.0 - elapsed % 3), 30.0)]
-        return [(n, name, icon, *states[i % len(states)], "A skill you track: ready again in the time shown.")
+        return [(n, name, icon, *states[i % len(states)], ("Tracked skill: the countdown shows when it will be "
+                                                           "ready again."))
                 for i, (n, name, icon) in enumerate(examples[:6])]
 
     def _debuffs(self):
@@ -219,7 +222,7 @@ class Previews:
         """Made-up switch skills that are on: (number, name, about, icon)."""
         icons = sorted(getattr(getattr(self.app, "icons", None), "skill_files", {}) or {})[:3] or [0, 0, 0]
         names = ("Radiant Hands", "Lord of Armor", "Fire Bullet")
-        return [(i + 1, name, "A switch skill: on until you switch it off.", icon)
+        return [(i + 1, name, "Switch skill: remains active until you switch it off.", icon)
                 for i, (name, icon) in enumerate(zip(names, icons))]
 
     def _say(self, c, text):

@@ -1,5 +1,6 @@
 """When a feature stops (problems.py): every stop says what went wrong and how to fix it, once per
 run, in a popup over the game."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import ast
 import pathlib
 import types
@@ -17,6 +18,16 @@ BY_CLASS = {"EquipInput": "gear", "equip_input": "gear", "EquipGame": "gear", "F
             "MixGame": "mixing", "TankGame": "store", "SafeInput": "repair", "SafeGame": "repair"}
 
 
+KINDS_OF_STOP = ("Stop", "UserMoved", "NoRoom", "NoThread")
+
+
+def _named(part):
+    """A part of an f-string: a text constant of safety.py's by its value (HANDOVER_TEXT), else "1"."""
+    name = getattr(getattr(part, "value", None), "id", None)
+    value = getattr(S, name, None) if name else None
+    return value if isinstance(value, str) else "1"
+
+
 def stops():
     """(feature, where, a sample of the message) of every Stop the features raise with a text."""
     out = []
@@ -31,9 +42,9 @@ def stops():
                     fn = child.exc.func
                     kind = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
                     arg = child.exc.args[0]
-                    if kind in ("Stop", "UserMoved", "NoRoom") and isinstance(arg, (ast.Constant, ast.JoinedStr)):
+                    if kind in KINDS_OF_STOP and isinstance(arg, (ast.Constant, ast.JoinedStr)):
                         text = str(arg.value) if isinstance(arg, ast.Constant) else "".join(
-                            str(v.value) if isinstance(v, ast.Constant) else "1" for v in arg.values)
+                            str(v.value) if isinstance(v, ast.Constant) else _named(v) for v in arg.values)
                         out.append((feature or BY_CLASS.get(here, "gear"), f"{name}:{child.lineno}", text))
                 walk(child, here)
         walk(tree, "")
@@ -51,10 +62,46 @@ class EveryStopExplained(unittest.TestCase):
             self.assertTrue(e.what and e.fix, where)
             self.assertNotIn("{", e.fix, where)
 
+    def test_every_refusal_says_a_safety_check_stopped_it(self):
+        # (the features pass on the text, not the Forbidden: its words alone must say so)
+        global KINDS_OF_STOP
+        real, KINDS_OF_STOP = KINDS_OF_STOP, ("Forbidden",)
+        try:
+            found = [(f, w, t) for f, w, t in stops() if not t.startswith("1 ")]   # (texts from a constant)
+        finally:
+            KINDS_OF_STOP = real
+        self.assertGreater(len(found), 40)
+        vague = [(where, text) for feature, where, text in found if P.explain(feature, text).kind == "other"]
+        self.assertEqual(vague, [], "refusals that read as an unexpected error: add them to problems.SAFETY_TEXT")
+
+    def test_stops_after_clicks_dont_say_nothing_was_clicked(self):
+        for feature, text in (("mixing", "the Split window shows a stack of 5, not the one of 20: not splitting"),
+                              ("mixing", "the total shows 900, expected 1000: not buying"),
+                              ("teleport", "the window's buttons aren't Cancel and Warp as expected: not warping")):
+            self.assertNotEqual(P.explain(feature, text).kind, "safety", text)
+
+    def test_the_teleporters_own_reasons(self):
+        cases = {"Set the key your Ariadne skill is on: Tools, Teleporter": "hotkey has not been configured",
+                 "no Ariadne's Thread in the inventory": "no Ariadne's Thread",
+                 "the Ariadne's Thread didn't open the destination list (has it expired?)": "may have expired",
+                 "pressing F2 didn't open the destination list (is the Ariadne skill on it?)": "Pressing F2",
+                 "the pointer isn't over the destination list: not scrolling": "pointer was not over"}
+        for text, said in cases.items():
+            self.assertIn(said, P.explain("teleport", text).what, text)
+
+    def test_the_gear_swappers_and_fixers_own_reasons(self):
+        self.assertIn("not opened in time", P.explain("gear", "the item depository wasn't opened").what)
+        self.assertIn("which depository boxes", P.explain("gear", "can't tell which boxes the game has").what)
+        self.assertIn("conversation", P.explain("gear", "still talking to the NPC (it's in your bag)").what)
+        e = P.explain("fixer", "A depository window’s title bar is obscured. Move the depository windows apart, "
+                               "then try again.")
+        self.assertIn("title bar", e.what)
+        self.assertIn("press Fix again", e.fix)
+
     def test_the_covered_title_bar(self):
         e = P.explain("gear", "not taken out: a window's title bar is covered: move the depository's windows apart")
         self.assertIn("title bar", e.what)
-        self.assertEqual(e.fix, "Drag that box (or your inventory) a little so the box's title bar is free, "
+        self.assertEqual(e.fix, "Move the box or your inventory slightly so the box’s title bar is visible, "
                                 "then click the set again.")
 
     def test_names_from_the_message(self):
@@ -71,7 +118,7 @@ class EveryStopExplained(unittest.TestCase):
 
     def test_refused_before_it_started(self):
         self.assertEqual(P.explain("teleport", "Wait for the gear swap to finish").fix,
-                         "Wait for it to finish, then click the place again.")
+                         "Wait for the current operation to finish, then click the place again.")
 
 
 class OnePopupPerRun(unittest.TestCase):
@@ -193,8 +240,7 @@ class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
         label, do = extra["action"]
         self.assertEqual(label, "Scan depository")
         self.assertEqual(args[3][0][0].fix, P.SCAN_FIX)
-        problems = P.Problems(types.SimpleNamespace())
-        problems.act(do)                                    # (pressed: the popup closes, the scan starts)
+        do()                                                # (pressed: the scan starts)
         self.assertEqual(scanned, [1])
 
     def test_the_other_fix_when_not_offered(self):

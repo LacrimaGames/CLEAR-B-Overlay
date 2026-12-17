@@ -1,4 +1,5 @@
 """Auto mixing: its safety wrappers (safety.MixGame, MixInput), its recipes, and its tab."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import json
 import os
 import sys
@@ -6,6 +7,7 @@ import tempfile
 import threading
 import tkinter as tk
 import unittest
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -82,7 +84,12 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         kids = {100: [101], 101: [102], 200: [201], 300: [301], 400: [401], 500: [501]}
         numbers = {7: 100, S.INVENTORY_WINDOW: 200, 56: 500}     # the mix window has some number
         classes = {100: S.MIX_CLASSES[S.MIX_WINDOW], 300: S.VENDOR_CLASS, 400: S.AMOUNT_CLASS}
-        state = {"amount item": S.TAURINE, "hovered": None}
+        state = {"amount item": S.TAURINE, "hovered": None, "buy list": True,
+                 "amount buttons": S.RESTOCK_BUTTONS}
+        for name, fake in (("is_buy_list", lambda g, gui, w: state["buy list"] and w == 300),
+                           ("captions_in", lambda g, gui, w: state["amount buttons"] if w == 400 else ())):
+            self.addCleanup(setattr, S, name, getattr(S, name))
+            setattr(S, name, fake)
 
         class Memory:
             def u32(self, at):
@@ -148,6 +155,16 @@ class MixingNeverDropsOrSells(unittest.TestCase):
                 inp.click_control(301, what="x", inside=("trade", 300))
             with self.assertRaises(S.Forbidden):        # a control outside the window
                 inp.click_control(401, what="x", inside=("vendor", 300))
+            state["amount buttons"] = ("Use", "Close")   # an amount window of something else
+            with self.assertRaises(S.Forbidden):
+                inp.click_control(401, what="a key", inside=("amount", 400))
+            state["amount buttons"] = S.RESTOCK_BUTTONS
+            state["buy list"] = False                   # the vendor window isn't a Buy list (any more)
+            with self.assertRaises(S.Forbidden):
+                inp.click_control(301, what="an entry", inside=("vendor", 300))
+            with self.assertRaises(S.Forbidden):        # nor the amount window opened from it
+                inp.click_control(401, what="a key", inside=("amount", 400))
+            state["buy list"] = True
             state["amount item"] = 152                  # the amount window shows another item
             with self.assertRaises(S.Forbidden):
                 inp.click_control(401, what="Buy", inside=("amount", 400))
@@ -236,7 +253,7 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         inp.top = top
         return inp, state, clicked, buttons
 
-    def test_in_the_inventory_only_select_split_and_close(self):
+    def test_in_the_inventory_only_select_and_split(self):
         S = self.S
         inp, state, clicked, buttons = self._inventory_fixture()
         split = buttons[S.SPLIT_AT]
@@ -248,8 +265,9 @@ class MixingNeverDropsOrSells(unittest.TestCase):
         state["greyed"].discard(split)                                  # now it is
         self.assertTrue(inp.split_ready())
         inp.press_split()
-        inp.close_inventory()
-        self.assertEqual(clicked, [710, split, buttons[S.CLOSE_AT]])
+        with self.assertRaises(S.Forbidden):                            # (no feature closes it: not allowed)
+            inp.close_inventory()
+        self.assertEqual(clicked, [710, split])
         self.assertNotIn(buttons[S.DROP_AT], clicked)
         with self.assertRaises(S.Forbidden):        # selected already: clicking it again would use it
             inp.select_stack(0, 152)
@@ -268,7 +286,7 @@ class MixingNeverDropsOrSells(unittest.TestCase):
                 inp.click_control(710, what="x", inside=S.MIX_WINDOW)
         finally:
             S.shown = shown
-        self.assertEqual(len(clicked), 4)
+        self.assertEqual(len(clicked), 3)                               # (select, Split, select again)
 
     def test_the_inventorys_item_mix_button(self):
         S = self.S
@@ -287,9 +305,8 @@ class MixingNeverDropsOrSells(unittest.TestCase):
                        (35, 63, 49, 42, 63),            # a button missing
                        (35, 63, 49, 42, 42, 63, 49)):   # one more
             inp, state, clicked, buttons = self._inventory_fixture(widths)
-            for press in (inp.press_split, inp.close_inventory):
-                with self.assertRaises(S.Forbidden, msg=widths):
-                    press()
+            with self.assertRaises(S.Forbidden, msg=widths):
+                inp.press_split()
             self.assertEqual(clicked, [])
         inp, state, clicked, buttons = self._inventory_fixture((63, 63, 49, 42, 63, 49))
         inp.press_split()                               # the first button's text depends on the item
@@ -498,8 +515,6 @@ class Recipes(unittest.TestCase):
                 if what in ("split it", "Cancel"):
                     state["window"] = None
 
-            def close_inventory(self):
-                steps.append(("close",))
 
         class Reads:
             def inventory_control(self):
@@ -888,7 +903,7 @@ class MixingTab(unittest.TestCase):
         w.same.set(True)
         w.show_slots_now()
         self.assertIn("slot 1", w.steps.cget("text"))
-        self.assertIn("two slots free", w.steps.cget("text"))
+        self.assertIn("Leave two free slots", w.steps.cget("text"))
         self.assertTrue(w.picture.find_all())
         self.assertEqual(len(w.slots.winfo_children()), 3)                   # slot 1, S, +
         w.destroy()

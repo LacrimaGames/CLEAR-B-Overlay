@@ -44,7 +44,7 @@ def main():
             for name in files:
                 full = os.path.join(base, name)
                 z.write(full, os.path.relpath(full, DIST))
-    print(f"\nBuilt {folder}\{APP_NAME}.exe\nZip:  {zip_path}")
+    print(f"\nBuilt {os.path.join(folder, APP_NAME + '.exe')}\nZip:  {zip_path}")
     shutil.rmtree(os.path.join(BUILD, "work-restock"), ignore_errors=True)
 
 

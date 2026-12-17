@@ -32,6 +32,11 @@ class RanOut(Stop):
     """An ingredient ran out: the normal end of a run."""
 
 
+class StopAsked(Stop):
+    """Stop (or Escape) pressed while it bought Taurine Drinks or split a stack: those can take a
+    while, so they stop at their next wait (a mix itself still finishes first)."""
+
+
 def item_name(item):
     return routines.ITEM_NAMES.get(str(item), f"item {item}")
 
@@ -169,6 +174,8 @@ class Mixer:
         self.recipe = BUILT_IN["Orb of Swiftness"]
         self._numbers = {}           # auto mixing's windows: {class: control number}
         self._shown_numbers = {}     # the vendor's and the Split window: {class: number}
+        self.stop = None             # the run's Stop (threading.Event); honoured while `stoppable`
+        self.stoppable = False       # buying or splitting: a Stop ends it at its next wait
 
     # -------------------------------------------------------------- reading the GUI
     def describe(self, obj):
@@ -257,6 +264,9 @@ class Mixer:
     def until(self, cond, what, timeout=TIMEOUT):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
+            stop = self.__dict__.get("stop")
+            if self.__dict__.get("stoppable") and stop is not None and stop.is_set():
+                raise StopAsked("stopped by you")
             r = cond()
             if r:
                 return r
@@ -410,7 +420,14 @@ class Mixer:
     def split(self, slot, amount):
         """Split `amount` off the stack in `slot` with the inventory's Split: the new stack goes to
         the first free slot. Checks the Split window shows that stack and the amount before
-        confirming, and the inventory after it."""
+        confirming, and the inventory after it. A Stop ends it at its next wait (stoppable)."""
+        self.stoppable = True
+        try:
+            return self._split(slot, amount)
+        finally:
+            self.stoppable = False
+
+    def _split(self, slot, amount):
         before = dict(self.g.inventory_slots())
         item, have = before[slot]
         if not 0 < amount < have:
@@ -588,7 +605,15 @@ class Mixer:
 
     def buy_taurine(self, n):
         """Buy n Taurine Drinks (in parts of up to 4000), checking the item, unit price, amount and
-        total before every Buy, and the inventory and wallet after it."""
+        total before every Buy, and the inventory and wallet after it. A Stop ends it at its next
+        wait (stoppable: before a Buy is confirmed, nothing is bought)."""
+        self.stoppable = True
+        try:
+            return self._buy_taurine(n)
+        finally:
+            self.stoppable = False
+
+    def _buy_taurine(self, n):
         while n > 0:
             part = min(n, MAX_PER_BUY)
             win = self.open_vendor()
@@ -633,8 +658,7 @@ class Mixer:
             if wallet < part * unit:
                 self.cancel(amount)
                 raise Stop(f"not enough macca for {part} Taurine Drinks")
-            buy = min(self.kids(amount, BUTTON_CLASS), key=lambda o: self.pos(o)[0])
-            self.input().click_control(buy, what=f"Buy {part} Taurine Drinks", inside=("amount", amount))
+            self.input().press_confirm(amount, what=f"Buy {part} Taurine Drinks")
             self.until(lambda: self.count(TAURINE) >= have + part, f"{part} Taurine Drinks to arrive")
             spent = wallet - self.wallet()
             log.info("bought %d Taurine Drinks", part)
@@ -661,6 +685,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
     first_ingredient_left, result_count) is called after every mix. Returns (mixes done, why it
     stopped)."""
     m = Mixer(g, notify)
+    m.stop = stop
     m.recipe = RECIPES[recipe]
     result = m.recipe[1]
     done, t0 = 0, time.monotonic()
@@ -698,6 +723,8 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
                 progress(done, left, made())
     except RanOut as e:                 # the normal end
         why = str(e)
+    except StopAsked:
+        why = "stopped by you"
     except Stop as e:
         why = Stopped(str(e))
         log.warning("stopped: %s", why)
@@ -705,7 +732,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
     return done, why
 
 
-def learn(g, na, nb, notify=None, same=False):
+def learn(g, na, nb, notify=None, same=False, stop=None):
     """Mix the items in inventory slots 1 and 2 ONCE, to find out what they make.
 
     na, nb: how many of slot 1's and slot 2's item one mix takes (as the player says). same=True:
@@ -713,6 +740,7 @@ def learn(g, na, nb, notify=None, same=False):
     dict(name, a, na, b, nb, result, made) with what the mix really used and made; raises Stop if
     the slots are empty, hold too few, or the mix gives nothing new."""
     m = Mixer(g, notify)
+    m.stop = stop                       # (a split before the test mix: Escape ends it)
     slots = g.inventory_slots()
     second = 1
     if same:

@@ -17,6 +17,7 @@ from tkinter import ttk
 
 from . import theme as T
 from .overlays import placing as PL
+from . import plugins as PG
 from .overlays.floating import COLORS
 from .winutil import client_origin_and_size, on_screen, wine_mode
 
@@ -82,10 +83,11 @@ def pieces_of(overlay):
     """[(key, name, part)]: the overlays of `overlay` that can be moved (enabled, and not tied to
     the game's own windows)."""
     s = overlay.settings()
-    out = [(LIST, "Buff list", overlay)] if s.get("list_enabled", True) else []
+    app = getattr(overlay, "app", None)
+    out = [(LIST, "Buff list", overlay)] if s.get("list_enabled", True) and PG.on(app, "combat") else []
     for part in overlay.floating:
-        if not part.enabled():
-            continue
+        if not part.enabled() or not PG.kind_on(app, getattr(part, "kind", "")):
+            continue               # (its plugin off: plugins.py)
         if getattr(part, "beside", lambda: False)():
             continue               # (the party beside the game's party list goes where that list is)
         out.append((part.position_key, part.title.split(": ")[-1].capitalize(), part))
@@ -150,10 +152,12 @@ class Arranger:
         ttk.Button(head, text="Usual places", style="Small.TButton",
                    command=self.usual_places).pack(side="right", padx=(0, 6))
         cw, ch = self.size
-        about = (f"Drag them where you want them on the game window ({cw} × {ch}), then Save. "
+        about = (f"Drag the overlays into position on the game window ({cw} × {ch}), then select Save."
                  if self.known else
-                 f"The game window hasn't been seen yet: this is the game's usual size ({cw} × {ch}). ")
-        T.paragraph(frame, about + "They show in the game as placed here. Nothing here touches the game.",
+                 (f"The game window has not been detected yet. The preview uses the game’s default size ({cw} × "
+                  f"{ch})."))
+        T.paragraph(frame, about + ("The overlays will appear in-game at the positions shown here. This preview "
+                                    "does not interact with the game."),
                     bg=T.BG, fg=T.MUTED).pack(fill="x", pady=(2, 8))
         self._build_stand_in(frame)
         self._fill()

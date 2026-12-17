@@ -1,5 +1,6 @@
 """The dashboard's Demon layouts (layouts.py, art.py, dashboard.py) and the posed picture
 (portrait.Watcher, picture_button.py). No window is shown: Tk roots stay withdrawn."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import shutil
 import struct

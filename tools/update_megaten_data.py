@@ -9,6 +9,9 @@ what CLEAR-B Overlay uses in assets/megaten:
                        demons needs; the special demons any one of a few family levels lets you take
   digi-gear.json       the gear that adds Digitalize Duration: by item (its characteristics, its
                        appearance bonus), the sets, and the tarots and soul stones (by enchant number)
+  enchants.json        every tarot and soul stone by the enchant number an item record holds: its word
+                       in a piece's name, the slot a soul stone is for, and its effects in the game's
+                       own words (BABEL's enchant table, enchants-game.tsv)
   fusion.json          the fusion rules (its Fusion Planner's fusion-data.json, without the tri-fusion
                        tables and the pictures): the demons (number, name, race, family, level,
                        alignment, base form, flags, Mitama form), the race chart, the elementals' and
@@ -168,6 +171,53 @@ def trim_digi_gear(gear_db, enchants_tsv):
     return {"special": special, "appearance": appearance, "sets": sets, "enchants": enchants}
 
 
+ENCHANT_TEXT = 9                # enchants-game.tsv: the column of the game's own text (" / " between lines)
+SLOT_LINE = re.compile(r"^-\s*(.+?)\s*-$")
+GOES_ON = re.compile(r"(,|\b(and|or|with|the|of|to|by|for|a|an|is|are|in|on|at|from|while|when))$", re.I)
+CONDITION = re.compile(r"^(When|If|While|Against|For every)\b")
+
+
+def _joined(lines):
+    """The game's lines with a sentence broken over two put back together (the next one starts in
+    lower case, or this one ends on a comma or a word like "and")."""
+    out = []
+    for x in lines:
+        unfinished = bool(out) and bool(out[-1]) and CONDITION.match(out[-1]) is not None \
+            and not out[-1].endswith((":", ".", ",")) and not re.search(r"\d", out[-1]) \
+            and not CONDITION.match(x or "")         # (a condition broken over two lines: "... of the Great")
+        if out and x and out[-1] and not out[-1].endswith(":") and (x[0].islower() or GOES_ON.search(out[-1])
+                                                                     or unfinished):
+            out[-1] = out[-1] + " " + x
+        else:
+            out.append(x)
+    return out
+
+
+def trim_enchants(enchants_tsv):
+    """{"t<number>" / "s<number>": {"w": its word in a piece's name, "for": the slot a soul stone
+    goes on ("Ring"; or absent), "e": [its effects, a line each, in the game's words; "If Player is
+    LAW:" heads the lines under it]}} of every tarot and soul stone, by the enchant number an item
+    record holds (equip.py, analyze.py). One with no text is left out."""
+    out = {}
+    for line in enchants_tsv.splitlines():
+        cols = line.split("\t")
+        if len(cols) <= ENCHANT_TEXT or not cols[0].isdigit() or cols[3] not in ("tarot", "soul"):
+            continue
+        lines = [x.strip() for x in cols[ENCHANT_TEXT].split(" / ")]
+        entry = {"w": cols[4].strip().lstrip("@").strip()}
+        if lines and SLOT_LINE.match(lines[0]):
+            entry["for"] = SLOT_LINE.match(lines.pop(0)).group(1)
+        effects = []
+        for x in _joined(lines):
+            if x and not (effects and effects[-1] == x):
+                effects.append(x)
+        if not effects or effects == ["does nothing, silly!"]:
+            continue
+        entry["e"] = effects
+        out[("t" if cols[3] == "tarot" else "s") + cols[0]] = entry
+    return out
+
+
 def trim_fusion(data):
     """The fusion rules fusion.py uses: the demons without their pictures, the plugins' names."""
     keep = ("races", "families", "raceOrder", "raceMap", "elemAdjust", "elemMitama", "elementals", "mitamas",
@@ -239,8 +289,10 @@ def main():
     digitalize = trim_digitalize(json.loads(raw["digi-planner.json"]))
     digi_gear = trim_digi_gear(json.loads(raw["gear-db.json"]), raw["enchants-game.tsv"].decode("utf-8"))
     fusion = trim_fusion(json.loads(raw["fusion-data.json"]))
+    enchants = trim_enchants(raw["enchants-game.tsv"].decode("utf-8"))
     for name, value in (("dungeons.json", dungeons), ("dungeon-guides.json", guides), ("quest-guide.json", quests),
-                        ("digitalize.json", digitalize), ("digi-gear.json", digi_gear), ("fusion.json", fusion)):
+                        ("digitalize.json", digitalize), ("digi-gear.json", digi_gear), ("fusion.json", fusion),
+                        ("enchants.json", enchants)):
         with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
             json.dump(value, f, ensure_ascii=False, separators=(",", ":"))
         print(f"kept {name}: {os.path.getsize(os.path.join(OUT, name)):,} bytes")

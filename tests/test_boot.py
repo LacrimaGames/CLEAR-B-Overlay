@@ -1,4 +1,5 @@
 """At start the overlays wait, with a loading message over the game, until their first reads worked."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 
@@ -50,6 +51,7 @@ class AfterReentering(unittest.TestCase):
         o.client.reads = types.SimpleNamespace(me=lambda: who["me"])
         o.client.prices = types.SimpleNamespace(post=post)
         o.client.label = lambda: "Hero"
+        o.depository_used = lambda: True
         o.booted, o.boot_at, o.me, o.reentered = True, 5.0, None, False
         OV.BuffOverlay.check_reentry(o)                       # (the entity number first read)
         return o, who

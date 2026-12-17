@@ -1,9 +1,30 @@
 """Quick equip: reading the worn gear, the plan, and what its safety wrappers refuse."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import struct
 import types
 import unittest
 
 from imagine_overlay import equip as E, safety as S
+import calm_game
+from imagine_overlay import equip as _E, safety as _S
+
+# The fakes here never show some steps done, so the real timeouts would only be waited out:
+# shorter ones for these tests (each still many of the fakes' answers long), put back after.
+SHORT_WAITS = ((_E, "STEP_WAIT", 0.4), (_S, "HOVER_WAIT", 0.2))
+
+
+def setUpModule():
+    calm_game.setUpModule()
+    global _kept
+    _kept = [(module, name, getattr(module, name)) for module, name, _ in SHORT_WAITS]
+    for module, name, value in SHORT_WAITS:
+        setattr(module, name, value)
+
+
+def tearDownModule():
+    for module, name, value in _kept:
+        setattr(module, name, value)
+    calm_game.tearDownModule()
 
 NAMES = {}
 
@@ -220,7 +241,8 @@ class PlayersMouse(unittest.TestCase):
         def stop():
             stopped["n"] += 1
             return stopped["n"] > 3
-        S.hands_off(stop=stop, still=5, most=30)                # (returns: run's step() cancels)
+        with self.assertRaises(S.Cancelled):                    # (cancelled: nothing more is clicked)
+            S.hands_off(stop=stop, still=5, most=30)
         self.assertGreater(stopped["n"], 3)
 
     def test_too_long_stops(self):
@@ -529,8 +551,12 @@ class Wrappers(unittest.TestCase):
         m._cells = lambda w: cells
         m._slot_of = lambda c: c % 1000                       # (cells 1000+i, 8000+i: slot i)
         m._in_inventory = lambda: state["over"] not in cells
-        m._glide = lambda control: m._over(control, "")      # (never the real pointer in a test)
+        def glide(control):                                   # (never the real pointer in a test)
+            m._inp.hover_control(control, what="")
+            return m._hovering(control)
+        m._glide = glide
         m._pointer_on = lambda control, margin=4: state["over"] == control
+        m._over_window = lambda w: (w == box_window) == (state["over"] in cells)   # (the let-go's window)
         real = S._left_button
         S._left_button = lambda down: presses.append(down)
         self.addCleanup(setattr, S, "_left_button", real)

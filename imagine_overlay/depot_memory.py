@@ -76,5 +76,6 @@ def age(at, now=None):
     for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
         if seconds >= size:
             n = int(seconds // size)
-            return f"{n} {unit}{'s' if n != 1 else ''} ago"
+            return (f"{n} {unit}s ago" if n != 1 else
+                    f"{n} {unit} ago")
     return "just now"

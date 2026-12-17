@@ -1,6 +1,7 @@
 """Store in Tank (tank_items.py, tank_store.py, store_button.py, safety.TankGame): the list of
 storable items, the bag's lines, the guard on every double click, the store loop on a fake game,
 and the ticks kept per character. No window is shown."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import importlib
 import time
 import tkinter as tk
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from imagine_overlay import tank_items as TI
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 
 def bundle_installed():

@@ -141,14 +141,15 @@ def fix(inp, rows, progress=lambda text: None, stop=lambda: False):
 def summary(report):
     """(one line for the page, failed?)"""
     if not report:
-        return "Nothing to fix: give a box a name first.", False
+        return "Nothing to fix. Enter a name for at least one box first.", False
     ended = next((why for i, why in report if i is None), None)
     fixed = sum(1 for i, why in report if i is not None and why.endswith("fixed"))
     right = sum(1 for i, why in report if i is not None and why == "already right")
     failed = [(i, why) for i, why in report if i is not None and not why.endswith("fixed") and why != "already right"]
     parts = []
     if fixed:
-        parts.append(f"Fixed {fixed} box{'es' if fixed != 1 else ''}")
+        parts.append((f"Fixed {fixed} boxes" if fixed != 1 else
+                      f"Fixed {fixed} box"))
     if right:
         parts.append(f"{right} already right")
     text = ", ".join(parts) or "Nothing fixed"

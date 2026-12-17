@@ -1,4 +1,5 @@
 """The app's own hotkeys (hotkeys.py) and what they do (app.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 

@@ -4,6 +4,7 @@ out of boxes (what was worn there went into the box) and then couldn't put any o
 were left empty. Their downloads from the price site failed with "certificate has expired",
 the site's certificate being fine. Their gear sets bar, switched off from its own ⚙, couldn't be
 switched on again. A box whose name wasn't known was looked for as "Box 8"."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import sys
 import types

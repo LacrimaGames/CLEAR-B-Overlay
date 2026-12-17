@@ -1,6 +1,7 @@
 """The gear sets bar's ⚙ panel, end to end: Create quick set, renaming, icons, Overwrite, Delete,
 with the Gear Swapper page's own set functions (sets_of, save_worn, delete_set) behind it; the
 game's reads and the settings file are faked."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import tkinter as tk
 import types
@@ -260,7 +261,7 @@ class Panel(unittest.TestCase):
         self.page._read = self.game.read
         self.button("Create quick set").invoke()
         self.assertEqual(self.sets(), [])
-        self.assertIn("aren't wearing", self.said()[0])
+        self.assertIn("no gear equipped", self.said()[0])
 
     def test_every_change_is_saved(self):
         self.make()

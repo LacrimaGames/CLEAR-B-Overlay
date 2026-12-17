@@ -22,8 +22,8 @@ PYTHON = (3, 14)
 API_VERSION = 1
 
 if sys.version_info[:2] != PYTHON:
-    raise RuntimeError(f"needs Python {PYTHON[0]}.{PYTHON[1]} (the IMAGINATION bundle is built for it), "
-                       f"not {sys.version_info[0]}.{sys.version_info[1]}")
+    raise RuntimeError(f"Requires Python {PYTHON[0]}.{PYTHON[1]} (the IMAGINATION bundle was built for this "
+                       f"version); found {sys.version_info[0]}.{sys.version_info[1]}.")
 
 # IMAGINATION's user directory: its own override, else %LOCALAPPDATA%\IMAGINATION.
 IMAGINATION_DIR = os.environ.get("IMAGINATION_USER_DIRECTORY") or os.path.join(
@@ -38,19 +38,21 @@ def _bundle_path():
         with open(catalog, encoding="utf-8") as f:
             sha256 = json.load(f)["bundle"]
     except FileNotFoundError:
-        raise RuntimeError("IMAGINATION's bot bundle is not installed; run IMAGINATION once") from None
+        raise RuntimeError("IMAGINATION’s bot bundle is not installed. Launch IMAGINATION once to install it.") from None
     except (ValueError, KeyError, TypeError) as e:
-        raise RuntimeError(f"can't read IMAGINATION's catalog {catalog}: {e}") from None
+        raise RuntimeError(f"Could not read IMAGINATION’s catalog {catalog}: {e}") from None
     if not (isinstance(sha256, str) and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)):
-        raise RuntimeError(f"IMAGINATION's catalog {catalog} names no valid bundle")
+        raise RuntimeError(f"IMAGINATION’s catalog {catalog} does not reference a valid bundle")
     path = os.path.join(RESOURCES, "bundles", sha256 + ".pyd")
     try:
         with open(path, "rb") as f:
             actual = hashlib.sha256(f.read()).hexdigest()
     except FileNotFoundError:
-        raise RuntimeError("the bot bundle IMAGINATION names is not installed; run IMAGINATION once") from None
+        raise RuntimeError(("The bot bundle referenced by IMAGINATION is not installed. Launch IMAGINATION once "
+                            "to install it.")) from None
     if actual != sha256:
-        raise RuntimeError(f"{path} does not match IMAGINATION's catalog (sha256 {actual}); not loading it")
+        raise RuntimeError((f"{path} does not match IMAGINATION’s catalog (SHA-256: {actual}). The bundle will not "
+                            "be loaded."))
     return path
 
 
@@ -71,5 +73,5 @@ game = sys.modules["game"]          # Game(pid): high-level actions
 routines = sys.modules["routines"]  # macca_held, item_name, ...
 
 if bundle.API_VERSION != API_VERSION:
-    raise RuntimeError(f"IMAGINATION's bundle has API version {bundle.API_VERSION}; "
-                       f"this program was written for {API_VERSION}")
+    raise RuntimeError(f"IMAGINATION’s bundle uses API version {bundle.API_VERSION}; this program requires "
+                       f"version {API_VERSION}.")

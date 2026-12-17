@@ -1,6 +1,6 @@
 """The "Store in Tank" button under one client's inventory, and its list to tick.
 
-While the inventory is open (and Tools, Material Tank Lookup, 'Enable "Store all Tank" Button'
+While the inventory is open (and Tools, Material Tank Lookup, 'Enable "Store in Tank" Button'
 is on), a button in the overlays' look (floating.COLORS: their own, or the Dashboard theme's)
 sits under it: "Store in Tank (5)", the number being the bag's stacks the Material Tank takes (tank_items.py). A click opens a small
 list: every such item once, with how many and in how many stacks, ticked or not as this
@@ -276,7 +276,7 @@ class StoreButton:
             return
         self.read_bag()
         if not self.lines:
-            self.say("Nothing in your bag the Material Tank takes", result=True)
+            self.say("No inventory items can be stored in the Material Tank.", result=True)
             return
         self.list = StoreList(self, self.lines)
 
@@ -316,10 +316,12 @@ class StoreButton:
         pressed = {"escape": False}
         done = {"n": 0}
 
+        stopping = self.stopping = threading.Event()   # (set by stop_run: the item-loss guard)
+
         def stop():
             if not pressed["escape"] and TS.escape_pressed():
                 pressed["escape"] = True
-            return pressed["escape"] or getattr(self.app, "closing", False)
+            return pressed["escape"] or stopping.is_set() or getattr(self.app, "closing", False)
 
         def progress(n, total, name):
             done["n"] = n
@@ -329,9 +331,10 @@ class StoreButton:
                                      notify=lambda text: send(("say", text)), name_of=self.name_of)
             log.info("%s: Store in tank: %s stack(s) stored, skipped %s", self.client.label(), stored, skipped)
             send(("done", TS.summary(stored, skipped)))
-        except TS.Cancelled:
+        except S.Cancelled:                    # (Escape; or while it waited for the mouse)
             log.info("%s: Store in tank stopped (Escape) after %s stack(s)", self.client.label(), done["n"])
-            send(("done", f"Stopped (Escape) after {done['n']} stack{'s' if done['n'] != 1 else ''}"))
+            send(("done", (f"Stopped (Escape) after {done['n']} stacks" if done['n'] != 1 else
+                           f"Stopped (Escape) after {done['n']} stack")))
         except S.Stop as e:
             log.error("%s: Store in tank stopped: %s", self.client.label(), e)
             send(("done", f"Stopped: {e}", str(e)))          # (and what went wrong: a popup)
@@ -357,6 +360,13 @@ class StoreButton:
                 self.draw()
                 if len(data) > 1 and getattr(self.app, "problems", None) is not None:
                     self.app.problems.show("store", self.client, [data[1]])
+
+
+def stop_run(button):
+    """Stop `button`'s (a StoreButton's) run under way, before its next stack."""
+    stopping = getattr(button, "stopping", None)
+    if stopping is not None:
+        stopping.set()
 
 
 class StoreList:
@@ -419,7 +429,7 @@ class StoreList:
                 row=i % PER_COLUMN, column=i // PER_COLUMN, sticky="w", padx=(0, 18), pady=1)
         foot = tk.Frame(win, bg=T.CARD)
         foot.pack(fill="x", padx=14, pady=(10, 12))
-        T.label(foot, "Keep the mouse still; Escape stops it", fg=T.FAINT, font=T.FONT_SMALL).pack(side="left")
+        T.label(foot, "Do not move the mouse while this runs. Press Escape to stop.", fg=T.FAINT, font=T.FONT_SMALL).pack(side="left")
         self.go = ttk.Button(foot, text="Store", style="Accent.TButton", command=self.store)
         self.go.pack(side="right")
         ttk.Button(foot, text="Cancel", style="Ghost.TButton", command=self.cancel).pack(side="right", padx=(0, 6))

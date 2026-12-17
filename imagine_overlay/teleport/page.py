@@ -117,12 +117,11 @@ class TeleportPage:
 
         self.frame, content = T.scrolled(parent)
         body = app._section(content, "Teleport hotbar",
-                            "Buttons over the game for the places you warp to most. A click opens the Ariadne's "
-                            "Thread's destination list, picks the place and presses Warp. It only clicks inside "
-                            "the Choose Destination window (and the skill hotbar's ▲ ▼, if you name the page "
-                            "below), the only item it ever uses is an Ariadne's Thread, "
-                            "and the only key it presses is the one you name below. Hands off for the second it "
-                            "takes.")
+                            "Adds in-game buttons for your most-used destinations. Selecting a button opens the "
+                            "Ariadne’s Thread destination list, chooses the location, and presses Warp. The "
+                            "automation only clicks inside the Choose Destination window and, if configured, the "
+                            "skill hotbar arrows (▲ ▼). It only uses an Ariadne’s Thread and only presses the "
+                            "key you configure below. Keep your hands off the mouse while it runs.")
         self.v_enabled = tk.BooleanVar()
         ttk.Checkbutton(body, text="Enable teleport hotbar", style="Card.TCheckbutton", variable=self.v_enabled,
                         command=self.save).grid(row=2, column=0, columnspan=4, sticky="w", pady=3)
@@ -151,10 +150,10 @@ class TeleportPage:
         body.columnconfigure(3, weight=1)
 
         groups_body = app._section(content, "Teleport groups",
-                                   "Sort your places into groups: each group is a bar of its own over the game, "
-                                   "with a name and/or an icon in its header instead of TELEPORT, its pictures in "
-                                   "one row or one column. Places in no group stay on the Teleport bar. For this "
-                                   "character.")
+                                   "Organize destinations into groups. Each group gets its own in-game bar, with "
+                                   "a custom name and/or icon in the header instead of TELEPORT. Destination "
+                                   "icons can be arranged in a row or column. Ungrouped destinations remain on "
+                                   "the Teleport bar. Applies to this character.")
         self.v_grouped = tk.BooleanVar()
         ttk.Checkbutton(groups_body, text="Group my places", style="Card.TCheckbutton", variable=self.v_grouped,
                         command=self.toggle_groups).grid(row=2, column=0, sticky="w", pady=3)
@@ -166,17 +165,18 @@ class TeleportPage:
             b = ttk.Button(buttons, text=text, style="Small.TButton", command=command)
             b.pack(side="left", padx=(0, 6))
             self.group_buttons.append(b)
-        T.paragraph(groups_body, "Edit group and Delete group act on the group picked in the list below (or the "
-                                 "group of the place picked). Drag a place in that list onto a group, or onto "
-                                 "\"Teleport (no group)\", to move it there.", fg=T.FAINT,
+        T.paragraph(groups_body, "Edit Group and Delete Group apply to the group selected in the list below, or "
+                                 "to the group containing the selected destination. Drag a destination onto a "
+                                 "group (or onto “Teleport (no group)”) to move it.", fg=T.FAINT,
                     font=T.FONT_SMALL).grid(row=4, column=0, sticky="ew", pady=(4, 0))
         groups_body.columnconfigure(0, weight=1)
 
         body = app._section(content, "Places on the hotbar",
-                            "Pick a place on the left and Add it (or double-click it). The hotbar shows them in "
-                            "this order, with a picture for the places most people go to. The list on the left "
-                            "is this character's own once it has opened the Ariadne's Thread with the app; "
-                            "before that, the whole list.")
+                            "Select a destination on the left and choose Add, or double-click it. Destinations "
+                            "appear on the hotbar in this order, using default icons for popular locations. Once "
+                            "this character opens an Ariadne’s Thread with the app, the list is limited to "
+                            "destinations unlocked by this character; until then, the full destination list is "
+                            "shown.")
         left = tk.Frame(body, bg=T.CARD)
         left.grid(row=2, column=0, sticky="nsew")
         self.source = T.label(left, "", fg=T.MUTED, font=T.FONT_SMALL)
@@ -266,7 +266,10 @@ class TeleportPage:
             return self.stop_listening()
         self.key_button.configure(text="Cancel")
         self.key_label.configure(text="press it…")
-        self.status.configure(text="Press the key your Ariadne skill is on (Escape: cancel).", fg=T.TEXT)
+        self.status.configure(text="Press the key assigned to your Ariadne skill (Esc to cancel).", fg=T.TEXT)
+        stop_other = getattr(self.app, "_stop_hotkey_listening", None)
+        if stop_other is not None:
+            stop_other()                          # (the Hotkeys tab's Set: the same binding, one at a time)
         self.listening = self.app.root.bind_all("<KeyPress>", self._pressed, add="+")
         # Tk has its own F10 binding (Windows' menu key), which would win over <KeyPress>: F10
         # comes here too while listening, and gets Tk's back afterwards
@@ -293,8 +296,8 @@ class TeleportPage:
         system_key = e.keysym == "F10"      # (Windows reports F10 as a system key, like Alt+something)
         if not system_key and (e.state & 0x0001 and not e.keysym.isalpha() or e.state & 0x0004
                                or e.state & 0x20000):
-            self.status.configure(text="The app can only press single keys, not combinations with Shift, Ctrl "
-                                       "or Alt: put the skill on a key of its own.", fg=T.RED)
+            self.status.configure(text="The app can only send single key presses, not Shift, Ctrl, or Alt "
+                                       "combinations. Assign the skill to a key by itself.", fg=T.RED)
             return "break"
         key = key_of(e.keysym, getattr(e, "keycode", None))
         if key is None:
@@ -317,18 +320,19 @@ class TeleportPage:
         self.key_button.configure(state="normal" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         self.page_box.configure(state="readonly" if s["teleport_skill"] and s["teleport_enabled"] else "disabled")
         if s["teleport_skill"] and not s["teleport_key"]:
-            text = "Click Set key, then press the key your Ariadne skill is on."
+            text = "Select Set Key, then press the key assigned to your Ariadne skill."
         elif s["teleport_skill"]:
-            text = (f"It presses {shown_key(s)} to open the destination list: keep the Ariadne skill "
-                    "there.")
+            text = (f"The app presses {shown_key(s)} to open the destination list. Keep the Ariadne skill "
+                    "assigned to this key.")
             if s["teleport_page"]:
-                text += (f" First it turns the skill hotbar to page {s['teleport_page']} with its ▲ ▼ if "
-                         "it's on another, and back to that one after the warp.")
+                text += (f" First, it switches the skill hotbar to page {s['teleport_page']} using ▲ ▼ if needed, "
+                         "then switches back after the warp.")
             else:
-                text += " The hotbar page isn't switched: the skill must be on the page that is showing."
+                text += (" The skill hotbar page will not be switched automatically. The Ariadne skill must be on "
+                         "the currently visible page.")
         else:
-            text = ("It uses an Ariadne's Thread from your inventory. Without one, or if yours has expired, it "
-                    "plays a failed sound and says so.")
+            text = ("Uses an Ariadne’s Thread from your inventory. If you do not have one, or it has expired, "
+                    "the app plays an error sound and displays a warning.")
         self.how.configure(text=text)
 
     def fill_tree(self, s):
@@ -343,7 +347,7 @@ class TeleportPage:
                                  values=(P.key((group, name)),))
         own = bool(s.get("teleport_list"))
         self.source.configure(text=f"{self.app.current}'s destinations" if own else
-                              "Every destination (until this character opens the Thread with the app)")
+                              "All destinations (until this character opens an Ariadne’s Thread using the app)")
 
     def chosen_rows(self, s):
         """The chosen list's rows: the places, or with groups on, each group's under its heading
@@ -527,16 +531,16 @@ class TeleportPage:
             GR.new_group(s, "Group 1")                 # (one to start with)
         self.app.save_settings()
         self.fill_chosen(s)
-        self.status.configure(text="Each group is a bar of its own over the game (drag them while the overlays are "
-                                   "unlocked); the places in no group stay on the Teleport bar." if s["teleport_grouped"]
-                              else "All your places are on the Teleport bar again.", fg=T.TEXT)
+        self.status.configure(text="Each group appears as a separate in-game bar. Unlock the overlays to "
+                                   "reposition the bars. Destinations without a group remain on the Teleport bar." if s["teleport_grouped"]
+                              else "All destinations have been moved back to the Teleport bar.", fg=T.TEXT)
 
     def put_in_group(self):
         s, k = self.settings(), self.picked_key()
         if s is None:
             return
         if k is None:
-            self.status.configure(text="Pick a place (right) to put it in a group.", fg=T.RED)
+            self.status.configure(text="Select a destination on the right to assign it to a group.", fg=T.RED)
             self.show_group_of_pick()
             return
         i = self.group_box.current()
@@ -564,7 +568,7 @@ class TeleportPage:
         s = self.settings()
         gid = gid or self.picked_group()
         if s is None or not gid or not GR.find(s, gid):
-            self.status.configure(text="Pick a group (or a place in it) on the right first.", fg=T.RED)
+            self.status.configure(text="Select a group, or a destination within it, on the right first.", fg=T.RED)
             return
         if self.editor is not None:
             self.editor.close()
@@ -574,7 +578,7 @@ class TeleportPage:
     def delete_group(self):
         s, gid = self.settings(), self.picked_group()
         if s is None or not gid:
-            self.status.configure(text="Pick a group (or a place in it) on the right first.", fg=T.RED)
+            self.status.configure(text="Select a group, or a destination within it, on the right first.", fg=T.RED)
             return
         g = GR.find(s, gid)
         GR.delete(s, gid)
@@ -587,7 +591,7 @@ class TeleportPage:
     def picked_place(self):
         k = self.picked_key()
         if k is None:
-            self.status.configure(text="Pick a place on the hotbar (right) first.", fg=T.RED)
+            self.status.configure(text="Select a destination on the hotbar (right) first.", fg=T.RED)
             return None
         return P.from_key(k)
 
@@ -631,8 +635,8 @@ class TeleportPage:
             OWN.start_snip()
         except OSError as e:
             log.warning("can't open the screen snip: %s", e)
-            self.status.configure(text="Windows' screen snip didn't open (Windows key + Shift + S works "
-                                       "too: then come back here).", fg=T.RED)
+            self.status.configure(text="Windows Snipping Tool did not open. You can also press Windows + Shift + "
+                                       "S, then return here.", fg=T.RED)
         self.snip = (place, OWN.clipboard_number(), time.monotonic() + OWN.WAIT_FOR_SNIP)
         self.status.configure(text=f"Draw a box around the picture for {self.snip_name}...", fg=T.TEXT)
 
@@ -641,7 +645,7 @@ class TeleportPage:
         place, number, until = self.snip
         if time.monotonic() > until:
             self.snip = None
-            self.status.configure(text="No screenshot came: click Screenshot to try again.", fg=T.MUTED)
+            self.status.configure(text="No screenshot was captured. Select Screenshot to try again.", fg=T.MUTED)
             return
         if OWN.clipboard_number() == number:
             return
@@ -649,7 +653,8 @@ class TeleportPage:
         try:
             image = OWN.clipboard_picture(self.frame)
             if image is None:
-                self.status.configure(text="What was copied isn't a picture: click Screenshot to try again.",
+                self.status.configure(text=("The clipboard content is not an image. Select Screenshot to try "
+                                            "again."),
                                       fg=T.RED)
                 return
             OWN.save(self.frame, place, image)
@@ -657,8 +662,8 @@ class TeleportPage:
             log.warning("can't use the screenshot: %s", e)
             self.status.configure(text="Can't use that screenshot: try again.", fg=T.RED)
             return
-        self._picture_done(place, f"New picture for {getattr(self, 'snip_name', None) or P.label(place)}, "
-                                  "from your screenshot.")
+        self._picture_done(place, f"Updated the image for {getattr(self, 'snip_name', None) or P.label(place)} "
+                                  "using your screenshot.")
 
     def default_picture(self):
         place = self.picked_place()
@@ -762,8 +767,8 @@ class TeleportPage:
         if not ok and data == core.NO_DOUBLE_CLICK:       # this PC: one click and Warp from now on
             self.app.settings["teleport_double_click"] = False
             self.app.save_settings()
-            data = ("Windows didn't take the double click on this PC: from now on the hotbar picks the place "
-                    "and presses Warp. Click the place again")
+            data = ("Windows did not register the double-click on this PC. The hotbar will select the "
+                    "destination and press Warp instead. Select the destination again.")
         if ok:
             s = self.app.char_settings(client.name)
             seen = [[n, h] for n, h in data]

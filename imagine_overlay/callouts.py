@@ -74,12 +74,12 @@ BUILT_IN = [
     ("baphomet", _appears("Baphomet")),
     ("beelzebub", _appears("Beelzebub")),       # (whole words: "Beelzebub (Fly)" too)
     ("alciel", _appears("Alciel", "Sol Niger and Black Sun: 4 second casts")),
-    ("black_sun", _rule("cast", "8158", "Black Sun", "Get away, or knock Alciel back", by="Alciel")),
+    ("black_sun", _rule("cast", "8158", "Black Sun", "Move out of range or knock Alciel back.", by="Alciel")),
     ("mamudoon", _rule("cast", "5039", "Mamudoon", "Death spell", by="Baphomet")),
     ("evil_judgement", _rule("cast", "390", "Evil Judgement", "Up to 11,000", color="amber", by="Beelzebub")),
     ("megidolaon", _rule("cast", "1136", "Piercing Megidolaon", "Can be knocked back", color="amber", by="Alciel")),
-    ("abaddon_near", _rule("near", "Abaddon", "Too close to Abaddon",
-                           "Its 侵蝕の大口 can take all your HP this close", "low", "red", range_=120)),
+    ("abaddon_near", _rule("near", "Abaddon", "You are too close to Abaddon.",
+                           "At this distance, its 侵蝕の大口 can drain all of your HP.", "low", "red", range_=120)),
 ]
 # The built-in ones settings had before the rest came (give_new adds those once)
 GIVEN_BEFORE = ["sol_niger", "belphegor", "mot"]
@@ -135,7 +135,7 @@ def title_of(rule):
     if rule["label"]:
         return rule["label"]
     return {"cast": f"Skill {rule['what']}", "spawn": f"{rule['what']} appeared",
-            "near": f"Too close to {rule['what']}"}[rule["when"]]
+            "near": f"You are too close to {rule['what']}."}[rule["when"]]
 
 
 def skill_matches(rule, number, name, caster=""):
@@ -207,8 +207,8 @@ class Alert:
         if not r:
             return f"you: {d:.0f} away", "#ffffff"
         if d <= r:
-            return f"IN RANGE: {d:.0f} away", DANGER
-        return f"you: {d:.0f} away – safe", SAFE
+            return f"IN RANGE · {d:.0f} away", DANGER
+        return f"YOU · {d:.0f} away · SAFE", SAFE
 
 
 @dataclass

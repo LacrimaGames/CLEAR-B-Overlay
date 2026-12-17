@@ -2,10 +2,12 @@
 stopped working for one player; every move of the pointer landed back where the player's hand
 was ("the cursor landed at screen (1104, 749), not (1324, 620), for 3s"). Now the run stops at
 once and says why, and the debug report shows what can be holding it."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import types
 import unittest
 
 from imagine_overlay import equip as E, equip_page as EP, pointer as P, safety as S
+from calm_game import setUpModule, tearDownModule  # noqa: F401  (no vendor open, the game in front)
 
 try:
     from imagine_overlay.bundle import input_ as I
@@ -26,7 +28,7 @@ class Suspects(unittest.TestCase):
     def test_the_running_ones_are_named(self):
         self.assertIn("Running now: Parsec", P.held_text(["Parsec"]))
         self.assertNotIn("Running now", P.held_text([]))
-        self.assertIn("drawing tablet", P.held_text([]))
+        self.assertIn("graphics tablet", P.held_text([]))
 
     def test_the_game_inputs_own_words(self):
         self.assertTrue(P.held(BUNDLE_TEXT))
@@ -49,7 +51,7 @@ class RepairSays(unittest.TestCase):
         from imagine_overlay.repair import bot as RB
         short, full = RB.why_stopped(I.CantClick(BUNDLE_TEXT))
         self.assertEqual(short, "Stopped: the pointer is held")
-        self.assertIn("drawing tablet", full)
+        self.assertIn("graphics tablet", full)
         short, _ = RB.why_stopped(I.CantClick("can't click it: the window closed"))
         self.assertEqual(short, "Stopped: click not taken")       # (other click failures as before)
 

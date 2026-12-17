@@ -1,4 +1,5 @@
 """Character slots: four registered at most, two of them active; the others locked (slots.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import types
 import unittest
@@ -182,7 +183,7 @@ class NoThirdIsRegistered(unittest.TestCase):
         app.empty = tk.Label(root)
         A.App._show_locked(app, "Third")
         buttons = [w.cget("text") for w in app.locked_page.winfo_children() if isinstance(w, ttk.Button)]
-        self.assertEqual(buttons, ["Make Third active, lock Hero", "Make Third active, lock Other"])
+        self.assertEqual(buttons, ["Activate Third and lock Hero", "Activate Third and lock Other"])
 
     def test_settings_from_before_start_with_the_two_played_last_active(self):
         import json

@@ -1,4 +1,5 @@
 """Guard rails: what can't be used yet is greyed out, and says what to do (ready.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import tkinter as tk
 import types
 import unittest
@@ -61,13 +62,13 @@ class GearSwapper(unittest.TestCase):
     def test_the_depository_not_seen_yet(self):
         bag = {0: E.Piece(0, 5001, 101)}                       # (the other piece: in a box)
         p = self.page({}, bag, None)
-        self.assertIn("Open the Item Depository once", p.why_not_equip(self.client, self.s))
+        self.assertIn("Open the Item Depository by speaking", p.why_not_equip(self.client, self.s))
 
     def test_ready_already_on_and_finding(self):
         bag = {0: E.Piece(0, 5001, 101), 1: E.Piece(1, 5002, 102)}
         self.assertIsNone(self.page({}, bag, [[]] * 10).why_not_equip(self.client, self.s))
         self.assertEqual(self.page({0: 101, 1: 102}, bag, None).why_not_equip(self.client, self.s), "Already on")
-        self.assertIn("Finding", self.page(None, bag, None).why_not_equip(self.client, self.s))
+        self.assertIn("Reading your gear", self.page(None, bag, None).why_not_equip(self.client, self.s))
         self.assertIsNone(self.page(None, bag, [[]] * 10, none_found=True).why_not_equip(self.client, self.s))
 
     def test_while_a_set_is_put_on(self):
@@ -77,7 +78,7 @@ class GearSwapper(unittest.TestCase):
         self.assertNotIn("being put on", p.why_not_equip(self.client, self.s, bar=True) or "")
 
     def test_save_needs_something_worn(self):
-        self.assertIn("aren't wearing", self.page({}, {}, None).why_not_save(self.client))
+        self.assertIn("no gear equipped", self.page({}, {}, None).why_not_save(self.client))
         bag = {0: E.Piece(0, 5001, 101)}
         self.assertIsNone(self.page({0: 101}, bag, None).why_not_save(self.client))
         self.assertIn("Log in", self.page({0: 101}, bag, None).why_not_save(types.SimpleNamespace(name=None)))
@@ -219,8 +220,8 @@ class LongReasons(unittest.TestCase):
         bar.render(c)
         self.assertTrue([i for i in c.find_all() if c.type(i) == "image"])
         self.assertGreaterEqual(bar.below, image.height() + 2 * GS.STRIP_PAD)
-        self.assertIn("Click ITEM", self.texts(c))
-        words = [i for i in c.find_all() if c.type(i) == "text" and "Click ITEM" in c.itemcget(i, "text")]
+        self.assertIn("Select ITEM", self.texts(c))
+        words = [i for i in c.find_all() if c.type(i) == "text" and "Select ITEM" in c.itemcget(i, "text")]
         self.assertGreaterEqual(c.coords(words[0])[0], GS.STRIP_PAD + image.width())   # (beside it, not over it)
 
     def test_setup_clicked_while_the_depository_is_still_being_found(self):

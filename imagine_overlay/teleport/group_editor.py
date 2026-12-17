@@ -32,7 +32,7 @@ class GroupEditor:
                         relief="flat", font=T.FONT, highlightthickness=1, highlightbackground=T.BORDER,
                         highlightcolor=T.ACCENT, width=28)
         name.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0), ipady=3)
-        T.label(body, "Shown in the bar's header instead of TELEPORT (with the icon, if it has one).",
+        T.label(body, "Shown in the bar header instead of TELEPORT, along with the group icon if one is set.",
                 fg=T.FAINT, font=T.FONT_SMALL).grid(row=2, column=0, columnspan=2, sticky="w")
 
         T.label(body, "Icon", font=T.FONT_BOLD).grid(row=3, column=0, sticky="w", pady=(10, 0))
@@ -88,7 +88,7 @@ class GroupEditor:
 
     def show_picture_note(self):
         self.picture_note.configure(text="Your picture is set." if self.has_picture() else
-                                    "No picture yet: Add image (PNG or GIF) or Screenshot.")
+                                    "No image selected. Choose Add Image (PNG or GIF) or Screenshot.")
 
     def add_image(self):
         self.page.add_image(GR.picture_place(self.gid), name=self.v_name.get().strip() or "this group")
@@ -111,10 +111,11 @@ class GroupEditor:
         icon = self.v_icon.get()
         name = self.v_name.get().strip()[:GR.MOST_NAME]
         if icon == "picture" and not self.has_picture():
-            self.error.configure(text="Add a picture first (Add image or Screenshot), or pick another icon.")
+            self.error.configure(text=("Add an image first using Add Image or Screenshot, or select a different "
+                                       "icon."))
             return
         if not name and icon == "none":
-            self.error.configure(text="Give the group a name or an icon.")
+            self.error.configure(text="Enter a group name or select an icon.")
             return
         g.update(name=name, symbol=icon if icon in GR.SYMBOLS else "", picture=icon == "picture",
                  layout=self.v_layout.get() if self.v_layout.get() in GR.LAYOUTS else "horizontal")

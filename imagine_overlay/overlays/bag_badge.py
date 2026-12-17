@@ -4,7 +4,7 @@ contents (Reads.inventory) once a second, and its size from the inventory window
 that is open (kept for when it's closed; BAG_SLOTS until first seen)."""
 import time
 
-from .. import world
+from .. import plugins as PG, world
 from ..buffs import sounds
 from .floating import COLORS, GEAR, Floating
 
@@ -76,8 +76,9 @@ class BagBadge(Floating):
                 sounds.play("low")
 
     def show(self):
-        if self.enabled():
-            self.read()
+        s = self.settings()
+        if (self.enabled() or s.get("bag_sound", True)) and PG.kind_on(self.app, self.kind):
+            self.read()                      # (the chime works with the badge hidden too)
         super().show()
 
     def _font(self):

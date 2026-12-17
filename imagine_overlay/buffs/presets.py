@@ -37,8 +37,9 @@ def _any(name, ids, what):
 
 BUNDLES = {
     BUNDLE_BASE + 1: Bundle("Kajas (all 4)", ((71, 81), (72, 82), (73, 83), (74, 84)),
-                            "Tarukaja, Sukukaja, Makakaja and Rakukaja (or their -kajaon versions). "
-                            "Missing while any of the four is off; the time shown is the shortest."),
+                            "Tracks Tarukaja, Sukukaja, Makakaja, and Rakukaja (including their -kajaon "
+                            "versions). The group is marked missing if any one of the four is inactive; the "
+                            "timer shows the shortest remaining duration."),
     BUNDLE_BASE + 2: _any("Momentum (any element)", (7012, 7013, 7014, 7015, 7016, 7045),
                           "Momentum of any element."),
     BUNDLE_BASE + 3: _any("Full Momentum (any element)", (7125, 7126, 7127, 7128, 7129, 7130),
@@ -189,7 +190,7 @@ CLASSES = [
     Class("berserker", "Berserker", you=(7032, 7030, 7031, 7059, 7236)),
     # For characters that don't fight much: no buffs picked for them; choose your own.
     Class("other", "Synther / SIer / Crafter / Other",
-          note="No buffs are picked in advance: choose your own with Choose buffs."),
+          note="No buffs are selected by default. Choose the buffs you want to track under Choose Buffs."),
 ]
 BY_KEY = {c.key: c for c in CLASSES}
 LISTS = ("you", "partner", "party", "target")

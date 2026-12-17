@@ -1,4 +1,4 @@
-"""The "Create debug dump and send it" window (Settings tab): makes a debug zip in three steps, without settings to remember.
+"""The "Create debug report" window (Settings tab): makes a debug zip in three steps, without settings to remember.
 
 1. Pick the character the problem is about, and start: detailed logging goes on.
 2. Make the problem happen in the game, then come back and click "Done logging": it goes off.
@@ -60,8 +60,8 @@ class DebugWizard:
 
     def step_choose(self):
         self._clear("Which character has the problem?", 1)
-        self._text("A debug log records in detail what the app sees and does while you make the problem "
-                   "happen. Pick the character it happens on, then start logging.")
+        self._text("A debug log records what the app sees and does while you reproduce the issue. Select the "
+                   "affected character, then start recording.")
         names, live = self.app._names()
         self.choice = tk.StringVar(value=self.app.current if self.app.current in names else (names[0] if names else ""))
         box = ttk.Combobox(self.body, textvariable=self.choice, state="readonly", width=30,
@@ -69,8 +69,8 @@ class DebugWizard:
         box.pack(anchor="w", pady=(0, 8))
         box.bind("<<ComboboxSelected>>", lambda e: self.choice.set(self.choice.get().replace("  (not in game)", "")))
         if not live:
-            self._text("No character is in game right now. Log in first, so the log can show what the app "
-                       "sees there.", fg=T.FAINT, font=T.FONT_SMALL)
+            self._text("No character is currently logged in. Log in first so the debug log can capture the app’s "
+                       "in-game state.", fg=T.FAINT, font=T.FONT_SMALL)
         row = self._buttons()
         ttk.Button(row, text="Start logging", style="Accent.TButton", command=self.start).pack(side="right")
         ttk.Button(row, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right", padx=8)
@@ -90,11 +90,11 @@ class DebugWizard:
 
     def step_logging(self):
         self._clear("Logging is on", 2)
-        self._text(f"Now go to the game and make the problem happen on {self.character}, the way it "
-                   "usually does: open the window, use the skill, fight the enemy, whatever it takes. "
-                   "Every step is being recorded.")
-        self._text("Then come back to this window and click Done logging. You can leave this window open "
-                   "behind the game.")
+        self._text(f"Switch to the game and reproduce the issue with {self.character} as you normally would. For "
+                   "example, open the relevant window, use the skill, or fight the enemy. All steps are being "
+                   "recorded.")
+        self._text("Return to this window and select Done Logging. You can leave it open in the background while "
+                   "using the game.")
         self.clock = T.label(self.body, "", bg=T.BG, fg=T.GREEN, font=T.FONT_BOLD)
         self.clock.pack(anchor="w", pady=(4, 0))
         self._tick()
@@ -126,10 +126,10 @@ class DebugWizard:
     def step_describe(self, auto=False):
         self._clear("What went wrong?", 3)
         if auto:
-            self._text(f"Logging stopped by itself after {MOST_MINUTES} minutes. What it recorded until "
-                       "then is kept.", fg=T.FAINT)
-        self._text("Logging is off again. Describe the problem in a few words: what you did, what you "
-                   "expected, and what happened instead.")
+            self._text(f"Recording stopped automatically after {MOST_MINUTES} minutes. The captured log has been "
+                       "saved.", fg=T.FAINT)
+        self._text("Recording has stopped. Briefly describe the issue: what you did, what you expected to "
+                   "happen, and what happened instead.")
         row = self._buttons()
         ttk.Button(row, text="Save debug log", style="Accent.TButton", command=self.save).pack(side="right")
         ttk.Button(row, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right", padx=8)
@@ -141,20 +141,20 @@ class DebugWizard:
     def save(self):
         text = self.description.get("1.0", "end").strip()
         if not text:
-            messagebox.showinfo("Debug dump", "Write a few words about the problem first.", parent=self.top)
+            messagebox.showinfo("Debug dump", "Enter a brief description of the issue first.", parent=self.top)
             return
         try:
             self.path, self.about = debug.make_report(self.app, description=text, character=self.character)
         except debug.NameLeft as e:
             log.error("debug log not saved: %s", e)
-            problems.error(self.app, "The debug log wasn't saved", "A character name couldn't be taken out of "
-                           "it, and a debug log must never hold one.",
-                           f"Please tell Lacrima on Discord (username {DISCORD}).")
+            problems.error(self.app, "The debug log wasn't saved", "A character name could not be anonymized. "
+                                                                   "Debug logs must not contain character names.",
+                           f"Please report this to Lacrima on Discord (username: {DISCORD}).")
             return
         except Exception:
             log.exception("debug log failed")
             problems.error(self.app, "The debug log wasn't saved", "Something went wrong while it was written.",
-                           f"Try once more. If it keeps happening, tell Lacrima on Discord (username {DISCORD}).")
+                           f"Try again. If the problem persists, contact Lacrima on Discord (username: {DISCORD}).")
             return
         self.step_saved()
 
@@ -163,15 +163,14 @@ class DebugWizard:
             w.destroy()
         T.label(self.body, "Saved", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w", pady=(2, 8))
         self._text(f"The debug log is on your Desktop:\n{os.path.basename(self.path)}")
-        self._text("It holds your description, the logs, your settings and what the app saw in the game, "
-                   "with no names in it: your characters are Character 1, Character 2..., party members "
-                   "Party member 1...; entity numbers, macca amounts and your Windows user name are taken "
-                   "out.", fg=T.FAINT, font=T.FONT_SMALL)
-        self._text("Send it in either way:")
-        self._text("\u2022  Report on GitHub (needs a GitHub account): opens a new issue with your description "
-                   "filled in. Drag the zip into it, check it, and submit. Everything in an issue is public.\n"
-                   f"\u2022  Or send the zip to Lacrima on Discord (username {DISCORD}), as a file in a direct "
-                   "message.")
+        self._text("The report contains your description, logs, settings, and the game data observed by the app. "
+                   "Names are anonymized (Character 1, Character 2, Party Member 1, and so on). Entity IDs, "
+                   "Macca amounts, and your Windows username are removed.", fg=T.FAINT, font=T.FONT_SMALL)
+        self._text("You can send the report in either of these ways:")
+        self._text("•  GitHub issue (requires a GitHub account): opens a new issue with your description "
+                   "pre-filled. Attach the ZIP file, review the report, and submit it. GitHub issues are "
+                   f"public.\n•  Discord DM: send the ZIP file directly to Lacrima on Discord (username: {DISCORD}"
+                   ").")
         row = self._buttons()
         ttk.Button(row, text="Close", style="Ghost.TButton", command=self.close).pack(side="right")
         ttk.Button(row, text="Show the file", style="Ghost.TButton",

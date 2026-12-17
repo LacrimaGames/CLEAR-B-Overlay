@@ -73,11 +73,11 @@ def check(file):
     if not os.path.isfile(file):
         return "the file doesn't exist"
     if os.path.getsize(file) > 10_000_000:
-        return "the file is over 10 MB; alerts should be short"
+        return "The file exceeds 10 MB. Alert sounds should be short."
     try:
         with wave.open(file, "rb") as w:
             if w.getnframes() / w.getframerate() > 15:
-                return "the sound is over 15 seconds long; alerts should be short"
+                return "The sound is longer than 15 seconds. Alert sounds should be short."
     except (wave.Error, EOFError, OSError) as e:
         log.info("sound %s can't be used: %s", file, e)
         return "it isn't a WAV sound Windows can play"

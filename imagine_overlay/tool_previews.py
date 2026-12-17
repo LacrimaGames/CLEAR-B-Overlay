@@ -1,7 +1,7 @@
 """The Tools pages' previews: each tool at work, like the Overlays tab's previews.
 
 The tools' own panels and overlays in them are the real ones, filled with made-up data: the price
-check, the stall prices, the price where you point, the tank search and its Store in Material Tank
+check, the stall prices, the price on hover, the tank search and its Store in Material Tank
 list, the gear sets bar, the run overlay and its summary, the callout banner, the Dungeon Guide,
 the quest tracker and the Fusion Helper. Prices are the Bazaar Checker's copy (no extra download:
 nothing here asks for new prices). The game's own windows around them (the Bazaar Post, a stall,
@@ -322,8 +322,8 @@ class Preview:
             image = self.app.item_icon(item, size)
         except Exception:
             image = None
-        if image is not None:
-            self.images.append(image)
+        if image is not None:                # (kept once: frames ask for the same icon again and again)
+            self.__dict__.setdefault("icons", {})[id(image)] = image
         return image
 
     def window(self, x, y, w, h, title, tag="static"):
@@ -463,9 +463,9 @@ class GearPreview(Preview):
 # ---------------------------------------------------------------- Bazaar Checker
 
 class BazaarPreview(Preview):
-    TEXT = ("Beside your Bazaar Post: what your items go for, or look up any item. In another player's stall: "
-            "the listing you point at against the rest of the bazaar. In your bag, a box or the Material "
-            "Tank: the price of what you point at.")
+    TEXT = ("Beside your Bazaar Post, view your listing prices or look up any item. In another player’s stall, "
+            "compare the selected listing with the rest of the bazaar. In your inventory, a depository box, or "
+            "the Material Tank, hover over an item to see its price.")
     LOOP = 22.0
 
     def build(self):
@@ -493,7 +493,7 @@ class BazaarPreview(Preview):
         body = tk.Frame(self.stall_frame, bg=T.CARD, padx=10, pady=8)
         body.pack(fill="both", expand=True)
         stall.build(body)
-        # 3. the price where you point, in your bag
+        # 3. the price on hover, in your bag
         self.hover_frame = self.panel(250, 70, 200)
         hover = self.hover = HP.HoverPrice(self.view, client)
         body = tk.Frame(self.hover_frame, bg=T.CARD)
@@ -603,8 +603,9 @@ class BazaarPreview(Preview):
 # ---------------------------------------------------------------- Material Tank Lookup
 
 class TankPreview(Preview):
-    TEXT = ("On the Material Tank, a search box: which page an item is on and how many you have. Under your "
-            "inventory, Store all Tank lists the stacks the tank takes; tick them and they go in.")
+    TEXT = ("Adds a search box to the Material Tank to show which page contains an item and how many you have. "
+            "Store in Tank appears below your inventory and lists eligible stacks; select the stacks you want "
+            "to store.")
     LOOP = 15.0
 
     def build(self):
@@ -626,7 +627,7 @@ class TankPreview(Preview):
         s.entries, s.page = self.entries, (2, 4)
         pick = mats[7][1] if len(mats) > 7 else (mats[-1][1] if mats else "Pearl")
         self.word = pick.split()[0][:5]
-        # Store all Tank's list (its own widgets, ticked as you'd see them)
+        # Store in Tank's list (its own widgets, ticked as you'd see them)
         bag = mats[:5]
         lines = []
         for k, (i, n) in enumerate(bag):
@@ -692,7 +693,7 @@ class TankPreview(Preview):
                           count=10 + 7 * k if item else None, tag="dyn")
             lit = 8.0 <= t <= 9.0
             c.create_rectangle(16, 280, 140, 300, fill=T.ACCENT if lit else T.ACCENT_SOFT, outline="", tags="dyn")
-            c.create_text(78, 290, text="Store all Tank", fill="#ffffff", font=("Segoe UI", 8, "bold"), tags="dyn")
+            c.create_text(78, 290, text="Store in Tank", fill="#ffffff", font=("Segoe UI", 8, "bold"), tags="dyn")
             if self.gone:
                 self.caption(f"Stored {len(self.gone)} of {len(self.bag)} stacks", y=H - 22)
 
@@ -858,13 +859,13 @@ class FixerPreview(Preview):
 
     def _open(self, i):
         self.dialog = (i, time.monotonic())
-        self.note = "Fixing names and colors (hands off the mouse)"
+        self.note = "Restoring box names and colours (do not move the mouse)"
 
     def _fixed(self, i):
         self.names[i], self.colors[i] = self.BOXES[i]
         self.dialog = None
         if i == len(self.BOXES) - 1:
-            self.note = "Done: every box has its name and colour back"
+            self.note = "Done. All box names and colours have been restored."
 
     def frame(self, t):
         c = self.c
@@ -906,7 +907,8 @@ RUN_DROPS = (7546, 21488, 7559)
 
 
 class RunPreview(Preview):
-    TEXT = "A run counts what it brings in while it goes; when it ends (or with Finish run now), its summary."
+    TEXT = ("Tracks loot and rewards throughout a run. View the summary when the run ends or select Finish Run "
+            "Now.")
     LOOP = 17.0
     FRAME_MS = 250
 
@@ -978,7 +980,8 @@ class RunPreview(Preview):
 # ---------------------------------------------------------------- Fusion
 
 class FusionPreview(Preview):
-    TEXT = "Search a demon: every pair that fuses into it, green when you have both (here a made-up COMP)."
+    TEXT = ("Search for a demon to see every fusion pair that creates it. Green indicates that you have both "
+            "demons in your COMP (sample data shown).")
     LOOP = 14.0
 
     def build(self):

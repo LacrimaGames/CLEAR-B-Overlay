@@ -169,10 +169,10 @@ def read_file(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise ValueError(f"can't read {os.path.basename(path)}: {e}") from e
+        raise ValueError(f"Could not read {os.path.basename(path)}: {e}") from e
     guide = clean(data)
     if guide is None:
-        raise ValueError(f"{os.path.basename(path)} isn't a dungeon guide")
+        raise ValueError(f"{os.path.basename(path)} is not a valid dungeon guide file.")
     return guide
 
 

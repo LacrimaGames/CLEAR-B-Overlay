@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from . import callouts as CO, theme as T, world, zones as Z
+from . import callouts as CO, plugins as PG, theme as T, world, zones as Z
 from .bazaar import search
 from .buffs import sounds
 from .gear import _known_names
@@ -109,8 +109,15 @@ class SupplyBadge(Floating):
                             now + BANNER_SHOW, key=("supplies",)))
         log.info("%s: entered a dungeon short of %s", self.overlay.client.label(), line)
 
+    def watching(self):
+        """Whether the bag is counted: supplies listed, and the badge, the banner or the chime on
+        (each works without the others)."""
+        s = self.settings()
+        return bool(s.get("supplies")) and any(s.get(k, True) for k in ("supplies_badge", "supplies_banner",
+                                                                        "supplies_sound"))
+
     def show(self):
-        if self.enabled():
+        if self.watching() and PG.kind_on(self.app, self.kind):
             self.read()
         super().show()
 
@@ -151,8 +158,9 @@ class SuppliesCard:
 
     def __init__(self, app, parent):
         self.app = app
-        body = app._section(parent, "Supplies", "Items you never want to run out of, each with how many you "
-                            "want to carry. Counted in your bag, for this character. It only reads.")
+        body = app._section(parent, "Supplies", "Track essential items and set how many you want to carry. "
+                                                "Counts are based on this character’s inventory. This feature "
+                                                "only reads game data.")
         body.columnconfigure(0, weight=1)
         self.body = body
         self.text = tk.StringVar()
@@ -164,7 +172,7 @@ class SuppliesCard:
         self.field.bind("<Escape>", lambda e: self.text.set(""))
         self.text.trace_add("write", lambda *_: self._typed())
         self.typing = None
-        T.label(body, "Add an item: type a part of its name", fg=T.FAINT, font=T.FONT_SMALL).grid(
+        T.label(body, "Add an item by entering part of its name", fg=T.FAINT, font=T.FONT_SMALL).grid(
             row=3, column=0, columnspan=4, sticky="w")
         self.found_box = tk.Frame(body, bg=T.CARD_HI, highlightthickness=1, highlightbackground=T.BORDER)
         self.found = []
@@ -173,9 +181,10 @@ class SuppliesCard:
         opts = tk.Frame(body, bg=T.CARD)
         opts.grid(row=6, column=0, columnspan=4, sticky="w", pady=(8, 0))
         self.vars = {}
-        for key, text in (("supplies_badge", "A badge over the game while one is low"),
-                          ("supplies_banner", "A banner when you enter a dungeon with too few"),
-                          ("supplies_sound", "A chime when one gets low")):
+        for key, text in (("supplies_badge", "Show an in-game badge when a supply item is running low"),
+                          ("supplies_banner", ("Show a warning banner when you enter a dungeon without enough "
+                                               "supplies")),
+                          ("supplies_sound", "Play a chime when a supply item is running low")):
             var = tk.BooleanVar(value=True)
             ttk.Checkbutton(opts, text=text, style="Card.TCheckbutton", variable=var,
                             command=lambda k=key, v=var: self._toggle(k, v)).pack(anchor="w", pady=(0, 2))
@@ -247,8 +256,12 @@ class SuppliesCard:
     def _want(self, item, box):
         s = self._settings()
         try:
-            want = max(0, min(9999, int(box.get())))
-        except ValueError:
+            want = max(0, min(9999, int(box.get().strip())))
+        except ValueError:                          # (not a whole number: back to what it was, framed red)
+            e = next((e for e in (s or {}).get("supplies") or [] if e.get("item") == item), None)
+            box.delete(0, "end")
+            box.insert(0, str(e.get("want", "")) if e else "")
+            T.show_wrong(box)
             return
         for e in (s or {}).get("supplies") or []:
             if e.get("item") == item and e.get("want") != want:

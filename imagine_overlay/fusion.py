@@ -411,7 +411,8 @@ class FusionView:
         T.label(inner, f"{d.race_name} · Lv {d.lvl}", bg=T.CARD_HI, fg=T.MUTED).pack(side="left", padx=(10, 0))
         both = sum(1 for a, b in rec["two"] if a.id in have and b.id in have)
         count = len(rec["two"]) + len(rec["special"])
-        T.label(inner, f"{count} fusion{'s' if count != 1 else ''}" + (f" · {len(mine)} with your demons now"
+        T.label(inner, (f"{count} fusions" if count != 1 else
+                        f"{count} fusion") + (f" · {len(mine)} with your demons now"
                                                                          if mine else ""),
                 bg=T.CARD_HI, fg=T.GREEN if mine else T.MUTED, font=T.FONT_BOLD).pack(side="right")
         if mine:
@@ -454,8 +455,8 @@ class FusionView:
         rest = len(pairs) - (SHOWN if not self.compact else 12)
         if rest > 0:
             T.label(self.body, f"... and {rest} more", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(4, 0))
-        T.label(self.body, "The rules are BABEL's (from the comp_hack server's): IMAGINE may differ here and there. "
-                           "Your demons: those in your COMP.", fg=T.FAINT, font=T.FONT_SMALL,
+        T.label(self.body, "Fusion results use BABEL’s comp_hack server data. Results may differ from IMAGINE in "
+                           "some cases. “Your demons” refers to the demons currently in your COMP.", fg=T.FAINT, font=T.FONT_SMALL,
                 wraplength=380 if self.compact else 900, justify="left").pack(anchor="w", pady=(8, 0))
 
     def _pair_row(self, a, b, kind, la=None, lb=None, how="", have=()):
@@ -474,7 +475,7 @@ class FusionView:
 
     def _draw_mine(self, owned, client):
         if client is None:
-            T.label(self.body, "Log in with this character: your COMP's demons are read from the game.",
+            T.label(self.body, "Log in with this character to read the demons in your COMP from the game.",
                     fg=T.MUTED).pack(anchor="w")
             return
         if not owned:
@@ -484,14 +485,15 @@ class FusionView:
         T.label(self.body, f"YOUR COMP: {names}", fg=T.MUTED, font=T.FONT_SMALL,
                 wraplength=380 if self.compact else 900, justify="left").pack(anchor="w")
         if any(d.mitama_fused for d, _ in owned):
-            T.label(self.body, "A demon with a Mitama fused into it can't be fused again (the game won't take it).",
+            T.label(self.body, ("A demon that has a Mitama fused into it cannot be fused again; the game will "
+                                "reject the fusion."),
                     fg=T.FAINT, font=T.FONT_SMALL, wraplength=380 if self.compact else 900,
                     justify="left").pack(anchor="w")
         results = self.eng.yours(owned)
         T.label(self.body, "WHAT THEY MAKE (THEIR LEVELS NOW), HIGHEST FIRST", fg=T.FAINT, font=T.FONT_LABEL).pack(
             anchor="w", pady=(8, 2))
         if not results:
-            T.label(self.body, "No two of them fuse into anything.", fg=T.MUTED).pack(anchor="w")
+            T.label(self.body, "No fusion results are available for this pair.", fg=T.MUTED).pack(anchor="w")
         for a, la, b, lb, result, how in results[:SHOWN if not self.compact else 14]:
             row = tk.Frame(self.body, bg=T.CARD)
             row.pack(fill="x", pady=1)
@@ -518,9 +520,10 @@ class FusionPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         from . import tool_previews as TP
         self.preview = TP.FusionPreview(app, right)
-        body = app._section(inner, "Fusion Helper", "Search a demon: every pair that fuses into it, best "
-                            "for you first: green when you have both demons, amber when you have one. Over the "
-                            "game too, with its hotkey (Hotkeys tab: Fusion Helper).")
+        body = app._section(inner, "Fusion Helper", "Search for a demon to see every pair that can fuse into it, "
+                                                    "ranked by which pairs you can make. Green means you have "
+                                                    "both demons; amber means you have one. You can also open "
+                                                    "the Fusion Helper in-game using its hotkey (Hotkeys tab).")
         body.columnconfigure(0, weight=1)
         self.card = body.master                  # (the "This is new:" tour frames it)
         self.view = FusionView(body, lambda: app._client_of(app.current) if app.current else None)

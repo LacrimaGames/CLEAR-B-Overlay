@@ -1,4 +1,5 @@
 """Remembered finds (finds.py), the canvas item list and background flag lookups (bazaar.py)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import tempfile
 import tkinter as tk

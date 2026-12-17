@@ -75,7 +75,8 @@ class RestockWindow:
         card = tk.Frame(self.root, bg=T.CARD, padx=18, pady=16)
         card.pack(fill="both", expand=True, padx=12, pady=12)
         T.label(card, APP_NAME, fg=T.ACCENT_HI, font=T.FONT_TITLE).pack(anchor="w")
-        T.label(card, "Fills your bag with one item from a vendor's Buy list.", fg=T.MUTED).pack(anchor="w")
+        T.label(card, ("Automatically buys one selected item from a vendor’s Buy list until your inventory is "
+                       "full or your purchase limit is reached."), fg=T.MUTED).pack(anchor="w")
 
         row = tk.Frame(card, bg=T.CARD)
         row.pack(fill="x", pady=(14, 0))
@@ -102,7 +103,7 @@ class RestockWindow:
 
         box = tk.Frame(card, bg=T.CARD_HI, padx=12, pady=10)
         box.pack(fill="x", pady=(14, 0))
-        self.item_line = T.label(box, "Waiting for you to click an item in a Buy list…", bg=T.CARD_HI,
+        self.item_line = T.label(box, "Waiting for you to select an item in the vendor Buy list…", bg=T.CARD_HI,
                                  font=T.FONT_HEAD, wraplength=380, justify="left")
         self.item_line.pack(anchor="w")
         self.plan_line = T.label(box, "", bg=T.CARD_HI, fg=T.MUTED, wraplength=380, justify="left")
@@ -120,8 +121,9 @@ class RestockWindow:
         self.status.pack(anchor="w", pady=(10, 0))
         self.guard_line = T.label(card, "", fg=T.RED, font=T.FONT_BOLD, wraplength=400, justify="left")
         self.guard_line.pack(anchor="w")
-        T.label(card, "Restock never talks to anyone, never picks a menu choice and never touches your "
-                      "inventory: it only clicks the item you clicked, its amount window's keys and Confirm.",
+        T.label(card, "Restock does not initiate conversations, select menu options, or interact with your "
+                      "inventory. It only selects the item you clicked, enters a quantity in its dialog, and "
+                      "confirms the purchase.",
                 fg=T.FAINT, font=T.FONT_SMALL, wraplength=400, justify="left").pack(anchor="w", pady=(12, 0))
 
     # ------------------------------------------------------------ the clients
@@ -148,7 +150,7 @@ class RestockWindow:
         if self.v_client.get() not in names:
             self.v_client.set(next(iter(names), ""))
             if not names:
-                self.status.config(text="No game running: start it, log in, then Refresh.")
+                self.status.config(text="No game client detected. Start the game, log in, then select Refresh.")
         self._chosen()
 
     def client(self):
@@ -219,11 +221,11 @@ class RestockWindow:
     def _show_plan(self):
         size = self.bag_size()
         self.bag_line.config(text=f"Bag: {size} slots" if size else
-                             "Open your inventory once in the game so Restock sees how big your bag is.",
+                             "Open your inventory in-game once so Restock can detect its capacity.",
                              fg=T.MUTED if size else T.PINK)
         p = self.picked
         if p is None or isinstance(p, str):
-            self.item_line.config(text=p or "Waiting for you to click an item in a Buy list…")
+            self.item_line.config(text=p or "Waiting for you to select an item in the vendor Buy list…")
             self.plan_line.config(text="")
             self.start.state(["disabled"])
             return
@@ -241,10 +243,10 @@ class RestockWindow:
         note = "" if p.entry is not None else ("\nWhich entry you clicked wasn't seen: it can buy only while "
                                                "this amount window stays open.")
         if fit <= 0:
-            text = "Your bag has no room left (but for the slots you keep)."
+            text = "Your inventory is full, except for the slots reserved by your settings."
         else:
-            text = (f"Fits now for sure: {fit:,} (more as it learns how many go in a stack).  "
-                    f"Your Macca pays for {pays:,}.")
+            text = (f"Can fit at least {fit:,} now; this may increase as Restock learns the stack size. Your "
+                    f"current Macca covers {pays:,}.")
         self.plan_line.config(text=text + note)
         self.start.state(["!disabled"] if fit > 0 and pays > 0 and self.running is None else ["disabled"])
 
@@ -334,12 +336,12 @@ class RestockWindow:
                     self.picked, self.plan = None, None
                     self.stop.state(["disabled"])
                     ok = why.startswith(("your bag is full", "stopped by you", "not enough Macca"))
-                    self.status.config(text=f"Bought {bought:,} {p.name}. Stopped: {why}.",
+                    self.status.config(text=f"Purchased {bought:,} {p.name}. Stopped: {why}.",
                                        fg=T.GREEN if ok else T.PINK)
                     self._show_plan()
                 elif kind == "guard":
-                    self.guard_line.config(text=f"{S.LOSS_MESSAGE} Answer the question in the game yourself; "
-                                                "Restock never answers it. Then restart Restock.")
+                    self.guard_line.config(text=f"{S.LOSS_MESSAGE} Resolve the prompt in-game; Restock will never "
+                                                "answer it. Then start Restock again.")
         except queue.Empty:
             pass
         if not self.closing:

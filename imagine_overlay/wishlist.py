@@ -22,7 +22,7 @@ from . import popups, prices as PR, theme as T
 from .bazaar import PriceCheck, link, search
 from .buffs import sounds
 from .gear import _known_names
-from .winutil import stay_on_top
+from .winutil import at_game_top, stay_on_top
 
 log = logging.getLogger("wishlist")
 
@@ -40,11 +40,13 @@ MAP_EVERY = 1.0              # seconds between redraws of the popup's map (you o
 
 def parse_price(text):
     """A price typed in: "800000", "800,000", "800k", "1.5m", "1,5m" -> int; "" -> None (any
-    price). ValueError for anything else (and for a price under 1 Macca, or a fraction of one)."""
+    price); "800.000" too. ValueError for anything else (and for a price under 1 Macca, or a fraction of one)."""
     t = str(text).strip().lower().replace(" ", "").replace("_", "")
     if not t:
         return None
     t = re.sub(r",(?=\d{3}(?:\D|$))", "", t)       # thousands: 800,000
+    if not t.endswith(("k", "m")):
+        t = re.sub(r"\.(?=\d{3}(?:\.|$))", "", t)    # ... or 800.000 (as Spanish and Portuguese write it)
     t = t.replace(",", ".")                            # a decimal comma: 1,5m
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([km]?)", t)
     if not m or ("." in m.group(1) and not m.group(2)):
@@ -120,9 +122,7 @@ class Wishlist:
             self._saved()
 
     def _market(self):
-        if getattr(self.app, "market", None) is None:
-            self.app.market = PR.Market()
-        return self.app.market
+        return PR.shared(self.app)
 
     def _baseline(self, item):
         """The item's listings on sale now at its price: shown in the card, not told about (it
@@ -272,6 +272,7 @@ class Wishlist:
                 value = parse_price(field.get())
             except ValueError:
                 value = e.get("at_most")
+                T.show_wrong(field)                     # (not taken: it went back)
             field.delete(0, "end")
             field.insert(0, f"{value:,}" if value else "")
             self.set_limit(item, value)
@@ -318,9 +319,11 @@ class Alert:
             self._listing(inner, entry, listings, links=not one)
         if len(groups) > MOST_SHOWN:
             more = len(groups) - MOST_SHOWN
-            T.label(inner, f"... and {more} more item{'s' if more != 1 else ''}: Tools, Bazaar Checker, Wishlist.",
+            T.label(inner, (f"... and {more} more items: Tools, Bazaar Checker, Wishlist." if more != 1 else
+                            f"... and {more} more item: Tools, Bazaar Checker, Wishlist."),
                     fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(8, 0))
-        T.label(inner, "The site reads each zone about every 15 min: a listing may be gone already.",
+        T.label(inner, ("The site refreshes each zone about every 15 minutes, so a listing may already have sold "
+                        "by the time you view it."),
                 fg=T.FAINT, font=T.FONT_SMALL).pack(anchor="w", pady=(8, 0))
         self.details = tk.Frame(inner, bg=T.CARD)       # the map, when asked for
         foot = self.foot = tk.Frame(inner, bg=T.CARD)
@@ -340,7 +343,7 @@ class Alert:
         win.bind("<Escape>", lambda e: self.wishlist.close())
         self._place()
         popups.dress(win, app)
-        stay_on_top(win)
+        stay_on_top(win, focus=False)    # (the game keeps the keyboard: mid-fight)
 
     def _listing(self, parent, entry, listings, links):
         """An item's new listings: the cheapest one (where, its map), and how many more."""
@@ -381,7 +384,8 @@ class Alert:
             rest = listings[1:]
             low, high = rest[0].each, rest[-1].each
             span = f"{low:,.0f}" if low == high else f"{low:,.0f} to {high:,.0f}"
-            T.label(box, f"and {len(rest)} more new listing{'s' if len(rest) != 1 else ''} of it: {span}",
+            T.label(box, (f"and {len(rest)} more new listings of it: {span}" if len(rest) != 1 else
+                          f"and {len(rest)} more new listing of it: {span}"),
                     fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(2, 0))
 
     def _website(self, entry):
@@ -414,18 +418,7 @@ class Alert:
 
     def _place(self):
         win = self.win
-        win.update_idletasks()
-        x, y = win.winfo_screenwidth() // 2, 80
-        try:
-            import ctypes
-            import ctypes.wintypes
-            rect = ctypes.wintypes.RECT()
-            hwnd = getattr(self.client, "hwnd", None)
-            if hwnd and ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                x, y = (rect.left + rect.right) // 2, rect.top + 60      # (the top of that game)
-        except Exception:
-            pass
-        win.geometry(f"+{x - win.winfo_reqwidth() // 2}+{max(0, y)}")
+        at_game_top(win, self.client)
 
     def tick(self):
         """You on the open map, live."""
@@ -451,9 +444,10 @@ class WishlistCard:
     def __init__(self, app, parent):
         self.app, self.wishlist = app, app.wishlist
         body = app._section(parent, "Wishlist",
-                            "Items you're looking for. When one goes on sale at your price or less, a popup "
-                            "over the game says where. Checked each time new prices come in (about every 15 "
-                            "minutes) while a character is in game. It only reads.")
+                            "Track wanted items and get an in-game notification when one is listed at or below "
+                            "your target price. Listings are checked whenever new price data arrives (about "
+                            "every 15 minutes) while a character is logged in. This feature only reads game and "
+                            "bazaar data.")
         body.columnconfigure(0, weight=1)
         self.body = body
         add = tk.Frame(body, bg=T.CARD)
@@ -474,8 +468,9 @@ class WishlistCard:
         self.rows_frame.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(14, 0))
         self.rows_frame.columnconfigure(0, weight=1)
         self.rows, self.row_items = {}, None
-        T.paragraph(body, "Leave \"At most\" empty: any listing counts (800k and 1.5m work too). You're told "
-                          "once per listing, not again until another one goes up.").grid(
+        T.paragraph(body, "Leave “At Most” blank to be notified about every listing, regardless of price (values "
+                          "such as 800k or 1.5m are also supported). You receive one notification per listing; "
+                          "another notification appears only when a new listing is posted.").grid(
             row=4, column=0, columnspan=4, sticky="ew", pady=(10, 0))
         opts = tk.Frame(body, bg=T.CARD)
         opts.grid(row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
@@ -614,7 +609,11 @@ class WishlistCard:
         if market is not None and market.error:
             return f"Can't get the prices now: {market.error}."
         if market is not None and market.retired:
-            return "The site's price data has moved on: update CLEAR-B Overlay."
+            return ("The bazaar site has changed its price data. Update CLEAR-B Overlay to continue using price "
+                    "checks.")
+        settings = self.wishlist.app.settings
+        if not settings.get(POPUP, True) and not settings.get(SOUND, True):
+            return "Not checking: the popup and the sound below are both off."
         if self.wishlist.in_game() is None:
             return "Not checking now: no character in game."
-        return "Checking for new listings while you're in game."
+        return "Checking for new listings while a character is logged in."

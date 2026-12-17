@@ -1,6 +1,7 @@
 """What the round of testing in 1.21.0 turned up: the run log and a character switch, the party
 down ping after a loading screen, prices typed with a decimal comma, settings kept and cleaned, a
 malformed price file, the shared bag read, the wishlist left silent, the XP shown."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import json
 import os
 import sys

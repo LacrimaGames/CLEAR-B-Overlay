@@ -17,7 +17,6 @@ through the client's memory once (in the background, paced, one client at a time
 gear_names.json.
 """
 import ctypes
-import ctypes.wintypes as W
 import json
 import logging
 import os
@@ -27,6 +26,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from . import memscan as MS
 from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("gear")
@@ -57,7 +57,8 @@ class Ammo:
             return "expired"
         days = int(left // 86400)
         if days >= 1:
-            return f"{days} day{'s' if days != 1 else ''} left"
+            return (f"{days} days left" if days != 1 else
+                    f"{days} day left")
         hours = int(left // 3600)
         return f"{hours} h left" if hours >= 1 else f"{max(1, int(left // 60))} min left"
 ICON_NAME = re.compile(rb"[A-Z]\d\d_\d{4}[a-z]\Z")     # the item's icon file, not its name
@@ -115,11 +116,6 @@ def overall(gear):
 
 # ------------------------------------------------------------ looking through memory
 
-class _MBI(ctypes.Structure):
-    _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p), ("AllocationProtect", W.DWORD),
-                ("PartitionId", W.WORD), ("RegionSize", ctypes.c_size_t), ("State", W.DWORD),
-                ("Protect", W.DWORD), ("Type", W.DWORD)]
-
 
 CHUNK = 2 ** 20              # memory is read and searched in pieces this big ...
 PAUSE = 0.003                # ... with this pause after each, so the app's window stays quick
@@ -134,34 +130,22 @@ def _regions(pid, most_size=256 * 2 ** 20, skipped=None):
     """(region base, region size, piece base, piece bytes) of the client's readable memory, in
     pieces of CHUNK bytes. Pauses between pieces: the search runs beside the app's window.
     Regions over `most_size` bytes are left out (their sizes go in the list `skipped`)."""
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-    k32.VirtualQueryEx.restype = ctypes.c_size_t
-    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-    k32.ReadProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-                                      ctypes.POINTER(ctypes.c_size_t)]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    h = k32.OpenProcess(0x0410, False, pid)            # QUERY_INFORMATION | VM_READ
+    k32 = MS.kernel32()
+    h = k32.OpenProcess(MS.PROCESS_QUERY_INFORMATION | MS.PROCESS_VM_READ, False, pid)
     if not h:
         return
     try:
-        addr, mbi = 0, _MBI()
         buf, got = ctypes.create_string_buffer(CHUNK + OVERLAP), ctypes.c_size_t()
-        while addr < 0xFFFF0000 and k32.VirtualQueryEx(h, ctypes.c_void_p(addr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
-            base, size = mbi.BaseAddress or 0, mbi.RegionSize
-            if size == 0:
-                break
-            readable = mbi.State == 0x1000 and mbi.Protect & 0x66 and not mbi.Protect & 0x100
-            if readable and size > most_size and skipped is not None:
-                skipped.append(size)
-            if readable and size <= most_size:
-                for off in range(0, size, CHUNK):
-                    n = min(CHUNK + OVERLAP, size - off)
-                    if k32.ReadProcessMemory(h, ctypes.c_void_p(base + off), buf, n, ctypes.byref(got)):
-                        yield base, size, base + off, buf.raw[:got.value]
-                    time.sleep(PAUSE)
-            addr = base + size
+        for base, size in MS.regions(k32, h, 0, 0xFFFF0000):
+            if size > most_size:
+                if skipped is not None:
+                    skipped.append(size)
+                continue
+            for off in range(0, size, CHUNK):
+                n = min(CHUNK + OVERLAP, size - off)
+                if k32.ReadProcessMemory(h, ctypes.c_void_p(base + off), buf, n, ctypes.byref(got)):
+                    yield base, size, base + off, buf.raw[:got.value]
+                time.sleep(PAUSE)
     finally:
         k32.CloseHandle(h)
 

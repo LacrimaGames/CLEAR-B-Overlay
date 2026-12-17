@@ -19,10 +19,10 @@ So the bundle's Game and Input are never used directly. They are handed out only
   MixInput      Auto mixing's mouse: single left clicks on a control inside the mix window, the
                 mix window's inventory, the PC menu, the Split window, or the Taurine Drink
                 vendor's windows, and on that vendor's amount window only while it shows Taurine
-                Drink. No drags, no held buttons, no keys. In the inventory window only three
-                clicks: select a stack of the recipe's item, its Split button, its Close button,
-                and only while its buttons are exactly Use | Collate | Split | Drop | Details |
-                Close (Drop is right next to Split: never clicked), and its Item Mix button,
+                Drink. No drags, no held buttons, no keys. In the inventory window only these
+                clicks: select a stack of the recipe's item and its Split button, only while
+                its buttons are exactly Use | Collate | Split | Drop | Details | Close (Drop is
+                right next to Split: never clicked), and its Item Mix button,
                 only while the row above is exactly Material Tank | Valuables | Maps | Status |
                 Item Mix. A stack is never clicked
                 while Split can be used (something is selected): clicking the selected item
@@ -57,12 +57,27 @@ So the bundle's Game and Input are never used directly. They are handed out only
 Anything else raises Forbidden before it reaches the game. tests/test_overlay.py checks these
 wrappers, and that no code in the package names the bundle's drop or discard actions.
 
+On top of that, for every tool (tests/test_safety_gaps.py):
+  - No bag item is double-clicked while a vendor's or a bazaar stall's window, the Bazaar Post or
+    the trade window is open (handover_window), nor, except Repair All's kits, while the
+    character talks to an NPC. Auto Mixing clicks only in a vendor's Buy list (its buttons
+    exactly Buy | Preview | Send Present | View Inventory | Details | Close) and in an amount
+    window opened from it with exactly Confirm | Close, pressing Confirm by its caption.
+  - After waiting for the player's mouse (hands_off): a cancel stops (no click), the pointer is
+    put back onto the control and checked there right before the click, and after three waits
+    in a row nothing is clicked.
+  - A drag lets go only over the box's window or the inventory, whichever is still shown
+    (moved back onto the box cell if it's over neither); at the app's exit a drag still held
+    lets go where it pressed (let_go_at_exit).
+  - Keys and this module's own clicks and presses only while the game's window is in front.
+
 The item-loss guard (LossWatch, trip): should the game ever ask whether to discard an item, on
 any client, everything above stops at once and stays stopped until the question is gone and the
 player has pressed OK. Every action passes it: the Games' actions, every click and key of the
 bundle's Input (_Gated), and the keys, wheel turns and button presses sent here. Letting go of a
 button or a key is never stopped (nothing may stay held).
 """
+import atexit
 import ctypes
 import ctypes.wintypes as W
 import logging
@@ -123,8 +138,22 @@ QUESTION_TEXT_AT = 0x138               # a text box's text (-> +0x1C: u32 length
 LOSS_TEXT = re.compile(r"for disposal|discard", re.I)
 LOSS_TITLE = "Discard confirmation window detected"
 LOSS_MESSAGE = f"{LOSS_TITLE}. To protect your items, every function has been stopped."
-LOSS_STOPPED = "Everything is stopped: a discard question was open in the game. Press OK in its window first"
-LOSS_STILL_OPEN = "The discard question is still open in the game. Answer it there first, then press OK."
+# its switch on the Settings tab (item_guard.py; only this module may name the question)
+GUARD_WHEN = "When the game displays an item-discard prompt while a CLEAR-B automation is running."
+GUARD_TICK = "Discard Guard: warning window and alarm"
+GUARD_TOUR_TITLE = "Discard Guard: warning window and alarm"
+GUARD_TOUR = ("You can disable the warning window and alarm shown when the game asks to discard an item during a "
+              "CLEAR-B automation. Automations will still stop either way. This safeguard helps prevent "
+              "accidental item loss; disable it only if you understand the risk.")
+LOSS_STOPPED = ("All automations have stopped because an item-discard prompt is open in the game. Resolve the "
+                "prompt first, then select OK.")
+LOSS_STILL_OPEN = "The item-discard prompt is still open in the game. Resolve it there, then select OK."
+# (the Settings tab's note under the switch, item_guard's red window, and problems.py's line)
+GUARD_OFF_NOTE = ("Off: no red warning window or alarm. Automations still stop immediately, and the mouse pointer "
+                  "still moves away from the discard prompt. The relevant feature explains why it stopped.")
+LOSS_SEEN = ("The game displayed an item-discard confirmation. To protect your items, CLEAR-B stopped all "
+             "automations and did not respond to the prompt.")
+LOSS_STOPPED_SHORT = "All automations have stopped because the game displayed an item-discard prompt."
 QUESTION_RESCAN = 5.0                  # seconds between looks through all controls for new popups
 QUESTION_SPARE = 32                    # control numbers looked at past the client's count of them
 LOSS_AFTER = 5.0                       # seconds after the app's last action a question counts as its doing
@@ -179,7 +208,8 @@ def name_trip(where):
 
 
 def release():
-    """The player pressed OK, and no discard question is open any more (the app checks first)."""
+    """No discard question is open any more (the app checks first): the player pressed OK in the
+    red window, or, with that window turned off, the question went."""
     with _LOSS_LOCK:
         was = _LOSS["tripped"].is_set()
         _LOSS["tripped"].clear()
@@ -274,6 +304,58 @@ class LossWatch:
             raise ItemsAtRisk()
 
 
+# Windows in which a double-click on a bag item could hand it over (sell it, trade it, list it): a
+# vendor's window (an NPC's counter and a player's bazaar stall share its class), the Bazaar Post,
+# and the trade window. No bag item is ever double-clicked while one of them is shown.
+TRADE_WINDOW = 283                     # the player trade window's control
+BAZAAR_POST_CLASS = 0x171EEB4          # the Bazaar Post window (bazaar.POST_CLASS)
+HANDOVER_CLASSES = {0x172498C: "A vendor's or a bazaar stall's window",   # (VENDOR_CLASS)
+                    BAZAAR_POST_CLASS: "The Bazaar Post"}
+HANDOVER_TEXT = "is open in the game: close it first. No item was double-clicked."
+
+
+def handover_window(game, skip_window=None):
+    """What open game window could take a double-clicked bag item (HANDOVER_CLASSES, the trade
+    window), as a few words, or None. Reading only; `skip_window`: a window number that doesn't
+    count (the repair NPC's window, for Repair All's kits)."""
+    reads, m = game.reads, game.m
+    skipped = reads.control(skip_window) if skip_window is not None else None
+    skip = {skipped} if skipped else set()
+    gui = None
+
+    def really_shown(c):
+        nonlocal gui
+        if reads.shown(c) is not True:
+            return False
+        try:
+            gui = gui or I.Gui(m)
+            return "(hidden)" not in str(describe(gui, c))
+        except Exception:
+            return True                    # (can't tell: shown, to be safe)
+
+    trade = reads.control(TRADE_WINDOW)
+    if trade and trade not in skip and really_shown(trade):
+        return "The trade window"
+    for n in range(int(reads.control_count()) + QUESTION_SPARE):
+        c = reads.find_control(n)
+        if not c or c in skip:
+            continue
+        what = HANDOVER_CLASSES.get(m.u32(c))
+        if what and really_shown(c):
+            return what
+    return None
+
+
+def _no_handover(game, talking_too=True, skip_window=None):
+    """Forbidden while a window that could take a bag item is open (handover_window), and, with
+    `talking_too`, while the character talks to an NPC (its menus may lead to a sale)."""
+    what = handover_window(game, skip_window)
+    if what:
+        raise Forbidden(f"{what} {HANDOVER_TEXT}")
+    if talking_too and game.in_conversation():
+        raise Forbidden(f"A conversation with an NPC {HANDOVER_TEXT}")
+
+
 def _watch_for(game, gui=None):
     """A LossWatch on `game`'s client (one that looks at nothing if it can't be read)."""
     try:
@@ -328,7 +410,7 @@ class ReadOnlyGame:
         return self._pass(name)
 
     def __setattr__(self, name, value):
-        raise Forbidden("a read-only Game can't be changed")
+        raise Forbidden("Read-only game data cannot be modified")
 
     def _pass(self, name):
         """The Game's `name` (already allowed): a read as it is; an action behind the item-loss
@@ -374,6 +456,7 @@ class SafeGame(ReadOnlyGame):
         held = self._game.reads.inventory().get(slot)
         if not held or held[0] not in USABLE_ITEMS or held[1] <= 0:
             raise Forbidden(f"inventory slot {slot} holds {held}, not a repair kit; not using it")
+        _no_handover(self._game, talking_too=False, skip_window=REPAIR_WINDOW)   # (the repair NPC's own)
         return self._game._double_click_item(slot)
 
 
@@ -523,7 +606,7 @@ class MixGame(ReadOnlyGame):
         self._watch().check()            # (the item-loss guard)
         npc = self._game.find_npc(TAURINE_VENDOR_NPC)
         if not npc:
-            raise Stop("the Taurine Drink vendor isn't here: stand next to him")
+            raise Stop("The Taurine Drink vendor is out of range. Stand next to the vendor.")
         entity = npc["entityID"] if isinstance(npc, dict) else npc
         talk = routines.Talk(who="Taurine Drink vendor", steps=TAURINE_TALK, end="end")
         routines.converse(self._game, entity, talk, again="run it again")
@@ -568,6 +651,19 @@ class MixInput:
                 raise Forbidden(f"clicks into {kind!r} windows are not allowed")
             if kind == "amount" and self._g.m.u32(root + AMOUNT_ITEM_AT) != TAURINE:
                 raise Forbidden("the amount window doesn't show Taurine Drink: not clicking in it")
+            # (as Restock's: only a vendor's Buy list, and an amount window opened from one that
+            # is still open, with exactly Confirm | Close: the game uses that window elsewhere too)
+            if kind == "vendor":
+                if not is_buy_list(self._g, self._gui, root):
+                    raise Forbidden("that vendor window isn't a Buy list (its buttons aren't Buy, Preview, Send "
+                                    "Present, View Inventory, Details, Close): not clicking in it")
+                self._buy_list = root
+            elif kind == "amount":
+                if captions_in(self._g, self._gui, root) != RESTOCK_BUTTONS:
+                    raise Forbidden("the amount window's buttons aren't exactly Confirm and Close: not clicking in it")
+                if not is_buy_list(self._g, self._gui, self.__dict__.get("_buy_list")):
+                    raise Forbidden("the amount window wasn't opened from a vendor's Buy list that is still open: "
+                                    "not clicking in it")
         if not self._shown(root):
             raise Forbidden(f"GUI window {inside} is not shown")
         return root
@@ -586,6 +682,15 @@ class MixInput:
     def click_control(self, control, what, inside):
         self._check(control, inside)
         return self._inp.click_control(control, what=what)
+
+    def press_confirm(self, amount, what):
+        """The amount window's Confirm: the button captioned exactly that, its leftmost (_root has
+        checked the window: Taurine Drink, Confirm | Close, from a Buy list still open)."""
+        self._root(("amount", amount))
+        found = sorted(buttons_in(self._g, self._gui, amount), key=lambda b: self._gui.geometry(b)[0][0])
+        if not found or button_caption(self._g, found[0]) != RESTOCK_BUTTONS[0]:
+            raise Forbidden("the amount window has no Confirm button on its left: not clicking")
+        return self.click_control(found[0], what=what, inside=("amount", amount))
 
     # ------------------------------------------------------------ the inventory: splitting a stack
     def _inventory(self):
@@ -607,8 +712,8 @@ class MixInput:
                 if buttons[CLOSE_AT] != self._g.reads.inventory_close_button():
                     break
                 return buttons
-        raise Forbidden("the inventory's buttons aren't Use, Collate, Split, Drop, Details, Close as "
-                        "expected: not clicking any of them")
+        raise Forbidden("The inventory buttons do not match the expected Use, Collate, Split, Drop, Details, and "
+                        "Close controls. No buttons were clicked.")
 
     def press_item_mix(self):
         """The inventory's Item Mix button (it opens the mix window)."""
@@ -621,8 +726,8 @@ class MixInput:
                              key=lambda b: self._gui.geometry(b)[0][0])
             if tuple(self._gui.geometry(b)[0][2] for b in buttons) == INVENTORY_TOP_WIDTHS:
                 return self._inp.click_control(buttons[ITEM_MIX_AT], what="Item Mix")
-        raise Forbidden("the inventory's buttons aren't Material Tank, Valuables, Maps, Status, Item Mix as "
-                        "expected: not clicking any of them")
+        raise Forbidden("The inventory buttons do not match the expected Material Tank, Valuables, Maps, Status, "
+                        "and Item Mix controls. No buttons were clicked.")
 
     def split_ready(self):
         """Whether the inventory's Split button can be used: something is selected."""
@@ -636,7 +741,7 @@ class MixInput:
         one is another stack (other_selected) may it be clicked then."""
         inv = self._inventory()
         if self.split_ready() and not other_selected:
-            raise Forbidden("an item is selected already (clicking it again would use it): press Split first")
+            raise Forbidden("An item is already selected. Clicking it again would use it; select Split first.")
         held = self._g.reads.inventory().get(slot)
         if not held or held[0] != item or held[1] < 2:
             raise Forbidden(f"inventory slot {slot} holds {held}, not a stack of item {item}: not selecting it")
@@ -652,11 +757,6 @@ class MixInput:
         if split == buttons[DROP_AT] or "(greyed out)" in describe(self._gui, split):
             raise Stop("the inventory's Split button is greyed out")
         return self._inp.click_control(split, what="Split")
-
-    def close_inventory(self):
-        """The inventory's Close button."""
-        buttons = self._inventory_buttons(self._inventory())
-        return self._inp.click_control(buttons[CLOSE_AT], what="close the inventory")
 
     def click_point(self, x, y, control, what, inside):
         """One left click at (x, y), on `control`: only once the game reports it under the pointer."""
@@ -769,6 +869,16 @@ class _KeyEvent(ctypes.Structure):
 EXTENDED_VK = frozenset({0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x6F, 0x90})
 
 
+NOT_IN_FRONT = "The game window isn't in front (or is minimized), so nothing was clicked or typed."
+
+
+def game_in_front(g):
+    """Whether Game `g`'s window is the one in front (keys and the app's own clicks go there only)."""
+    from .winutil import game_window, in_front
+    pid = getattr(getattr(g, "m", None), "pid", None)
+    return pid is not None and in_front(game_window(pid))
+
+
 def _press_vk(vk):
     """One press of the key with Windows key code `vk`, by its scan code (as the game reads keys)."""
     _guard()
@@ -817,6 +927,7 @@ class TeleportGame(ReadOnlyGame):
         held = self._game.reads.inventory().get(slot)
         if not held or held[0] not in THREAD_ITEMS or held[1] <= 0:
             raise Forbidden(f"inventory slot {slot} holds {held}, not an Ariadne's Thread; not using it")
+        _no_handover(self._game)
         return self._game._double_click_item(slot)
 
 
@@ -926,7 +1037,7 @@ class TeleportInput:
         """Press Yes in the warp question `popup`, and only if it names `place` (group, name)."""
         named = self.warp_question(popup)
         if named is None:
-            raise Forbidden("that isn't the warp question: not answering it")
+            raise Forbidden("This is not the expected warp confirmation. The prompt was not answered.")
         if (_plain(named[0]), _plain(named[1])) != (_plain(place[0]), _plain(place[1])):
             raise Forbidden(f"the warp question names [{named[0]}] {named[1]}, not [{place[0]}] {place[1]}: "
                             "not pressing Yes")
@@ -937,7 +1048,8 @@ class TeleportInput:
                         and tuple(self._gui.geometry(k)[0][2:]) == CONFIRM_BUTTON_SIZE]
         buttons = sorted(set(buttons), key=lambda b: self._gui.geometry(b)[0][0])
         if len(buttons) != 2:
-            raise Forbidden("the warp question's buttons aren't Yes | No as expected: not pressing either")
+            raise Forbidden(("The warp confirmation buttons do not match the expected Yes and No controls. No "
+                             "button was pressed."))
         return self._inp.click_control(buttons[0], what="Yes")
 
     def wheel(self, row, notches, window):
@@ -1003,13 +1115,16 @@ class TeleportInput:
         """Press `key` once: the skill-bar key the player put the Ariadne skill on."""
         if not skill_key_ok(key):
             raise Forbidden(f"{key!r} is not a skill-bar key; not pressing it")
+        if not game_in_front(self.__dict__.get("_g")):
+            raise Stop(NOT_IN_FRONT)
         done = self._inp.press_key(key) if key in SKILL_KEYS else _press_vk(int(key[3:]))
         if key == "f10":                 # Windows' menu key: it leaves the game in menu mode, which
             from .winutil import leave_menu_mode       # would swallow the next click
             for _ in range(10):
                 time.sleep(0.03)
                 if leave_menu_mode():
-                    logging.getLogger("teleport").info("F10 put the game in Windows' menu mode: ended it")
+                    logging.getLogger("teleport").info(("F10 opened the game’s Windows menu mode. The automation "
+                                                        "was stopped."))
                     break
         return done
 
@@ -1081,6 +1196,25 @@ HOVER_WAIT = 1.0                    # seconds for the game to show the pointer o
 BUTTON_GAP = 0.15                   # between pressing and moving, and moving and letting go
 
 
+def let_go_at_exit():
+    """At the app's exit: a drag of this program's still held (its run cut off) lets go where it
+    pressed (its box cell), and the pointer is free again. Nothing when no button is held."""
+    try:
+        if _PUT.get("held"):
+            home = _PUT.get("home")
+            _unpin()
+            if home is not None:
+                _back_to(home)
+            _left_button(False)
+            logging.getLogger("equip").warning("quick equip: the app closed mid-drag: let go where it pressed")
+        _unpin()
+    except Exception:
+        pass
+
+
+atexit.register(let_go_at_exit)
+
+
 def _left_button(down):
     """The left mouse button, pressed or let go, where the pointer is (Windows' SendInput). A
     press is refused while the item-loss guard is tripped; a let-go never is."""
@@ -1150,15 +1284,23 @@ def user_active():
     return bool(down)
 
 
+class Cancelled(Stop):
+    """The player stopped the run while it waited for the mouse (hands_off): not a failure."""
+
+
+STOPPED_TEXT = "Stopped while the mouse was in use. Nothing more was clicked."
+KEPT_MOVING = "The mouse kept being used, so the app did not click. Nothing was clicked."
+
+
 def hands_off(notify=None, stop=lambda: False, still=USER_STILL, most=USER_WAIT_MOST):
     """Before a move or click: if the player is using the mouse (user_active), wait until it has
     been still, with no button held, for `still` seconds; then go on from where it is. True if it
-    waited. Stop after `most` seconds; returns at once if `stop()` (cancelled)."""
+    waited. Stop after `most` seconds, and at once if `stop()` (cancelled: nothing more is done)."""
     if not user_active():
         return False
     logging.getLogger("equip").info("quick equip: the player is using the mouse: paused")
     if notify:
-        notify("Paused: you're using the mouse. It goes on once you leave it still.")
+        notify("Paused because the mouse is in use. The operation will resume when the mouse is idle.")
     last, since, end = _cursor(), time.monotonic(), time.monotonic() + most
     while not stop():
         time.sleep(0.05)
@@ -1168,9 +1310,11 @@ def hands_off(notify=None, stop=lambda: False, still=USER_STILL, most=USER_WAIT_
         elif now - since >= still:
             break
         if now > end:
-            raise Stop("the mouse was in use for too long: equip again")
+            raise Stop("the mouse was in use for too long: start it again")
+    if stop():
+        raise Cancelled(STOPPED_TEXT)    # (cancelled while waiting: nothing more is clicked)
     _PUT["at"] = _cursor()
-    logging.getLogger("equip").info("quick equip: the mouse is still again: going on")
+    logging.getLogger("equip").info("Quick Equip: mouse is idle again. Resuming.")
     if notify:
         notify("Going on…")
     return True
@@ -1247,6 +1391,7 @@ class EquipGame(ReadOnlyGame):
         if not held or held[0] not in allowed:
             raise Forbidden(f"bag slot {slot} holds {held}, not a piece of the set; not equipping it")
         hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        _no_handover(self._game)         # (after the wait: what's open then counts)
         try:
             return self._game._double_click_item(slot)
         finally:
@@ -1286,6 +1431,7 @@ class TankGame(ReadOnlyGame):
         if not held or held[0] not in allowed or held[1] <= 0:
             raise Forbidden(f"bag slot {slot} holds {held}, not an item the Material Tank takes; not using it")
         hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        _no_handover(self._game)         # (after the wait: what's open then counts)
         try:
             return self._game._double_click_item(slot)
         finally:
@@ -1482,7 +1628,7 @@ class EquipInput:
                 if w:
                     return w
                 time.sleep(0.1)
-            raise Stop(f"box {name} didn't open: open it yourself, and equip again")
+            raise Stop(f"box {name} didn't open: open it yourself, then start it again")
         # the row (its whole 312x36 strip) that holds the box's name: the name's label alone
         # isn't what the game reports the pointer over
         rows = [r for r in self._g.reads.children(lists[0]) or ()
@@ -1500,7 +1646,7 @@ class EquipInput:
         _pause(0.2)
         button = self._open_button(lists[0])
         if button is None:
-            raise Stop("the Item Depository List's Open button isn't there: open the box yourself, and equip again")
+            raise Stop("the Item Depository List's Open button isn't there: open the box yourself, then start it again")
         self._click(button)
         end = time.monotonic() + BOX_OPEN_WAIT
         while time.monotonic() < end:
@@ -1508,7 +1654,7 @@ class EquipInput:
             if w:
                 return w
             time.sleep(0.1)
-        raise Stop(f"box {name} didn't open: open it yourself, and equip again")
+        raise Stop(f"box {name} didn't open: open it yourself, then start it again")
 
     def open_box_at(self, index):
         """The Gear Swapper's setup: one click on the `index`-th box's row (from the top) in the
@@ -1715,24 +1861,21 @@ class EquipInput:
             raise Forbidden("that control is in an inventory window: not clicking it")
         for _ in range(3):
             if not self._onto(control):
-                raise Stop("the pointer didn't get onto the depository's button: nothing clicked")
+                raise Stop("The pointer could not reach the depository button. No click was sent.")
             if not self.hands_off():             # (moved meanwhile: onto it again)
                 break
+        else:
+            raise Stop(KEPT_MOVING)
         if self._in_inventory():
             raise Forbidden("the pointer is over an inventory window: not clicking")
+        if not self._still_on(control):
+            raise Stop("The pointer left the depository button. No click was sent.")
         self._pinned_click(1)
 
-    def _over(self, control, what):
-        """Put the pointer on `control` and wait for the game to say it is there."""
-        self.hands_off()
-        self._inp.hover_control(control, what=what)
-        _resync()
-        end = time.monotonic() + HOVER_WAIT
-        while time.monotonic() < end:
-            if self._hovering(control):
-                return True
-            time.sleep(0.02)
-        return False
+    def _still_on(self, control):
+        """Right before a click or a press: the pointer still on `control` by the game's own account
+        (both ways, as _onto), and the player's hand off the mouse."""
+        return self._hovering(control) and self._pointer_on(control, margin=0) and not user_active()
 
     def _in_inventory(self):
         """Whether the pointer is inside an inventory window (by the game's own account, or by
@@ -1768,7 +1911,7 @@ class EquipInput:
             if not _PUT["held"]:
                 self.hands_off()
             elif user_active():
-                raise UserMoved("you moved the mouse during the drag: the piece went back to its box")
+                raise UserMoved("The mouse moved during the drag. The item was returned to its depository box.")
             sx, sy = _cursor()
             for i in range(1, steps + 1):
                 if user_active():
@@ -1778,12 +1921,20 @@ class EquipInput:
             else:
                 return
             if _PUT["held"]:
-                raise UserMoved("you moved the mouse during the drag: the piece went back to its box")
-        raise Stop("the mouse kept being moved: equip again")
+                raise UserMoved("The mouse moved during the drag. The item was returned to its depository box.")
+        raise Stop("the mouse kept being moved: start it again")
+
+    def _in_front(self):
+        """Whether the game's window is the one in front (the app's own clicks and keys: only then)."""
+        from .winutil import in_front
+        self._client()                           # (finds the window once)
+        return in_front(self._hwnd)
 
     def _pinned_click(self, times):
         """`times` left clicks where the pointer is, pinned there (_pin) so the player's moving
         can't shift them."""
+        if not self._in_front():
+            raise Stop(NOT_IN_FRONT)
         x, y = _cursor()
         _pin(x, y)
         try:
@@ -1820,6 +1971,8 @@ class EquipInput:
         the player's hand: the step fails as usual)."""
         if _PUT["held"]:
             return                               # (mid-drag: no extra moves; the drag goes back as before)
+        if not self._in_front():                 # (minimized, or another window in front: not a held pointer)
+            raise Stop(NOT_IN_FRONT)
         from . import pointer as P
         self.hands_off()                         # (the player's own moving isn't that)
         tx, ty = target
@@ -1942,14 +2095,16 @@ class EquipInput:
                    for inv in self._inventories()):
                 continue                       # (never a press over an inventory window)
             if tries >= TITLE_TRIES:
-                raise Stop("a window's title bar is covered: move the depository's windows apart, and equip again")
+                raise Stop(("A depository window’s title bar is obscured. Move the depository windows apart, then "
+                            "try again."))
             tries += 1
             if self._glide_point(px, py) and self._on_title(window):
                 break
         else:
-            raise Stop("a window's title bar is covered: move the depository's windows apart, and equip again")
+            raise Stop(("A depository window’s title bar is obscured. Move the depository windows apart, then try "
+                        "again."))
         if user_active():
-            raise UserMoved("you moved the mouse: the window wasn't moved")
+            raise UserMoved("The mouse moved, so the window was not repositioned.")
         _pin(*_cursor())                         # (the press where it was checked)
         try:
             _left_button(True)
@@ -1967,7 +2122,8 @@ class EquipInput:
         finally:
             _left_button(False)
         if not moved:
-            raise Stop("a window didn't move: move the depository's windows apart, and equip again")
+            raise Stop(("A window could not be moved. Separate the depository windows, then try equipping the set "
+                        "again."))
 
     def arrange(self, window, also=()):
         """Make sure nothing covers `window` (a box's window, or the Item Depository List) nor the
@@ -1992,7 +2148,7 @@ class EquipInput:
         spot = _free_spot((x, y, w, h), blocks + [geometry(o) for o in others], cw, ch) or \
             _free_spot((x, y, w, h), blocks, cw, ch)
         if spot is None:
-            raise NoRoom("the depository's windows can't all fit side by side in the game window")
+            raise NoRoom("The depository windows cannot all fit side by side within the game window.")
         logging.getLogger("equip").info("quick equip: a window moved %s, %s so nothing covers it",
                                         spot[0] - x, spot[1] - y)
         self._drag_window(window, spot[0] - x, spot[1] - y)
@@ -2067,16 +2223,23 @@ class EquipInput:
         # the press: only over that box cell, by the game's own account, and outside the inventory
         for _ in range(3):
             if not self._onto(source):
-                raise Stop("the pointer didn't get onto the box's slot: nothing taken out")
+                raise Stop("The pointer could not reach the box slot. No item was withdrawn.")
             if not self.hands_off():             # (moved meanwhile: onto it again)
                 break
+        else:
+            raise Stop(KEPT_MOVING)
         if self._in_inventory() or not _within(self._g, window, self._gui.window_at_cursor() or window):
             raise Forbidden("the pointer is over the inventory window, not the box: not pressing")
+        if not self._still_on(source):
+            raise Stop("The pointer left the box slot. No item was withdrawn.")
         # where the box cell is on the screen, known before the press: if anything goes wrong
         # during the drag (a read of the game failing, the player moving the mouse), the pointer
         # goes straight back there, without reading the game, and lets go on the box, pinned
         # there, never somewhere on the way
         home = W.POINT(*_cursor())
+        if not self._in_front():
+            raise Stop(NOT_IN_FRONT)
+        _PUT["home"] = home                      # (should the app close mid-drag: let_go_at_exit)
         _pin(home.x, home.y)                     # (the press itself where it was checked)
         try:
             _left_button(True)
@@ -2113,11 +2276,54 @@ class EquipInput:
                     raise
             _pause(BUTTON_GAP)
         finally:
+            # never let go over the game world (that is how the game's discard prompt comes up):
+            # only over the box's window or the inventory, whichever is still shown
+            over = self._let_go_spot(window, inventory, source, target)
+            if over != "inventory":
+                landed = False
             _left_button(False)
             _pause(0.05)
             _unpin()
+        if over is None:
+            raise Stop("The inventory and the box closed during the drag. Check the game for a prompt; the "
+                       "app's Discard Guard stops everything if one asks to discard the item.")
         if not landed:
-            raise Stop("the pointer didn't get onto the bag slot: the piece stays in the box")
+            raise Stop("The pointer could not reach the inventory slot. The item remains in the box.")
+
+    def _over_window(self, window):
+        """Whether the game's own pointer position is inside `window`, which is shown."""
+        try:
+            if not window or self._g.reads.shown(window) is not True:
+                return False
+            (x, y, w, h), _ = self._gui.geometry(window)
+            cx, cy = self._gui.cursor()
+            return x <= cx < x + w and y <= cy < y + h
+        except Exception:
+            return False
+
+    def _let_go_spot(self, window, inventory, source, target):
+        """Right before a drag's let-go: "inventory" or "box" (the window the pointer is over then),
+        after moving it back onto the box cell (or else onto the bag cell) if it is over neither;
+        None if neither window is shown any more (it lets go where it is: logged)."""
+        try:
+            if self._over_window(inventory) and self._pointer_on(target, margin=0):
+                return "inventory"
+            if self._over_window(window):
+                return "box"
+            for shown_window, cell, where in ((window, source, "box"), (inventory, target, "inventory")):
+                if self._g.reads.shown(shown_window) is True:
+                    (x, y, w, h), _ = self._gui.geometry(cell)
+                    spot = self._to_screen(x + w / 2, y + h / 2)
+                    if spot is not None:
+                        _unpin()
+                        _back_to(W.POINT(int(spot[0]), int(spot[1])))
+                        logging.getLogger("equip").warning("quick equip: the drag was moved back onto the %s "
+                                                           "before letting go", where)
+                        return where
+        except Exception:
+            logging.getLogger("equip").exception("quick equip: the drag's let-go couldn't be checked")
+        logging.getLogger("equip").error("quick equip: neither the box nor the inventory is shown at the let-go")
+        return None
 
     def take_out(self, box, name, box_slot, item):
         """Double-click box `box` (named `name`)'s piece in `box_slot` (which must hold `item`, a
@@ -2134,11 +2340,15 @@ class EquipInput:
             raise Forbidden("the box cell is inside an inventory window: not clicking there")
         for _ in range(3):
             if not self._onto(source):
-                raise Stop("the pointer didn't get onto the box's slot: nothing taken out")
+                raise Stop("The pointer could not reach the box slot. No item was withdrawn.")
             if not self.hands_off():             # (moved meanwhile: onto it again)
                 break
+        else:
+            raise Stop(KEPT_MOVING)
         if self._in_inventory() or not _within(self._g, window, self._gui.window_at_cursor() or window):
             raise Forbidden("the pointer is over the inventory window, not the box: not clicking")
+        if not self._still_on(source):
+            raise Stop("The pointer left the box slot. No item was withdrawn.")
         self._pinned_click(2)              # a double click, where the pointer is (the box cell)
 
     def _close_button(self):
@@ -2151,7 +2361,8 @@ class EquipInput:
         small = []
         for k in self._g.reads.children(window) or ():
             (kx, ky, kw, kh), _ = self._gui.geometry(k)
-            if kw == kh and 8 <= kw <= 20 and ky - y <= 8 and x + w - (kx + kw) <= 8 and                     self._g.reads.shown(k) is True:
+            if kw == kh and 8 <= kw <= 20 and ky - y <= 8 and x + w - (kx + kw) <= 8 and \
+                    self._g.reads.shown(k) is True:
                 small.append((kx, k))
         return max(small)[1] if small else None
 
@@ -2225,7 +2436,7 @@ class FixerGame(ReadOnlyGame):
 def fixer_input(g, notify=None):
     """The UI Fixer's mouse and keys for the FixerGame `g`, the game in front."""
     if type(g) is not FixerGame:
-        raise Forbidden("the UI Fixer's input needs the UI Fixer's Game")
+        raise Forbidden("UI Fixer input must use the UI Fixer game instance")
     game = object.__getattribute__(g, "_game")
     notify = notify or (lambda *a, **k: logging.getLogger("ui fixer").info(" ".join(map(str, a))))
     inp = FixerInput(g, game._input or I.Input(game.m, notify=notify), lambda box, slot: None)
@@ -2262,19 +2473,19 @@ class FixerInput(EquipInput):
     window, no drag of anything but a depository window's title bar (moved clear, as for a swap)."""
 
     def allow_items(self, items):
-        raise Forbidden("the UI Fixer moves no items")
+        raise Forbidden("UI Fixer does not move items")
 
     def swap_in(self, *a, **k):
-        raise Forbidden("the UI Fixer moves no items")
+        raise Forbidden("UI Fixer does not move items")
 
     def take_out(self, *a, **k):
-        raise Forbidden("the UI Fixer moves no items")
+        raise Forbidden("UI Fixer does not move items")
 
     def close_all(self):
-        raise Forbidden("the UI Fixer never presses Close All: it closes the Item Depository List too")
+        raise Forbidden("UI Fixer never selects Close All because that would also close the Item Depository List.")
 
     def close_depository(self):
-        raise Forbidden("the UI Fixer keeps the Item Depository List open")
+        raise Forbidden("UI Fixer keeps the Item Depository List open.")
 
     def close_boxes(self):
         """Every open box's window closed by its own × (the Item Depository List stays open);
@@ -2425,6 +2636,8 @@ class FixerInput(EquipInput):
             return False
 
     def _ready_to_type(self, box):
+        if not self._in_front():
+            raise Stop("the game window isn't in front any more: the name wasn't changed")
         if user_active():
             raise Stop("you moved the mouse while it typed: the name wasn't changed")
         if not self._focused(box):
@@ -2548,7 +2761,7 @@ class FixerReader(FixerInput):
 
     def __init__(self, g):
         if type(g) is not FixerGame:
-            raise Forbidden("the UI Fixer's reading needs the UI Fixer's Game")
+            raise Forbidden("UI Fixer read access must use the UI Fixer game instance")
         self._g, self._inp, self._box_item = g, None, (lambda box, slot: None)
         self._gui = I.Gui(g.m)
         self._allowed, self._hwnd, self.list_needed = frozenset(), None, False
@@ -2558,7 +2771,7 @@ class FixerReader(FixerInput):
         raise Forbidden(f"the UI Fixer's reading can't {name}")
 
     def _no(self, *a, **k):
-        raise Forbidden("the UI Fixer's reading doesn't move the pointer, click or press keys")
+        raise Forbidden("UI Fixer read access does not move the pointer, click, or send key presses.")
 
     _click = _pinned_click = _move_to = _glide = _glide_point = _drag_window = _press = _type_letter = _no
     _select_all = _no

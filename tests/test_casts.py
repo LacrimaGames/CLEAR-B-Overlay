@@ -1,5 +1,6 @@
 """Enemy casts: names from the game's skill file, telling casts apart, learning their time to
 land and what they do to you (no game needed)."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import struct
 import sys

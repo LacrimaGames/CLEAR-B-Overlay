@@ -1,4 +1,5 @@
 """The Overlays tab's previews (previews.py): each overlay drawn with made-up buffs."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import copy
 import tkinter as tk
 import types

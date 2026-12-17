@@ -92,11 +92,13 @@ def drop_groups(place):
             if k not in seen or (d.get("rate") or 0) > (seen[k].get("rate") or 0):
                 seen[k] = d
     if seen:
-        groups.append((f"Enemy drops  ·  {len(seen)} item{'s' if len(seen) != 1 else ''}", best_first(seen.values())))
+        groups.append(((f"Enemy drops  ·  {len(seen)} items" if len(seen) != 1 else
+                        f"Enemy drops  ·  {len(seen)} item"), best_first(seen.values())))
     for key, title in (("chest", "End chest"), ("chests", "Other chests"), ("rewards", "Rewards")):
         drops = kept(place.get(key) or ())
         if drops:
-            groups.append((f"{title}  ·  {len(drops)} item{'s' if len(drops) != 1 else ''}", drops))
+            groups.append(((f"{title}  ·  {len(drops)} items" if len(drops) != 1 else
+                            f"{title}  ·  {len(drops)} item"), drops))
     return groups
 
 
@@ -252,7 +254,8 @@ class GuidePopup(Panel):
                  else self.guide_items())
         items.append(("gap", 4))
         if self.place or self.mech:
-            items.append(("text", "From BABEL's database (the public server's data: the game may differ).",
+            items.append(("text", ("From BABEL’s database (public-server data; details may differ from the live "
+                                   "game)."),
                           COLORS["faint"], 0, "small"))
         items.append(("link", "never", "Don't show for this dungeon again"))
         return items
@@ -275,7 +278,8 @@ class GuidePopup(Panel):
             steps = outcome.get("steps") or ()
             key = f"mech:{i}"
             title = outcome.get("result") or "Mechanics"
-            items.append(self.row(key, title, f"{len(steps)} step{'s' if len(steps) != 1 else ''}"))
+            items.append(self.row(key, title, (f"{len(steps)} steps" if len(steps) != 1 else
+                                               f"{len(steps)} step")))
             if not self.is_open(key):
                 continue
             for n, step in enumerate(steps, 1):

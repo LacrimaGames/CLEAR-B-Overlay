@@ -35,10 +35,10 @@ class ClassPicker:
         frame.pack(fill="both", expand=True)
 
         T.label(frame, f"Which classes does {name} play?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.paragraph(frame, "Tick every class you use (at least one). Their buffs are added to the "
-                           "overlay's watched buffs; you can change them any time with Classes or Choose "
-                           "buffs. The dashboard shows them. New here? The "
-                           "Guide button (bottom left in the app) explains every setting.",
+        T.paragraph(frame, "Select every class you play (at least one). Their buffs will be added to the "
+                           "overlay’s watched buffs. You can change your selections at any time under Classes or "
+                           "Choose Buffs. Your selections are also shown on the Dashboard. New to CLEAR-B? "
+                           "Select Guide in the bottom-left corner for an explanation of every setting.",
                     bg=T.BG).pack(fill="x", pady=(0, 8))
 
         buttons = tk.Frame(frame, bg=T.BG)
@@ -65,7 +65,7 @@ class ClassPicker:
                 T.paragraph(body, text, fg=T.FAINT, font=T.FONT_SMALL).pack(fill="x")
             if c.demon_option:
                 self.demon[c.key] = tk.BooleanVar(value=c.key in demon)
-                box = ttk.Checkbutton(body, text="Also watch these on my demon", style="Card.TCheckbutton",
+                box = ttk.Checkbutton(body, text="Also track these buffs on my demon", style="Card.TCheckbutton",
                                       variable=self.demon[c.key])
                 box.pack(anchor="w", pady=(2, 0))
                 self.demon[c.key].box = box

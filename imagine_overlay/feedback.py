@@ -30,12 +30,12 @@ def suggestion_url():
 
 
 def problem_url():
-    """A new GitHub issue for a problem, with its layout filled in (no debug dump: that is
-    "Create debug dump and send it")."""
+    """A new GitHub issue for a problem, with its layout filled in (no debug zip: that is
+    "Create debug report")."""
     import platform
     body = ("**What went wrong**\n\n(What you did, what you expected, and what happened instead.)\n\n"
             f"**Version:** {__version__}  \n**Windows:** {platform.platform()}\n\n"
-            "_A debug dump helps a lot: Settings tab, Create debug dump and send it._  \n"
+            "_A debug report helps a lot: Settings tab, Create debug report._  \n"
             "_Everything in this issue is public._\n")
     return (f"https://github.com/{REPO}/issues/new?"
             + urllib.parse.urlencode({"title": "Problem: ", "body": body, "labels": "bug"},

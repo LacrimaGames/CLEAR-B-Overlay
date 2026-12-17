@@ -1,4 +1,4 @@
-"""Prices where you point (reading only; the prices are Bazaar Checker's copy: prices.py).
+"""Prices on hover (reading only; the prices are Bazaar Checker's copy: prices.py).
 
 - Another player's bazaar stall (the window with Buy, Preview, View Inventory, Details, Report
   Violation, Close): a panel on the stall's left shows the listing you point at: what this stall
@@ -108,10 +108,7 @@ def others(ip, owner=None, asked=None, here=None):
     return out
 
 
-def cheapest_of(listings):
-    """The cheapest per item, unmodified ones first (as ItemPrices.cheapest)."""
-    plain = [l for l in listings if not l.modified]
-    return min(plain or listings, key=lambda l: l.each, default=None)
+cheapest_of = PR.cheapest_of
 
 
 def cheaper_elsewhere(best, asked):
@@ -275,10 +272,7 @@ class StallWindow(GameWindow):
         return None
 
 
-def market_of(app):
-    if getattr(app, "market", None) is None:
-        app.market = PR.Market()
-    return app.market
+market_of = PR.shared
 
 
 # ---------------------------------------------------------------- another player's stall
@@ -461,9 +455,12 @@ class StallPrices(GamePanel):
         else:
             at = pointer_on(self.client)
             pointed = next((l for l in self.listings if inside(l.rect, at)), None)
-            if pointed is not None and pointed != self.pointed or not self.shown_once:
+            data = id(self.market.data) if self.market.ready() else None
+            if pointed is not None and pointed != self.pointed or not self.shown_once or \
+                    data != getattr(self, "filled_with", None):     # (new prices came: shown at once)
                 self.pointed = pointed or self.pointed
                 self.shown_once = True
+                self.filled_with = data
                 self._fill()
             width = 260
         px = x - width - 6                           # (on the stall's left, as its map; its own item
@@ -486,6 +483,11 @@ class Spot:
     item: int
     count: int | None
     window: tuple = None        # the window it is in (the label goes beside its top)
+    si: tuple = None            # (the items its S2 and S3 come from (-1: its own), its tarot, its soul
+                                # stone) in your bag, boxes and the Analyze window
+    source: str = None          # where it is: None (your bag, a box, the Tank), "stall", "analyze" (the
+                                # Analyze window), or analyze.SEARCHING / UNSURE there (item -1: not known)
+    slot: int = None            # the Analyze window: the gear slot it is in (analyze.SLOT_NAMES)
 
 
 INVENTORY_TITLE = "Inventory"   # the depository's own inventory window (the usual one hides meanwhile)
@@ -510,9 +512,36 @@ class Pointed:
         self.box_list = BZ.DepotList(client)
         self.tank = Tank(client)
         self.box_names = box_names
-        self.cells = []                 # [(rect, item, count, window rect)]
+        self.cells = []                 # [(rect, item, count, window rect, (S2 from, S3 from) or None)]
         self.read_at = 0.0
         self.names = None
+        self.own = None                 # (Memory, Reads) of its own, for the bag's records
+
+    def bag(self):
+        """{bag slot: equip.Piece} (with what an SI'd piece's S2 and S3 come from), read in a Memory
+        of its own (equip.read_bag notes the records the reader reads); None if it can't be."""
+        pid = getattr(self.client, "pid", None)
+        if pid is None:
+            return None
+        from . import equip as E
+        try:
+            if getattr(self, "own", None) is None:
+                from .bundle import memory as M, reads as RD
+                mem = M.Memory(pid)
+                self.own = (mem, RD.Reads(mem))
+            return E.read_bag(self.own[1], self.own[0])
+        except Exception as e:
+            log.debug("%s: the bag's records can't be read: %s", self.client.label(), e)
+            return None
+
+    def _held(self):
+        """({slot: (item, count)}, {slot: (S2 from, S3 from, tarot, soul stone)}) of the bag: from its
+        records (bag()), else the bundle's reader (no SIs then)."""
+        bag = self.bag()
+        if bag:
+            return ({s: (p.item, p.count) for s, p in bag.items()},
+                    {s: (p.stats, p.special, p.tarot, p.soul, p.worn) for s, p in bag.items() if p.instance})
+        return self.client.reads.inventory() or {}, {}
 
     def _rect(self, cell):
         (x, y, w, h), _ = self.client.gui.geometry(cell)
@@ -524,11 +553,11 @@ class Pointed:
         if not (control and reads.shown(control) is True):
             return
         window = self._rect(control)
-        held = reads.inventory() or {}
+        held, si = self._held()
         for slot, cell in (reads.inventory_cells() or {}).items():
             if slot in held:
-                item, count = held[slot]
-                out.append((self._rect(cell), item, count, window))
+                item, count = held[slot][:2]
+                out.append((self._rect(cell), item, count, window, si.get(slot)))
 
     def _slotted(self, win):
         """[(slot, cell)] of a depository window's cells, each by the slot it says it shows."""
@@ -558,7 +587,7 @@ class Pointed:
             return
         reads = self.client.reads
         usual = reads.inventory_control()
-        names, contents, held = None, None, None
+        names, contents, held, si = None, None, None, {}
         for n in self.depot.numbers:
             win = reads.find_control(n)
             if not win or win == usual or not self.depot._shown(win):
@@ -567,11 +596,11 @@ class Pointed:
             window = self._rect(win)
             if INVENTORY_TITLE in titles:            # your bag, as the depository shows it
                 if held is None:
-                    held = reads.inventory() or {}
+                    held, si = self._held()
                 for slot, cell in self._slotted(win):
                     if slot in held:
-                        item, count = held[slot]
-                        out.append((self._rect(cell), item, count, window))
+                        item, count = held[slot][:2]
+                        out.append((self._rect(cell), item, count, window, si.get(slot)))
                 continue
             if names is None:
                 names = self._names()
@@ -581,14 +610,15 @@ class Pointed:
                 continue
             if contents is None:                     # (the boxes' contents: found with the bazaar's)
                 post = getattr(getattr(self.client, "prices", None), "post", None)
-                contents = (post.boxes() if post is not None else None) or []
+                contents = (post.boxes(full=True, si=True) if post is not None else None) or []
             if box >= len(contents):
                 continue
-            in_box = {slot: (item, count) for slot, item, count in contents[box]}
+            in_box = {row[0]: row[1:] for row in contents[box]}
             for slot, cell in self._slotted(win):
                 if slot in in_box:
-                    item, count = in_box[slot]
-                    out.append((self._rect(cell), item, count, window))
+                    item, count, *more = in_box[slot]          # (tarot, soul stone, S2 from, S3 from)
+                    si = (more[2], more[3], more[0], more[1]) if len(more) >= 4 else None
+                    out.append((self._rect(cell), item, count, window, si))
 
     def _tank(self, out):
         win = self.tank.window()
@@ -623,6 +653,17 @@ class Pointed:
         return Spot(*found) if found else None
 
 
+def pointed_for(app, client):
+    """A client's one Pointed, shared by the price label and the Item Lookup's slots label (one
+    read of the bag, the boxes and the tank every READ_EVERY seconds for both)."""
+    pointed = getattr(client, "shared_pointed", None)
+    if pointed is None:
+        pointed = Pointed(client, lambda: (app.char_settings(client.name).get("depository_boxes") or ())
+                          if client.name else ())
+        client.shared_pointed = pointed
+    return pointed
+
+
 class HoverPrice(GamePanel):
     """A small label by the item pointed at in your bag, a box or the Material Tank."""
 
@@ -632,8 +673,7 @@ class HoverPrice(GamePanel):
     def __init__(self, app, client):
         super().__init__(app, client)
         self.market = market_of(app)
-        self.pointed = Pointed(client, lambda: (app.char_settings(client.name).get("depository_boxes") or ())
-                               if client.name else ())
+        self.pointed = pointed_for(app, client)
         self.spot = None
         self.names = {}
 

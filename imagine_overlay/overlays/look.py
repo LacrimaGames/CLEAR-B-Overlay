@@ -10,6 +10,7 @@ The overlays read their colours (floating.COLORS, the buff list's COLORS) and he
 (HEAD) while drawing, so changing them here shows at the next refresh, about a tenth of a second.
 """
 from . import floating as F
+from .. import theme as T
 from ..buffs import overlay as L
 
 # The keys a theme changes, in each table.
@@ -33,17 +34,10 @@ HEAD = F.HEAD                         # the headings' font family (sizes stay)
 DEFAULT_HEAD = HEAD["family"]
 
 
-def _mix(a, b, share):
-    """Colour `a` moved `share` of the way to `b`."""
-    x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-    y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#%02x%02x%02x" % tuple(round(p + (q - p) * share) for p, q in zip(x, y))
-
-
 def palette(theme):
     """{floating key: colour}, {list key: colour}, heading font family for a dashboard Theme."""
     floating = {"bg": theme.panel, "border": theme.line, "head": theme.accent, "text": theme.text,
-                "faint": theme.muted, "unlocked": theme.accent2, "bar_bg": _mix(theme.panel, theme.text, 0.08)}
+                "faint": theme.muted, "unlocked": theme.accent2, "bar_bg": T.mix(theme.panel, theme.text, 0.08)}
     listed = {"bg": theme.panel, "border": theme.line, "head": theme.accent, "name": theme.text,
               "unknown": theme.muted}
     return floating, listed, theme.head_font

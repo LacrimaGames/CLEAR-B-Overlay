@@ -5,6 +5,7 @@ the project folder:
 
 None of these need the game running, and none write outside a temporary folder.
 """
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import json
 import os
 import struct

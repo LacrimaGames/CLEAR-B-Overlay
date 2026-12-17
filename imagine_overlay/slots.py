@@ -17,7 +17,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from . import popups, theme as T
+from . import i18n as L, popups, theme as T
 from .winutil import stay_on_top
 
 log = logging.getLogger("overlay")
@@ -25,11 +25,11 @@ log = logging.getLogger("overlay")
 SLOTS = 2              # active characters at most
 MOST = 4               # registered characters at most
 SEEN_EVERY = 60        # seconds: how often a logged-in character's last_seen is written
-RULE = ("Only two characters may be logged in at the same time. Having three clients or characters open "
-        "at once is against the community guidelines and may lead to bans.")
-THIRD_CLIENT = ("Three game clients are open. Only two characters may be logged in at the same time: "
-                "having three clients or characters open at once is against the community guidelines and "
-                "may lead to bans. CLEAR-B Overlay works with two of your characters at a time.")
+RULE = ("You may log in with no more than two characters at a time. Running three game clients or logging in "
+        "with three characters violates the community guidelines and may result in a ban.")
+THIRD_CLIENT = ("Three game clients are open. You may log in with no more than two characters at a time. Running "
+                "three clients or logging in with three characters violates the community guidelines and may "
+                "result in a ban. CLEAR-B Overlay supports two active characters at a time.")
 
 
 def in_slots(characters, live=()):
@@ -67,7 +67,7 @@ def make_active(active, name, instead=None):
         return False
     if len(active) >= SLOTS:
         if instead not in active:
-            raise ValueError("both active slots are taken: say which character to lock")
+            raise ValueError("Both active slots are in use. Select a character to lock.")
         active.remove(instead)
     active.append(name)
     return True
@@ -96,7 +96,8 @@ def _ago(stamp):
     days = (time.time() - stamp) / 86400
     if days < 1:
         return "played today"
-    return f"played {int(days)} day{'s' if int(days) != 1 else ''} ago"
+    return (f"played {int(days)} days ago" if int(days) != 1 else
+            f"played {int(days)} day ago")
 
 
 class SlotsWindow:
@@ -140,15 +141,16 @@ class SlotsWindow:
         have = active_of(characters, app.settings.get("active_characters"), live)
         if self.newcomer:
             self.text.configure(text=(
-                f"CLEAR-B Overlay keeps {MOST} characters, {SLOTS} of them active, and all {MOST} places are "
-                f"taken. To register {self.newcomer}, delete one of the characters below: {self.newcomer} "
-                f"gets its place. Or don't register {self.newcomer}: it gets no overlays and no other "
-                f"features."))
+                f"CLEAR-B Overlay can store {MOST} characters, with {SLOTS} active at a time, and all {MOST} "
+                f"character slots are currently occupied. To register {self.newcomer}, delete one of the "
+                f"characters below; {self.newcomer} will take that slot. Or leave {self.newcomer} unregistered, "
+                "in which case its overlays and other features will be unavailable."))
         else:
             self.text.configure(text=(
-                f"CLEAR-B Overlay keeps {MOST} characters, and {len(characters)} are registered. Delete "
-                f"characters until {MOST} are left. Only the {SLOTS} active ones ({', '.join(sorted(have))}) "
-                f"have overlays and the other features; the others are locked."))
+                f"CLEAR-B Overlay supports up to {MOST} registered characters; {len(characters)} are currently "
+                f"registered. Delete characters until no more than {MOST} remain. Only the {SLOTS} active "
+                f"characters ({', '.join(sorted(have))}) have access to overlays and other features. All others "
+                "are locked."))
         for w in self.rows.winfo_children():
             w.destroy()
         order = sorted(characters, key=lambda n: (n not in have, -int(characters[n].get("last_seen") or 0),
@@ -157,8 +159,8 @@ class SlotsWindow:
             row = tk.Frame(self.rows, bg=T.CARD, padx=10, pady=6)
             row.pack(fill="x", pady=2)
             T.label(row, name, font=T.FONT_BOLD, width=18, anchor="w").pack(side="left")
-            state = ("in game" if name in live else _ago(characters[name].get("last_seen"))) + \
-                ("" if name in have else "  ·  locked")
+            state = L.tr("in game" if name in live else _ago(characters[name].get("last_seen"))) + \
+                ("" if name in have else L.tr("  ·  locked"))
             T.label(row, state, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
             if name in live:
                 T.label(row, "log out first to delete", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right")

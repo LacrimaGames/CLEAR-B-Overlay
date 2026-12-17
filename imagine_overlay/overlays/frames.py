@@ -22,7 +22,7 @@ import math
 import struct
 import time
 
-from .. import affinities as AF, enemy_casts as E, world
+from .. import affinities as AF, enemy_casts as E, plugins as PG, world
 from ..party_list import PartyList
 from .. import theme as T
 from .floating import COLORS, Floating, shows_off, watched_states
@@ -115,7 +115,7 @@ class TargetFrame(Floating):
 
     def show(self, fresh=True):
         """Draw it again; `fresh`: read its cast first (the fast cast loop has just read it)."""
-        if fresh:
+        if fresh and PG.kind_on(self.app, self.kind):
             try:
                 self.update_cast()
             except Exception:
@@ -596,7 +596,9 @@ class PartyFrames(Floating):
         demon = member.demon if self.settings()["party_demons"] else None
         buffs, debuffs = self._shown(member), self._debuffs(member)
         empty = member.effects is not None and not buffs and not debuffs
-        note = "too far away" if member.effects is None else             ("no party buffs watched" if not self.settings()["buff_watch_party"] else "no party buffs on them")             if empty else None
+        note = "too far away" if member.effects is None else \
+            ("no party buffs watched" if not self.settings()["buff_watch_party"] else "no party buffs on them") \
+            if empty else None
         if note:
             inner = small.measure(note)
         elif lines == 2:

@@ -189,7 +189,8 @@ def use_kits(g, inp, gui, most, use_hyper, progress=None):
         inp.click_control(pick(g, confirm_buttons(g, gui, popup), YES, 0), what="the confirm button",
                           inside=KIT_CONFIRM)
         if not wait_for("the kit to be used", lambda: kit_counts(g).get(item, 0) < before, USED_TIMEOUT):
-            raise Stop("confirmed, but no kit was used up; the server may have refused it")
+            raise Stop(("The confirmation was accepted, but no Repair Kit was consumed. The server may have "
+                        "rejected the request."))
         if not wait_for("the windows to close",
                         lambda: not shown(g, KIT_CONFIRM) and not shown(g, KIT_WINDOW), GUI_TIMEOUT):
             raise Stop("a kit was used, but its windows stayed open")

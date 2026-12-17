@@ -243,7 +243,7 @@ class GameWindow:
         if missing or self.highest < 0:
             again = LOOK_AGAIN                       # (not searched yet, or a re-login)
         else:
-            again = SEARCH_ALL_AGAIN if self.numbers else NOT_FOUND_AGAIN
+            again = SEARCH_ALL_AGAIN if self.numbers else self.not_found_again
         if now - self.searched >= again:
             self.searched = self.peeked = now        # (a search through all controls takes a while)
             self.numbers, self.highest = [], -1
@@ -268,6 +268,8 @@ class GameWindow:
                             return c
                 n += 1
         return None
+
+    not_found_again = NOT_FOUND_AGAIN   # (a window found by the look at new controls: may search less)
 
     def is_it(self, c):
         """Whether shown control `c` (of the window's class) is the window: some classes serve
@@ -666,10 +668,10 @@ class TankSearch(GamePanel):
         if not self.results.winfo_ismapped():
             self.results.pack(fill="x", pady=(4, 0))
         if self.entries is None and self.tank.looked_at:      # a search found nothing yet
-            lines = [("", None, "Can't read the tank's contents yet: turn to another page, and it looks again…",
+            lines = [("", None, "Could not read the Material Tank contents yet. Switch to another page to retry…",
                       "", False)]
         elif self.entries is None:
-            lines = [("", None, "Reading the tank's contents (the first time takes a moment)…", "", False)]
+            lines = [("", None, "Reading Material Tank contents… The first scan may take a moment.", "", False)]
         else:
             found = search(self.entries, text)
             here = self.page[0] if self.page else None

@@ -4,6 +4,7 @@ makes a new one on re-entering the game and leaves the old one readable; their e
 didn't change, and the list's place was kept from before the app started). The game marks a worn
 piece in its inventory record (its E, at WORN_MARK_AT): the list is checked against that, and a
 piece marked worn is never double-clicked."""
+import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import struct
 import sys
