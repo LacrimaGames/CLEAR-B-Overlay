@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
-## Unreleased
+## 1.22.0
 
 - **Languages** (Settings, Language): the app's windows and overlays in English, Español or
   Português; the app offers to restart in the new one (or uses it at the next start). Game names
