@@ -2,15 +2,19 @@
 an enemy begins a dangerous cast, when an enemy you wait for appears, or while you stand too close
 to one.
 
-Read only, a few times a second (App._callout_tick), for each active client in the game:
+Read only, a few times a second (App._enemies_tick), for each active client in the game:
 
 - the enemies around you (Reads.enemies: entity number and demon type, named from the game's
-  demon list, which is read once in the background: it takes about 80 ms),
-- each one's current action (enemy_casts.read_action on its entity record: phase, skill number,
-  game clock), the same read as the target frame's cast bar, and
+  demon list, which is read once in the background: it takes about 80 ms) and each one's current
+  action (enemy_casts.read_action on its entity record: phase, skill number, game clock), the
+  same read as the target frame's cast bar: read once for the callouts and the death recap
+  (enemies.py), and
 - where you and some of them are (Reads.position, about 2 ms each): only for a "too close"
   callout's enemies, and for the caster of a cast that is being called out (its banner says how
   far you are from it).
+
+A callout is for one dungeon or zone ("where": the built-in ones for Inside Abaddon), or for
+anywhere (""). Where none is for the place you're in, nothing but the place is read, once a second.
 
 A cast callout fires once, when a watched skill's cast begins (or, if its start was missed, when
 it lands); it can be about one caster only ("by"). An appear callout fires once per enemy: the
@@ -32,7 +36,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import enemy_casts as EC, world
+from . import enemies as EN, enemy_casts as EC, world, zones as ZN
 
 log = logging.getLogger("callouts")
 
@@ -43,7 +47,7 @@ COLORS = {"red": ("#7a1410", "#ff4b3e", "#ffffff"), "amber": ("#6b4208", "#f0a04
           "blue": ("#0f3550", "#5fb0e0", "#ffffff"), "purple": ("#3d1a63", "#b07cff", "#ffffff")}
 COLOR_NAMES = {"red": "Red", "amber": "Amber", "blue": "Blue", "purple": "Purple"}
 SAFE, DANGER = "#5fd08a", "#ff6a5e"    # a distance out of range / in range
-IGNORED = {"Fly"}               # Abaddon's flies: never looked at
+IGNORED = EN.IGNORED            # Abaddon's flies: never looked at
 # seconds a cast takes, until it's learned (seen in Inside Abaddon: Sol Niger, Black Sun, ...)
 KNOWN_CAST = {713: 4.4, 8158: 4.4, 1136: 4.5, 5039: 4.4, 390: 3.5}
 SPAWN_SHOW = 5.0                # seconds an appear banner shows
@@ -53,13 +57,16 @@ NEAR_HOLD = 0.8                 # a "too close" banner stays this long after the
 SAME_WITHIN = 3.0               # the same callout from another client within this: not again
 SEEN_MOST = 40                  # casts kept for "Seen lately"
 MOST_RULES = 60
-RECORDS_PER_LOOK = 6            # new enemies' entity records looked up in one look (the rest: the next)
+RECORDS_PER_LOOK = EN.RECORDS_PER_LOOK
+ABADDON = "Inside Abaddon"      # where the built-in ones are for
+ANYWHERE = "Anywhere"           # what the page shows for a callout with no place
+PLACE_EVERY = 1.0               # seconds between looks at where you are, while no callout is for there
 MOST_RANGE = 3000
 
 
-def _rule(when, what, label, note="", sound="alarm", color="red", by="", range_=0):
-    return {"on": True, "when": when, "what": what, "by": by, "range": range_, "label": label, "note": note,
-            "sound": sound, "file": "", "color": color}
+def _rule(when, what, label, note="", sound="alarm", color="red", by="", range_=0, where=ABADDON):
+    return {"on": True, "when": when, "what": what, "by": by, "where": where, "range": range_, "label": label,
+            "note": note, "sound": sound, "file": "", "color": color}
 
 
 def _appears(name, note=""):
@@ -102,6 +109,14 @@ def give_new(rules, given):
     return rules[:MOST_RULES], given
 
 
+def place_built_in(rules):
+    """`rules` with the built-in callouts among them (from before callouts had a place: up to 1.22.0) for
+    Inside Abaddon only; everything else about them, and every other callout, stays as it is."""
+    known = {(r["when"], r["what"].lower(), r["by"].lower()): r["where"] for _, r in BUILT_IN}
+    return [{**r, "where": r.get("where") or known.get((r["when"], r["what"].lower(), (r.get("by") or "").lower()), "")}
+            for r in rules]
+
+
 def clean_rule(r):
     """A rule with every field well typed, or None."""
     if not isinstance(r, dict):
@@ -117,6 +132,7 @@ def clean_rule(r):
         range_ = 120
     return {"on": bool(r.get("on", True)), "when": r["when"], "what": what,
             "by": str(r.get("by", "") or "").strip()[:60] if r["when"] == "cast" else "",
+            "where": str(r.get("where", "") or "").strip()[:60],
             "range": range_ if r["when"] in ("cast", "near") else 0,
             "label": str(r.get("label", "") or "")[:60], "note": str(r.get("note", "") or "")[:120],
             "sound": r.get("sound") if r.get("sound") in SOUNDS else "alarm",
@@ -147,6 +163,23 @@ def skill_matches(rule, number, name, caster=""):
     else:
         same = bool(name) and what.lower() == name.lower()
     return same and (not rule.get("by") or _words_in(rule["by"], caster))
+
+
+def for_here(rules, zone, names=None, pid=None):
+    """`rules` as they are for zone number `zone`: one that is on but for another place, off here (the
+    places in the list stay the same). `names`: zones.Names. While a dungeon's name isn't known
+    yet, its callouts count (better one too many than none in Abaddon)."""
+    if not any(r["on"] and r.get("where") for r in rules):
+        return rules
+    dungeon = (ZN.area(zone) or 0) >= ZN.DUNGEON_FROM
+    name = None
+    if names is not None and (dungeon or any(r["on"] and r.get("where") and r["where"] not in ZN.PICK for r in rules)):
+        name = names.of(pid, zone)
+
+    def here(r):
+        where = r.get("where")
+        return not where or (dungeon if name is None else ZN.in_place(zone, name, where))
+    return [r if not r["on"] or here(r) else {**r, "on": False} for r in rules]
 
 
 def _words_in(words, name):
@@ -215,7 +248,7 @@ class Alert:
 class Enemy:
     name: str
     ignored: bool
-    record: int | None = None
+    dtype: int | None = None
     last: tuple | None = None    # (phase, skill, clock) last seen
     start_clock: int | None = None
 
@@ -238,47 +271,31 @@ class Watcher:
         self.zone = None
         self.near = {}             # index of a "too close" rule: its Alert while you are close
 
-    def look(self, client, rules, book, learned, seen, now=None):
+    def look(self, client, rules, book, learned, seen, now=None, zone=None):
         """One look: [Alert] for what has begun since the last one. `seen`: {(caster, number): Seen}
         to add every cast to (for the page). Reads only."""
         now = time.monotonic() if now is None else now
-        reads, m = client.reads, client.mem
-        zone = reads.zone()
+        zone = client.reads.zone() if zone is None else zone
         if zone != self.zone:
             self.zone, self.enemies, self.seen_here, self.near = zone, {}, set(), {}
-        listed = reads.enemies() or []
+        around = EN.nearby(client).look(client, now)
         casts = [r for r in rules if r["on"] and r["when"] == "cast"]
         spawns = [r for r in rules if r["on"] and r["when"] == "spawn"]
-        alerts, here, lookups = [], set(), 0
-        for e in listed:
-            eid, dtype = e["entityID"], e["type"]
-            here.add(eid)
+        alerts = []
+        for eid, e in around.items():
             enemy = self.enemies.get(eid)
-            if enemy is None:
-                name = client.demon_name(dtype)
-                enemy = self.enemies[eid] = Enemy(name, name in IGNORED)
+            if enemy is None or enemy.dtype != e.dtype:
+                enemy = self.enemies[eid] = Enemy(e.name, e.ignored, e.dtype)
                 if not enemy.ignored and eid not in self.seen_here:
                     self.seen_here.add(eid)
                     for r in spawns:
-                        if name_matches(r, name):
-                            alerts.append(Alert(r, title_of(r), r["note"] or f"{name} is here", now, None,
-                                                now + SPAWN_SHOW, ("spawn", name, eid), client))
-            if enemy.ignored:
-                continue
-            if enemy.record is None:
-                if lookups >= RECORDS_PER_LOOK:
-                    continue                    # (the next look: no long look when many come at once)
-                lookups += 1
-                enemy.record = world._record(reads, eid)
-                if enemy.record is None:
-                    continue
-            action = EC.read_action(m, enemy.record)
-            if action is None:
-                enemy.record = None             # (moved: looked up again next time)
-                continue
-            alerts += self._cast(client, eid, enemy, action, casts, book, learned, seen, now)
+                        if name_matches(r, e.name):
+                            alerts.append(Alert(r, title_of(r), r["note"] or f"{e.name} is here", now, None,
+                                                now + SPAWN_SHOW, ("spawn", e.name, eid), client))
+            if e.action is not None:            # (None: ignored, or its record not known yet)
+                alerts += self._cast(client, eid, enemy, e.action, casts, book, learned, seen, now)
         for eid in list(self.enemies):
-            if eid not in here:
+            if eid not in around:
                 del self.enemies[eid]
         alerts += self._near(client, rules, now)
         return alerts
@@ -374,6 +391,7 @@ class Callouts:
         self.casting = []          # cast Alerts still showing: your distance to their casters
         self.loading = set()       # client pids whose demon list is being read in the background
         self.failed = set()        # ... and those where that failed (read in a look instead)
+        self.idle = {}             # client pid: until when nothing is looked at (no callout is for there)
         self.cost = 0.0            # seconds the last look took (every client)
 
     def names_ready(self, client):
@@ -397,19 +415,30 @@ class Callouts:
                       getattr(client, "name", client.pid), e)
             self.failed.add(client.pid)              # (the app's own way then, in a look)
 
-    def look(self, clients, rules, book, learned, now=None):
-        """A look on each of `clients`: the new Alerts (one per key, whichever client saw it first)."""
+    def look(self, clients, rules, book, learned, now=None, names=None, all_casts=False):
+        """A look on each of `clients`: the new Alerts (one per key, whichever client saw it first).
+        Where no callout is for the place a client is in (for_here; `names`: zones.Names), only the
+        place is read, once every PLACE_EVERY, unless `all_casts` (Seen lately is being looked at)."""
         now = time.monotonic() if now is None else now
         started = time.perf_counter()
         new = []
         live = set()
         for client in clients:
             live.add(client.pid)
-            if not self.names_ready(client):
+            if not all_casts and now < self.idle.get(client.pid, now):
                 continue
-            w = self.watchers.setdefault(client.pid, Watcher())
             try:
-                found = w.look(client, rules, book, learned, self.seen, now)
+                zone = client.reads.zone()
+                here = for_here(rules, zone, names, client.pid)
+                if not all_casts and not any(r["on"] for r in here):
+                    self.idle[client.pid] = now + PLACE_EVERY
+                    self.watchers.pop(client.pid, None)
+                    continue
+                self.idle.pop(client.pid, None)
+                if not self.names_ready(client):
+                    continue
+                w = self.watchers.setdefault(client.pid, Watcher())
+                found = w.look(client, here, book, learned, self.seen, now, zone)
             except Exception as e:
                 log.debug("%s: callouts look failed: %s", getattr(client, "name", client.pid), e)
                 continue
@@ -423,6 +452,7 @@ class Callouts:
         for pid in list(self.watchers):
             if pid not in live:
                 del self.watchers[pid]
+        self.idle = {pid: until for pid, until in self.idle.items() if pid in live}
         self.casting = [a for a in self.casting if a.until > now]
         for a in self.casting:
             self._distances(a, clients)

@@ -1302,6 +1302,46 @@ class ReusingCanvas(unittest.TestCase):
         self.assertNotEqual(plain, dashed)
         self.assertEqual(c.itemcget(plain, "dash"), "")
 
+    def test_a_blinking_line_makes_nothing_anew(self):
+        """Tk never gives back a deleted item's memory: a line that blinks, above others of the same and
+        of other kinds, must not have the rest made anew."""
+        c = self.c
+
+        def rows(off):
+            out = [("rect", (0, 0, 90, 90), {"outline": "red"})]
+            for n in range(4):
+                if not (n == 1 and off):
+                    out.append(("rect", (0, n, 9, n + 5), {"fill": "blue", "outline": ""}))
+                out.append(("text", (5, n), {"text": f"Buff {n}", "anchor": "w"}))
+                if not (n == 1 and off):
+                    out.append(("text", (50, n), {"text": "4s", "anchor": "e"}))
+            return out
+        self.draw(rows(False))
+        made = max(c.find_all())
+        for i in range(20):
+            drawn = self.draw(rows(i % 2 == 1))
+            shown = [j for j in c.find_all() if c.itemcget(j, "state") != "hidden"]
+            self.assertEqual(shown, drawn)                        # (only this drawing's, in its order)
+            self.assertEqual([c.type(j) for j in shown],
+                             ["rectangle" if k == "rect" else k for k, _, _ in rows(i % 2 == 1)])
+        self.assertEqual(max(c.find_all()), made)
+
+    def test_moving_parts_by_their_tag(self):
+        """The previews: what is drawn with "dyn" or "cursor" goes and comes back without a new item."""
+        c = self.c
+        still = c.create_rectangle(0, 0, 50, 50, tags="static")
+        for i in range(10):
+            c.delete("dyn")
+            self.assertFalse(c.find_withtag("dyn"))
+            a = c.create_text(i, 1, text=str(i), tags="dyn")
+            b = c.create_rectangle(0, 0, i + 1, 5, fill="red", tags=("dyn",))
+            self.assertEqual(c.find_withtag("dyn"), (a, b))
+            self.assertEqual(c.find_all()[-2:], (a, b))           # (on top, in the order drawn)
+            self.assertEqual(c.itemcget(a, "text"), str(i))
+        self.assertEqual(len(c.find_all()), 3)
+        c.delete(still)                                           # (anything else is deleted as ever)
+        self.assertEqual(len(c.find_all()), 2)
+
     def test_stacking_follows_the_drawing_order(self):
         c = self.c
         a, b = self.draw([("rect", (0, 0, 5, 5), {}), ("text", (1, 1), {"text": "t"})])

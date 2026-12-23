@@ -49,12 +49,15 @@ LIKELY_NODES = 10               # the search takes a tree this big at once; a sm
 MOST_ITEM = 1 << 24
 LOOK_AGAIN = 3.0                # seconds between searches for the window while it isn't found
 SEARCH_ALL_AGAIN = 600.0        # seconds between searches through all controls while they're closed
-NOT_FOUND_AGAIN = 30.0          # ... while the game has never made the window (new ones: looked at
+NOT_FOUND_AGAIN = 300.0         # ... while the game has never made the window (new ones: looked at
                                 # every LOOK_AGAIN after the highest number; 2026-12-06: a search of
                                 # them all every 3 s for each window never opened took a third of the
-                                # app's CPU, 0.2-0.4 s per search)
+                                # app's CPU, 0.2-0.4 s per search; 2026-12-23: every 30 s, on the
+                                # window's own thread, it held all overlays up for 0.3-0.9 s)
 NEW_GAP = 30                    # control numbers after the highest looked at for new ones
 SHARE_FOR = 1.0                 # seconds one listing of all controls serves the client's other windows too
+PACE_EVERY = 10                 # the listing's thread rests a moment after this many controls (PACE
+PACE = 0.001                    # seconds), so the overlays keep moving while it works
 READ_EVERY = 1.0                # seconds between reads of the amounts while the window is open
 SEARCH_AGAIN = 30.0             # seconds before a failed search for the tree is tried again
 SHOWN = 8                       # results listed at most
@@ -184,20 +187,74 @@ def find_head(pid, mem, items):
     return None
 
 
-def all_controls(client):
-    """(number, control) of every control `client` has made (safety.controls), listed at most once
-    a second for all its windows: five of them (the tank, Disassembly, the bazaar's, the
-    depository's two) want the whole list at the same moment (at start, and every
-    SEARCH_ALL_AGAIN), and each listing takes a few hundred milliseconds."""
-    kept = getattr(client, "_all_controls", None)
-    if kept is not None and time.monotonic() - kept[0] < SHARE_FOR:
-        return kept[1]
-    listing = list(S.controls(types.SimpleNamespace(reads=client.reads)))
-    try:
-        client._all_controls = (time.monotonic(), listing)
-    except AttributeError:
-        pass
-    return listing
+class Listing:
+    """Every control a client has made, [(number, what it is: gui.describe)], listed in the
+    background on a handle of its own (0.3-0.6 s: on the app's own thread all overlays stood still
+    meanwhile). One listing serves all the client's windows: five of them (the tank, Disassembly,
+    the bazaar's, the depository's two) want it at the same moment, at start and every
+    SEARCH_ALL_AGAIN."""
+
+    def __init__(self, client):
+        self.client = client
+        self.controls = []
+        self.at = None                      # when the last finished one began (None: none yet)
+        self.busy = False
+
+    def since(self, asked):
+        """The controls, listed at most SHARE_FOR before `asked` or later; None while they aren't
+        there yet (the listing is started, unless one runs)."""
+        if self.at is not None and self.at >= asked - SHARE_FOR:
+            return self.controls
+        if not self.busy:
+            self.busy = True
+            try:
+                self._start()
+            except Exception:
+                self.busy = False
+                raise
+            if self.at is not None and self.at >= asked - SHARE_FOR:
+                return self.controls        # (done at once: the tests')
+        return None
+
+    def _start(self):
+        threading.Thread(target=self._run, args=(time.monotonic(),), daemon=True, name="window search").start()
+
+    def _run(self, began):
+        found, mem = [], None
+        try:
+            from .bundle import input_ as I, memory as M, reads as RD
+            mem = M.Memory(self.client.pid)
+            found = self.read(RD.Reads(mem), I.Gui(mem))
+        except Exception as e:              # (the client closing, say: tried again)
+            log.debug("%s: its windows can't be listed: %s", self.client.label(), e)
+        finally:
+            if mem is not None:
+                try:
+                    mem.close()
+                except Exception:
+                    pass
+            self.controls, self.at = found, began
+            self.busy = False
+
+    @staticmethod
+    def read(reads, gui):
+        out = []
+        for i, (n, c) in enumerate(S.controls(types.SimpleNamespace(reads=reads))):
+            try:
+                out.append((n, str(gui.describe(c))))
+            except Exception:               # (it went away meanwhile)
+                out.append((n, ""))
+            if i % PACE_EVERY == 0:
+                time.sleep(PACE)
+        return out
+
+
+def listing_of(client):
+    """`client`'s Listing (made when first needed)."""
+    kept = getattr(client, "_listing", None)
+    if kept is None:
+        kept = client._listing = Listing(client)
+    return kept
 
 
 class GameWindow:
@@ -211,12 +268,17 @@ class GameWindow:
         self.numbers = []                   # control numbers of the windows of this class
         self.highest = -1                   # the highest control number seen
         self.searched = self.peeked = 0.0
+        self.asked = None                   # when a search through all controls was asked for (None: none is)
 
     def _describe(self, obj):
         return str(self.client.gui.describe(obj))
 
+    @staticmethod
+    def _of_class(described, cls):
+        return f"class {cls:#x})" in described
+
     def _is(self, obj, cls):
-        return f"class {cls:#x})" in self._describe(obj)
+        return self._of_class(self._describe(obj), cls)
 
     def _shown(self, obj):
         return bool(obj) and self.client.reads.shown(obj) is True and "(hidden)" not in self._describe(obj)
@@ -243,17 +305,18 @@ class GameWindow:
         if missing or self.highest < 0:
             again = LOOK_AGAIN                       # (not searched yet, or a re-login)
         else:
-            again = SEARCH_ALL_AGAIN if self.numbers else self.not_found_again
-        if now - self.searched >= again:
-            self.searched = self.peeked = now        # (a search through all controls takes a while)
-            self.numbers, self.highest = [], -1
-            for n, c in all_controls(self.client):
-                self.highest = n
-                if self._is(c, self.window_class):
-                    self.numbers.append(n)
+            again = SEARCH_ALL_AGAIN if self.numbers else NOT_FOUND_AGAIN
+        if self.asked is None and now - self.searched >= again:
+            self.asked = now
+        listed = listing_of(self.client).since(self.asked) if self.asked is not None else None
+        if listed is not None:                       # (in the background: here a few looks later)
+            self.asked, self.searched, self.peeked = None, now, now
+            self.numbers = [n for n, what in listed if self._of_class(what, self.window_class)]
+            self.highest = listed[-1][0] if listed else -1
             return next((c for c in map(reads.find_control, self.numbers) if self._shown(c) and self.is_it(c)),
                         None)
-        if now - self.peeked >= LOOK_AGAIN:          # controls made since: after the highest number
+        if self.highest >= 0 and now - self.peeked >= LOOK_AGAIN:     # controls made since: after the
+                                                                      # highest number
             self.peeked = now
             n, gap = self.highest + 1, 0
             while gap < NEW_GAP:
@@ -268,8 +331,6 @@ class GameWindow:
                             return c
                 n += 1
         return None
-
-    not_found_again = NOT_FOUND_AGAIN   # (a window found by the look at new controls: may search less)
 
     def is_it(self, c):
         """Whether shown control `c` (of the window's class) is the window: some classes serve

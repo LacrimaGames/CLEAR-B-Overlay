@@ -189,8 +189,14 @@ class Windows(unittest.TestCase):
             find_control=lambda n: controls.get(n),
             shown=lambda c: c == "inventory" or state["open"],
             children=lambda c: [c + ":title"])
-        w = BZ.DepotWindow(types.SimpleNamespace(reads=reads))
-        w._describe = lambda c: f"x (class {BZ.DEPOT_CLASS:#x})"
+        gui = types.SimpleNamespace(describe=lambda c: f"x (class {BZ.DEPOT_CLASS:#x})")
+        w = BZ.DepotWindow(types.SimpleNamespace(reads=reads, gui=gui))
+        from imagine_overlay import tank as TK
+        listing = TK.listing_of(w.client)                # (at once here, not in a thread)
+
+        def at_once():
+            listing.controls, listing.at, listing.busy = listing.read(reads, gui), TK.time.monotonic(), False
+        listing._start = at_once
         titles = {"inventory:title": "Inventory", "depository:title": "Item Depository"}
         w.text_of = lambda k: titles[k] if (k != "depository:title" or state["open"]) else ""
         import imagine_overlay.safety as S

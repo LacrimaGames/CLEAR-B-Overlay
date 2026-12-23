@@ -168,7 +168,7 @@ class Preview:
         self.scene.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
         self.scene.grid_propagate(False)
         self.scene.pack_propagate(False)
-        self.c = tk.Canvas(self.scene, bg=PV.SCENE, highlightthickness=0, bd=0, width=W, height=H)
+        self.c = T.ReusingCanvas(self.scene, bg=PV.SCENE, highlightthickness=0, bd=0, width=W, height=H)
         self.c.place(x=0, y=0)
         self.images, self.layers = [], []
         self.script, self.path, self.clicks = [], [], []

@@ -327,7 +327,7 @@ GUIDES = {
          "Play a sound and show a banner when an enemy starts a dangerous cast or a tracked enemy appears. "
          "Configure the casts and enemies here, then select Test to preview an alert."),
         (("overlays", "general"), ("recap",), "Death recap",
-         ("Review the damage you took in the 15 seconds before death, including the attacker, skill, and your HP "
+         ("Review the damage you took in the 5 seconds before death, including the attacker, skill, and your HP "
           "after each hit.")),
     ],
     "bazaar": [

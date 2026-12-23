@@ -144,6 +144,7 @@ GLOBAL_DEFAULTS = {
     "callout_sounds": True,            # ... their sounds (played even while the app's sounds are muted)
     "callouts": CO.default_rules(),    # ... which casts and enemies: [{"on", "when", "what", "label", ...}]
     "callouts_given": list(CO.GIVEN_BEFORE),   # ... the built-in ones given (CO.give_new)
+    "callouts_placed": False,   # ... the built-in ones set to Inside Abaddon (once: CO.place_built_in)
     "wine_mode_off": False,            # Wine mode turned off (Overlays, General; only shown through Wine)
     "windows_sounds": False,           # the system's own sounds instead of the app's chimes (Buffs tab, Sounds)
     "windows_sound_low": "SystemAsterisk",      # ... which, for a buff running low (an event name)
@@ -309,8 +310,8 @@ def next_poll(took):
     often then."""
     return min(POLL_MOST_MS, max(REFRESH.get("poll_ms"), int(took * 2000)))
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
-CALLOUT_MS = 200         # how often the enemies around you are looked at for the callouts (callouts.py)
-RECAP_MS = 200           # how often your HP and what lands on you are looked at (death_recap.py)
+ENEMIES_MS = 200         # how often the enemies around you are looked at: for the callouts (callouts.py),
+                         # and for your HP and what lands on you (death_recap.py), in one go (enemies.py)
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
@@ -448,6 +449,8 @@ def load_settings():
     settings["hotkeys"], settings["hotkeys_offered"] = HK.offer_new(settings["hotkeys"],
                                                                     settings["hotkeys_offered"])
     settings["callouts"], settings["callouts_given"] = CO.give_new(settings["callouts"], settings["callouts_given"])
+    if not settings["callouts_placed"]:             # (once: one set to Anywhere after that stays so)
+        settings["callouts"], settings["callouts_placed"] = CO.place_built_in(settings["callouts"]), True
     if "characters" not in saved:                   # the old, shared format
         settings["new_character"] = _checked(saved, CHARACTER_DEFAULTS)
         settings["characters"] = {}
@@ -2033,7 +2036,7 @@ class App:
             self.tool_previews[key] = kind(self, right)
         # (only the parts of plugins that are on: a plugin that's off has no settings here either)
         recap = [("", "header", "Death recap"),
-                 ("recap_enabled", "check", "When you die: what hit you in your last 15 seconds")] \
+                 ("recap_enabled", "check", "When you die: what hit you in your last 5 seconds")] \
             if PG.on(self, "alerts") else []
         bag = [("", "header", "Bag space"),
                ("bag_enabled", "check", "Show how full your bag is"),
@@ -2333,11 +2336,30 @@ class App:
             if not self.closing:
                 self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
 
-    def _callout_tick(self):
-        """Every CALLOUT_MS: the enemies around each active client, for the callouts (callouts.py;
-        reading only). A new one: its sound, and its banner over the game."""
+    def _enemies_tick(self):
+        """Every ENEMIES_MS: the callouts and the death recap, one after the other, so that one
+        reading of the enemies serves both (enemies.py)."""
         if self.closing:
             return
+        now = time.monotonic()
+        try:
+            self._callouts_look(now)
+            self._recap_look(now)
+        finally:
+            if not self.closing:
+                self.root.after(ENEMIES_MS, self._enemies_tick)
+
+    def _seen_lately_open(self):
+        """Whether the Callouts page is being looked at: its Seen lately lists every cast around."""
+        page = self.__dict__.get("callouts_page")
+        try:
+            return page is not None and bool(page.frame.winfo_viewable())
+        except tk.TclError:
+            return False
+
+    def _callouts_look(self, now):
+        """The enemies around each active client, for the callouts (callouts.py; reading only), where
+        one is for that place. A new one: its sound, and its banner over the game."""
         try:
             rules = self.settings.get("callouts") or []
             # (all overlays hidden and the callouts' sounds off: nothing could come out, so no reads)
@@ -2347,22 +2369,19 @@ class App:
                 clients = [c for c in list(self.clients.values())
                            if c.name and self.allowed(c.name) and c.buffs is not None and c.game is not None]
                 if clients:
-                    for alert in self.callouts.look(clients, rules, self.casts.book, self.casts.learned):
+                    for alert in self.callouts.look(clients, rules, self.casts.book, self.casts.learned, now,
+                                                    names=self.__dict__.get("zone_names"),
+                                                    all_casts=self._seen_lately_open()):
                         log.info("callout: %s (%s)", alert.title, alert.line)
                         self.fire_callout(alert)
                     if self.callouts.cost > 0.05:
                         log.debug("callouts: a look took %.0f ms", self.callouts.cost * 1000)
         except Exception:
             log.exception("callouts failed")
-        finally:
-            if not self.closing:
-                self.root.after(CALLOUT_MS, self._callout_tick)
 
-    def _recap_tick(self):
-        """Every RECAP_MS: each logged-in client's HP and what landed on it (death_recap.py; reading
-        only). A death: its recap over the game."""
-        if self.closing:
-            return
+    def _recap_look(self, now):
+        """Each logged-in client's HP and what landed on it (death_recap.py; reading only). A death:
+        its recap over the game."""
         try:
             # (all overlays hidden: the recap couldn't show, so nothing is read)
             off = self.overlays_hidden() or not PG.on(self, "alerts")     # (plugins.py)
@@ -2371,13 +2390,15 @@ class App:
                 if not client.name or not self.allowed(client.name) or ov is None or \
                         not self.char_settings(client.name).get("recap_enabled", True):
                     continue
+                if not self.callouts.names_ready(client):
+                    continue                  # (the demon list is being read in the background)
                 recorder = getattr(client, "death_recorder", None)
                 if recorder is None:
                     recorder = client.death_recorder = DR.Recorder()
                 had = recorder.recap is not None
                 self.casts.book.load(getattr(self.icons, "game_dir", None))
                 try:
-                    looked = recorder.look(client, self.casts.book)
+                    looked = recorder.look(client, self.casts.book, now)
                 except M.ReadFailed as e:     # (the client closing, a read the game moved under: next time)
                     log.debug("%s: death recap not read: %s", client.label(), e)
                     continue
@@ -2390,9 +2411,6 @@ class App:
                     ov.recap.show()
         except Exception:
             log.exception("the death recap failed")
-        finally:
-            if not self.closing:
-                self.root.after(RECAP_MS, self._recap_tick)
 
     def fire_callout(self, alert):
         """A callout: its sound, and its banner on each active client's overlays (shown where the
@@ -3519,8 +3537,7 @@ class App:
         self.root.after(VIEW_MS, self.view)
         self.root.after(CLICK_MS, self.watch_clicks)
         self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
-        self.root.after(CALLOUT_MS, self._callout_tick)
-        self.root.after(RECAP_MS, self._recap_tick)
+        self.root.after(ENEMIES_MS, self._enemies_tick)
         self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.

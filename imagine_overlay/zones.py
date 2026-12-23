@@ -145,6 +145,31 @@ def dungeon_of(zone, name):
 
 # Rooms named apart from their dungeon: the dungeon's name (Mound of Masakado's last room).
 ALIASES = {"Masakado": "Mound of Masakado"}
+def _starts(name, words):
+    """Whether `name` begins with `words`, as whole words, any case ("Shibuya Quartz (!)" with
+    "Shibuya Quartz"; "Hongo" isn't in "Hongoku")."""
+    name, words = (name or "").strip().lower(), words.strip().lower()
+    return bool(words) and name.startswith(words) and not name[len(words):len(words) + 1].isalnum()
+
+
+def own_place(zone, name):
+    """What a callout's Only in calls the place `zone` named `name`: its dungeon by its own name
+    ("Inside Abaddon", which stands on Dark Babel's map, is itself), or else the zone's name."""
+    if not name or hidden_name(name):
+        return dungeon_of(zone, name)
+    own = max((d for d in PICK if _starts(name, d)), key=len, default=None)
+    if own and is_dungeon(zone, name):
+        return own
+    return dungeon_of(zone, name) or name
+
+
+def in_place(zone, name, where):
+    """Whether `zone` named `name` is in `where` (own_place's, or a zone's name typed by the player)."""
+    own = own_place(zone, name)
+    return bool(own) and (own.lower() == where.strip().lower() or
+                          (own not in PICK or where not in PICK) and _starts(name, where))
+
+
 # The dungeons to pick from in the guide maker (its "Floor of" rooms are Dark Babel's).
 PICK = tuple(sorted({ALIASES.get(d.strip(), d.strip()) for d in DUNGEONS if d != "Floor of "}, key=str.lower))
 

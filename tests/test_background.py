@@ -125,27 +125,37 @@ class WhileAllOverlaysAreHidden(unittest.TestCase):
                                   casts=types.SimpleNamespace(book=types.SimpleNamespace(load=lambda d: None),
                                                               learned=None),
                                   icons=None,
-                                  callouts=types.SimpleNamespace(look=lambda *a: looked.append("callouts") or [],
-                                                                 cost=0))
+                                  callouts=types.SimpleNamespace(look=lambda *a, **k: looked.append("callouts") or [],
+                                                                 names_ready=lambda c: True, cost=0))
         a.overlays_hidden = lambda: A.App.overlays_hidden(a)
-        a._recap_tick = a._callout_tick = lambda: None
-        client.death_recorder = types.SimpleNamespace(recap=None, look=lambda c, b: looked.append("recap"))
+        a._seen_lately_open = lambda: False
+        client.death_recorder = types.SimpleNamespace(recap=None, look=lambda c, b, now: looked.append("recap"))
         return a, looked
 
     def test_no_recap_reads(self):
         a, looked = self.app(hidden=True)
-        A.App._recap_tick(a)
+        A.App._recap_look(a, 0.0)
         self.assertEqual(looked, [])
         a, looked = self.app(hidden=False)
-        A.App._recap_tick(a)
+        A.App._recap_look(a, 0.0)
         self.assertEqual(looked, ["recap"])
+
+    def test_both_in_one_tick(self):
+        a, looked = self.app(hidden=False)
+        again = []
+        a.root.after = lambda ms, f: again.append(ms)
+        a._enemies_tick = None
+        a._callouts_look, a._recap_look = (lambda now: A.App._callouts_look(a, now)), (lambda now: A.App._recap_look(a, now))
+        A.App._enemies_tick(a)
+        self.assertEqual(looked, ["callouts", "recap"])
+        self.assertEqual(again, [A.ENEMIES_MS])
 
     def test_callouts_only_for_their_sounds(self):
         a, looked = self.app(hidden=True, callout_sounds=False)
-        A.App._callout_tick(a)
+        A.App._callouts_look(a, 0.0)
         self.assertEqual(looked, [])
         a, looked = self.app(hidden=True, callout_sounds=True)
-        A.App._callout_tick(a)
+        A.App._callouts_look(a, 0.0)
         self.assertEqual(looked, ["callouts"])
 
 

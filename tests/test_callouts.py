@@ -1,5 +1,6 @@
 """Callouts (callouts.py), the focus target (overlays/focus.py) and the focus hotkey."""
 import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
+import os
 import types
 import unittest
 from unittest import mock
@@ -9,7 +10,7 @@ from imagine_overlay.overlays import focus as FO
 
 
 class FakeReads:
-    def __init__(self, enemies, zone=1, where=None):
+    def __init__(self, enemies, zone=1060901, where=None):          # (Inside Abaddon)
         self.list, self.zone_id = enemies, zone
         self.where = where or {}            # entity number: (x, z); 0 is you
         self.position_reads = 0
@@ -214,6 +215,169 @@ class Watching(unittest.TestCase):
         a, b = client([(5, 100)], names, pid=1), client([(5, 100)], names, pid=2)
         alerts = self.callouts.look([a, b], CO.default_rules(), Book(), self.learned, 0.0)
         self.assertEqual(len(alerts), 1)
+
+
+class OnlyIn(unittest.TestCase):
+    """A callout for one dungeon or zone: elsewhere it doesn't come, and with none for where you are
+    the enemies aren't read at all."""
+
+    NAMES = {1060901: "Inside Abaddon", 1160101: "Obscure Space", 1060301: "Floor of Malice",
+             500101: "Suginami Tunnels (Love)", 70101: "Home III"}
+
+    def setUp(self):
+        self.asked = []
+        self.names = types.SimpleNamespace(of=lambda pid, zone: self.asked.append(zone) or self.NAMES.get(zone))
+        self.reads = 0
+        for target, new in (("_record", lambda reads, eid: eid * 10),):
+            p = mock.patch.object(CO.world, target, new)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(CO.EC, "read_action", lambda m, rec: (0, 0, 0, 0))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def client(self, zone):
+        c = client([(5, 100)], {100: "Baphomet"})
+        c.reads.zone_id = zone
+        real = c.reads.enemies
+
+        def enemies():
+            self.reads += 1
+            return real()
+        c.reads.enemies = enemies
+        return c
+
+    def look(self, callouts, c, rules=None, now=0.0, **kw):
+        return [a.title for a in callouts.look([c], rules or CO.default_rules(), Book(), None, now,
+                                               names=self.names, **kw)]
+
+    def test_every_built_in_one_is_for_abaddon(self):
+        self.assertEqual({r["where"] for r in CO.default_rules()}, {"Inside Abaddon"})
+
+    def test_a_normal_baphomet_isnt_called_out(self):
+        self.assertEqual(self.look(CO.Callouts(), self.client(1160101)), [])
+        self.assertEqual(self.reads, 0)                          # (nothing read: no callout is for there)
+        self.assertEqual(self.look(CO.Callouts(), self.client(1060901)), ["Baphomet appeared"])
+
+    def test_going_in_is_noticed_within_a_second(self):
+        callouts, c = CO.Callouts(), self.client(70101)
+        self.assertEqual(self.look(callouts, c), [])
+        c.reads.zone_id = 1060901
+        self.assertEqual(self.look(callouts, c, now=0.4), [])
+        self.assertEqual(self.look(callouts, c, now=CO.PLACE_EVERY), ["Baphomet appeared"])
+        c.reads.zone_id, before = 70101, self.reads
+        self.look(callouts, c, now=5.0)                          # (and out again)
+        self.assertEqual(self.reads, before)
+
+    def test_one_for_anywhere_comes_anywhere(self):
+        rules = [CO.clean_rule({"when": "spawn", "what": "Baphomet"})]
+        self.assertEqual(rules[0]["where"], "")
+        self.assertEqual(self.look(CO.Callouts(), self.client(70101), rules), ["Baphomet appeared"])
+        self.assertEqual(self.asked, [])
+
+    def test_seen_lately_open_reads_everywhere(self):
+        self.assertEqual(self.look(CO.Callouts(), self.client(1160101), all_casts=True), [])
+        self.assertEqual(self.reads, 1)
+
+    def test_a_dungeon_whose_name_isnt_known_yet_counts(self):
+        self.NAMES = {}
+        self.assertEqual(self.look(CO.Callouts(), self.client(1060901)), ["Baphomet appeared"])
+        self.assertEqual(self.look(CO.Callouts(), self.client(70101)), [])       # (not a dungeon at all)
+
+    def test_places(self):
+        from imagine_overlay import zones as ZN
+        self.assertEqual(ZN.own_place(1060901, "Inside Abaddon"), "Inside Abaddon")
+        self.assertEqual(ZN.own_place(1060301, "Floor of Malice"), "Dark Babel")
+        self.assertEqual(ZN.own_place(500101, "Suginami Tunnels (Love)"), "Suginami Tunnels")
+        self.assertEqual(ZN.own_place(70101, "Home III"), "Home III")
+        self.assertIsNone(ZN.own_place(70101, None))
+        self.assertTrue(ZN.in_place(500101, "Suginami Tunnels (Love)", "suginami tunnels"))
+        self.assertTrue(ZN.in_place(1160101, "Obscure Space", "Obscure Space"))
+        self.assertFalse(ZN.in_place(1060901, "Inside Abaddon", "Dark Babel"))
+        self.assertFalse(ZN.in_place(1060301, "Floor of Malice", "Inside Abaddon"))
+        self.assertFalse(ZN.in_place(70101, "Home III", "Home II"))
+
+    def test_saved_ones_are_placed_once_and_keep_your_changes(self):
+        saved = [{k: v for k, v in r.items() if k != "where"} for r in CO.default_rules()]
+        saved[3].update(on=False, label="GOAT", sound="low")                  # (Baphomet, changed)
+        saved.append({"when": "spawn", "what": "Pazuzu"})                     # (your own)
+        saved.append({"when": "cast", "what": "5039", "by": "Pazuzu"})        # (not Baphomet's)
+        rules = CO.place_built_in(CO.clean(saved))
+        self.assertEqual([r["where"] for r in rules], ["Inside Abaddon"] * 11 + ["", ""])
+        self.assertEqual((rules[3]["on"], rules[3]["label"], rules[3]["sound"]), (False, "GOAT", "low"))
+
+    def test_settings_place_them_once(self):
+        import json
+        from imagine_overlay import app as A
+        old = [{k: v for k, v in r.items() if k != "where"} for r in CO.default_rules()]
+        os.makedirs(os.path.dirname(A.SETTINGS_PATH), exist_ok=True)
+
+        def load(**saved):
+            with open(A.SETTINGS_PATH, "w", encoding="utf-8") as f:
+                json.dump({"characters": {}, **saved}, f)
+            self.addCleanup(lambda: os.path.exists(A.SETTINGS_PATH) and os.remove(A.SETTINGS_PATH))
+            return A.load_settings()
+        s = load(callouts=old, callouts_given=[k for k, _ in CO.BUILT_IN])
+        self.assertTrue(s["callouts_placed"])
+        self.assertEqual({r["where"] for r in s["callouts"]}, {"Inside Abaddon"})
+        s["callouts"][3]["where"] = ""                                        # (set to Anywhere since)
+        again = load(callouts=s["callouts"], callouts_given=s["callouts_given"], callouts_placed=True)
+        self.assertEqual(again["callouts"][3]["where"], "")
+
+
+class SharedScan(unittest.TestCase):
+    """The callouts and the death recap look at one reading of the enemies (enemies.py)."""
+
+    def setUp(self):
+        from imagine_overlay import enemies as EN
+        self.EN = EN
+        self.actions = []
+        for target, name, new in ((EN.world, "_record", lambda reads, eid: eid * 10),
+                                  (EN.EC, "read_action", lambda m, rec: self.actions.append(rec) or (0, 0, 0, 0))):
+            p = mock.patch.object(target, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.listed = 0
+        self.c = client([(5, 100), (7, 102)], {100: "Alciel", 101: "Mot", 102: "Fly"})
+        real = self.c.reads.enemies
+
+        def enemies():
+            self.listed += 1
+            return real()
+        self.c.reads.enemies = enemies
+
+    def test_read_once_for_both(self):
+        near = self.EN.nearby(self.c)
+        self.assertIs(self.EN.nearby(self.c), near)
+        first = near.look(self.c, 1.0)
+        self.assertIs(near.look(self.c, 1.0, patient=True), first)
+        self.assertEqual((self.listed, self.actions), (1, [50]))        # (and the flies' actions never)
+        near.look(self.c, 1.2)
+        self.assertEqual(self.listed, 2)
+
+    def test_with_no_enemies_once_a_second(self):
+        near = self.EN.nearby(self.c)
+        self.c.reads.list = []
+        for i in range(5):
+            near.look(self.c, i * 0.2, patient=True)
+        self.assertEqual(self.listed, 1)
+        self.c.reads.list = [(5, 100)]
+        self.assertEqual(list(near.look(self.c, 1.0, patient=True)), [5])
+        near.look(self.c, 1.2, patient=True)                            # (one is there: at the full pace)
+        self.assertEqual(self.listed, 3)
+
+    def test_the_callouts_dont_wait_for_it(self):
+        near = self.EN.nearby(self.c)
+        self.c.reads.list = []
+        near.look(self.c, 0.0, patient=True)
+        near.look(self.c, 0.2)
+        self.assertEqual(self.listed, 2)
+
+    def test_a_number_given_to_another_enemy(self):
+        near = self.EN.nearby(self.c)
+        near.look(self.c, 0.0)
+        self.c.reads.list = [(5, 101)]
+        self.assertEqual(near.look(self.c, 0.2)[5].name, "Mot")
 
 
 class FocusHotkey(unittest.TestCase):

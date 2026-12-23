@@ -70,47 +70,79 @@ class ReusingCanvas(tk.Canvas):
 
     Tk keeps about 80 bytes of every canvas item it ever deletes, so a drawing made anew with
     delete("all") ten times a second grows the program by megabytes an hour. Here, delete("all")
-    starts a new drawing, and each create_*() reuses the item made at the same place in the
-    drawing before (same kind, same options), only changing its coordinates and options. Items
-    the new drawing doesn't need are hidden by finish(), and kept for later. Other deletes, and
-    drawing outside delete("all") ... finish(), work as usual."""
+    starts a new drawing, and each create_*() takes an item an earlier drawing made of the same kind
+    with the same options, only changing its coordinates and options. Which one doesn't matter, so
+    a line that blinks leaves everything under it as it is (they were matched by their place in the
+    drawing until 1.22.0: a blinking buff or durability warning made all that followed it anew,
+    tens of thousands of items an hour). Items the new drawing doesn't need are hidden by finish(),
+    and kept for later: none is ever deleted. Drawing outside delete("all") ... finish() works as
+    usual, but for the parts with one of REUSED_TAGS (the previews' moving parts): delete(tag) puts
+    them away, and what is drawn with that tag next takes them again, on top like a new item."""
+
+    REUSED_TAGS = ("dyn", "cursor", "mock")
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
-        self._pool = []            # [[kind, option signature, item id, hidden]] in drawing order
-        self._used = 0             # items of the drawing in progress
+        self._pool = {}            # {(kind, option signature): [item id]}, in the order made
+        self._taken = {}           # {the same: how many of them the drawing in progress uses}
+        self._now, self._order = [], []    # the items of this drawing, and of the last one, in order
+        self._hidden = set()       # those of the pool that are hidden
         self._drawing = False
-        self._reordered = False    # an item was made anew: the stacking order needs setting
+        self._tagged = {}          # {tag: [(signature, item id)]} shown now
+        self._spare = {}           # {signature: [item id]} put away by delete(tag)
 
     def delete(self, *args):
         if args == ("all",):
             self.finish()
-            self._used, self._drawing, self._reordered = 0, True, False
+            self._taken, self._now, self._drawing = {}, [], True
+            return
+        if len(args) == 1 and args[0] in self.REUSED_TAGS:
+            for signature, item in self._tagged.pop(args[0], ()):
+                self.itemconfigure(item, state="hidden", tags="")
+                self._spare.setdefault(signature, []).append(item)
             return
         super().delete(*args)
 
-    def _create(self, kind, args, kw):
-        if not self._drawing:
-            return super()._create(kind, args, kw)
+    @staticmethod
+    def _signature(kind, kw):
         # None options are left out by tkinter, so they are part of the signature: an option
         # given before and None now must not keep its old value.
-        signature = (kind, tuple(sorted((k, v is None) for k, v in kw.items())))
-        i, self._used = self._used, self._used + 1
-        if i < len(self._pool):
-            slot = self._pool[i]
-            if (slot[0], slot[1]) == signature:
-                self.coords(slot[2], *args)
-                self.itemconfigure(slot[2], state="normal", **kw)
-                slot[3] = False
-                return slot[2]
-            super().delete(slot[2])              # a different kind of item here now (rare)
-        item = super()._create(kind, args, kw)
-        entry = [signature[0], signature[1], item, False]
-        if i < len(self._pool):
-            self._pool[i] = entry
+        return kind, tuple(sorted((k, v is None) for k, v in kw.items()))
+
+    def _create(self, kind, args, kw):
+        if not self._drawing:
+            return self._create_tagged(kind, args, kw)
+        signature = self._signature(kind, kw)
+        made = self._pool.setdefault(signature, [])
+        n = self._taken.get(signature, 0)
+        self._taken[signature] = n + 1
+        if n < len(made):
+            item = made[n]
+            self.coords(item, *args)
+            self.itemconfigure(item, state="normal", **kw)
+            self._hidden -= {item}
         else:
-            self._pool.append(entry)
-        self._reordered = True
+            item = super()._create(kind, args, kw)
+            made.append(item)
+        self._now.append(item)
+        return item
+
+    def _create_tagged(self, kind, args, kw):
+        tag = kw.get("tags")
+        if isinstance(tag, (tuple, list)) and len(tag) == 1:
+            tag = tag[0]
+        if not isinstance(tag, str) or tag not in self.REUSED_TAGS:
+            return super()._create(kind, args, kw)
+        signature = self._signature(kind, kw)
+        spare = self._spare.get(signature)
+        if spare:
+            item = spare.pop()
+            self.coords(item, *args)
+            self.itemconfigure(item, state="normal", **kw)
+            self.tag_raise(item)
+        else:
+            item = super()._create(kind, args, kw)
+        self._tagged.setdefault(tag, []).append((signature, item))
         return item
 
     def finish(self):
@@ -118,13 +150,15 @@ class ReusingCanvas(tk.Canvas):
         if not self._drawing:
             return
         self._drawing = False
-        for slot in self._pool[self._used:]:
-            if not slot[3]:
-                self.itemconfigure(slot[2], state="hidden")
-                slot[3] = True
-        if self._reordered:
-            for slot in self._pool[:self._used]:
-                self.tag_raise(slot[2])
+        for signature, made in self._pool.items():
+            for item in made[self._taken.get(signature, 0):]:
+                if item not in self._hidden:
+                    self.itemconfigure(item, state="hidden")
+                    self._hidden.add(item)
+        if self._now != self._order:
+            for item in self._now:
+                self.tag_raise(item)
+            self._order = self._now
 
 
 TICK_WRAP = 380      # (translated: a tick's text wraps at this width, setup())

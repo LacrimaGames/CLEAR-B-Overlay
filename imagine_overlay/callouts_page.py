@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, callouts as CO, problems, theme as T
+from . import APP_NAME, callouts as CO, problems, theme as T, zones as ZN
 from .buffs import sounds
 
 log = logging.getLogger("callouts")
@@ -61,18 +61,19 @@ class CalloutsPage:
                             "Cast: enter the skill ID (see Seen Lately) or the name shown on the cast bar. Cast "
                             "By: restrict the callout to a specific enemy, or leave blank for any enemy. Range: "
                             "the banner indicates whether you are within range. Enemy: enter the full enemy "
-                            "name; matching uses whole words, so “Mot” will not match “Mothman.” You’re Close "
-                            "To: trigger the callout when you enter the specified range of that enemy (using "
+                            "name; matching uses whole words, so “Mot” will not match “Mothman.” Only In: limit the "
+                            "callout to one dungeon or zone, or choose Anywhere. You’re Close To: trigger the callout when you enter the specified range of that enemy (using "
                             "game units; Sol Niger’s range is 120).")
         form = tk.Frame(body, bg=T.CARD)
         form.grid(row=2, column=0, sticky="ew")
-        self.v = {k: tk.StringVar() for k in ("when", "what", "by", "range", "label", "note", "sound", "file",
+        self.v = {k: tk.StringVar() for k in ("when", "what", "by", "where", "range", "label", "note", "sound", "file",
                                               "color")}
         self.v_rule_on = tk.BooleanVar(value=True)
         rows = (("When", ttk.Combobox(form, textvariable=self.v["when"], values=list(CO.WHEN.values()),
                                        state="readonly", width=22)),
                 ("What", ttk.Entry(form, textvariable=self.v["what"], width=26)),
                 ("Cast by", ttk.Entry(form, textvariable=self.v["by"], width=26)),
+                ("Only in", self._place_row(form)),
                 ("Range", ttk.Entry(form, textvariable=self.v["range"], width=8)),
                 ("Banner text", ttk.Entry(form, textvariable=self.v["label"], width=26)),
                 ("Under it", ttk.Entry(form, textvariable=self.v["note"], width=26)),
@@ -102,8 +103,9 @@ class CalloutsPage:
         from . import tool_previews as TP
         self.preview = TP.CalloutPreview(app, right)
         body = app._section(left, "Seen lately",
-                            "Shows casts started by nearby enemies since the app launched, with the most recent "
-                            "first (flying enemies are excluded). Select a cast and choose Make a Callout.")
+                            "Shows casts started by nearby enemies while this page is open or a callout is active "
+                            "in your location, with the most recent first (flying enemies are excluded). Select a "
+                            "cast and choose Make a Callout.")
         box = tk.Frame(body, bg=T.CARD)
         box.grid(row=2, column=0, sticky="ew")
         self.seen = ttk.Treeview(box, columns=("caster", "skill", "number", "times"), show="headings", height=14,
@@ -119,6 +121,38 @@ class CalloutsPage:
         self.show_rules()
         self.new()
         self.frame.after(SEEN_EVERY_MS, self._seen_tick)
+
+    # ------------------------------------------------------------ the callout's place
+
+    def _place_row(self, form):
+        """Only in: Anywhere, a dungeon from the list, or a zone's name typed in; and the button that
+        fills in where the character is now."""
+        row = self.place_row = tk.Frame(form, bg=T.CARD)
+        ttk.Button(row, text="Where I am now", style="Small.TButton", command=self.place_now).pack(side="right",
+                                                                                                   padx=(6, 0))
+        ttk.Combobox(row, textvariable=self.v["where"], values=[CO.ANYWHERE, *ZN.PICK], width=18).pack(
+            side="left", fill="x", expand=True)
+        return row
+
+    def place_now(self):
+        app = self.app
+        client = app._client_of(app.current) if getattr(app, "current", None) else None
+        client = client or next((c for c in app.clients.values() if c.name), None)
+        if client is None:
+            self.status.configure(text="Log in to the game first. Your location is detected from your character.")
+            return
+        try:
+            zone = int(client.reads.zone())
+        except Exception as e:                  # (a loading screen)
+            log.debug("where I am now: %s", e)
+            zone = None
+        place = ZN.own_place(zone, app.zone_names.of(client.pid, zone)) if zone is not None else None
+        if not place:
+            self.status.configure(text="Your location’s name could not be determined yet. Try again in a few "
+                                       "seconds, or type it in.")
+            return
+        self.v["where"].set(place)
+        self.status.configure(text=f"{client.name} is in {place}. Select Save to keep it.")
 
     # ------------------------------------------------------------ the list
 
@@ -158,6 +192,7 @@ class CalloutsPage:
         for k in ("what", "label", "note", "file"):
             self.v[k].set(r[k])
         self.v["by"].set(r.get("by", ""))
+        self.v["where"].set(r.get("where") or CO.ANYWHERE)
         self.v["range"].set(str(r.get("range") or ""))
         self.v["sound"].set(CO.SOUNDS.get(r["sound"], CO.SOUNDS["alarm"]))
         self.v["color"].set(CO.COLOR_NAMES.get(r["color"], "Red"))
@@ -173,8 +208,11 @@ class CalloutsPage:
     def _form_rule(self):
         def key_of(table, shown, default):
             return next((k for k, v in table.items() if v == shown), default)
+        where = self.v["where"].get().strip()
+        where = "" if where.lower() == CO.ANYWHERE.lower() else next(
+            (d for d in ZN.PICK if d.lower() == where.lower()), where)
         return CO.clean_rule({"on": self.v_rule_on.get(), "when": key_of(CO.WHEN, self.v["when"].get(), "cast"),
-                              "what": self.v["what"].get(), "by": self.v["by"].get(),
+                              "what": self.v["what"].get(), "by": self.v["by"].get(), "where": where,
                               "range": self.v["range"].get().strip() or 0, "label": self.v["label"].get(),
                               "note": self.v["note"].get(), "sound": key_of(CO.SOUNDS, self.v["sound"].get(), "alarm"),
                               "file": self.v["file"].get().strip(),

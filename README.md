@@ -327,7 +327,8 @@ what's missing, and how long it would last, with your assists, your gear's Digit
   enemy begins a dangerous cast, when an enemy you wait for appears, or while you stand too close
   to one. A cast's banner counts down to when it lands and says how far you are from the caster.
   It comes with Inside Abaddon's (Sol Niger, Black Sun, Alciel, Belphegor, Baphomet, Beelzebub
-  and Mot appearing, Too close to Abaddon...); add your own from the casts it has seen.
+  and Mot appearing, Too close to Abaddon...), for there only; add your own from the casts it has
+  seen, for one dungeon or anywhere.
 - **Focus target**: **Ctrl+T** (once hotkeys are on) keeps your target in a frame of its own, with
   its HP, effects and cast bar, while you target something else.
 

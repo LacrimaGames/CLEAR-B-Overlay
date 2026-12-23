@@ -3,6 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
+## Unreleased
+
+- **Fixed: the app's memory grew by megabytes an hour** while something on an overlay blinked (a
+  low durability warning, a missing or nearly expired buff). The overlays' drawings reuse their
+  parts, because Tk never gives back the memory of a deleted one; but they did so by their place
+  in the drawing, so a line that blinked had everything after it made anew. They are now matched
+  by kind, and none is deleted. The tools' previews reuse theirs too.
+- **Fixed: the overlays stood still for about half a second, about every 30 seconds**, while a game
+  window you hadn't opened yet (Disassembly, say) was looked for. That search now runs beside the
+  overlays, and every 5 minutes; a window you open is still found within seconds.
+- **Callouts for one place** (Tools, Callouts, **Only in**): a dungeon from the list, a zone's name,
+  or *Anywhere*; **Where I am now** fills in the place you're in. The built-in callouts are now for
+  Inside Abaddon only, so a normal Baphomet elsewhere isn't called out any more; yours keep every
+  other change you made to them, and your own stay on *Anywhere*. Where no callout is for the place
+  you're in, the enemies around you aren't read for them. *Seen lately* fills while its page is
+  open, or where a callout is on.
+- **Less reading**: the callouts and the death recap share one reading of the enemies around you,
+  and with none around, the death recap looks for them once a second instead of five times.
+- **Death recap**: your last 5 seconds instead of 15.
+
 ## 1.22.0
 
 - **Languages** (Settings, Language): the app's windows and overlays in English, Español or

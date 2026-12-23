@@ -25,9 +25,9 @@ class Recap(unittest.TestCase):
         r.landed.append((1.0, 50, "Belphegor", ICE, 111))
         r.note(1.2, 7000, 9000)
         r.note(1.4, 6500, 9000)                     # (the same skill's second hit: one line)
-        r.note(5.0, 6000, 9000)                     # nothing landed just before: not seen
-        r.landed.append((6.0, 60, "Abaddon", SOL, 222))
-        recap = r.note(6.3, 0, 9000)
+        r.note(3.0, 6000, 9000)                     # nothing landed just before: not seen
+        r.landed.append((4.0, 60, "Abaddon", SOL, 222))
+        recap = r.note(4.3, 0, 9000)
         self.assertIsNotNone(recap)
         lines = recap.lines
         self.assertEqual([(l.who, l.what, l.amount) for l in lines],
@@ -54,9 +54,9 @@ class Recap(unittest.TestCase):
     def test_only_the_last_seconds(self):
         r = recorder()
         r.note(0.0, 9000, 9000)
-        r.note(1.0, 8000, 9000)
-        r.note(30.0, 7000, 9000)
-        recap = r.note(31.0, 0, 9000)
+        r.note(1.0, 8000, 9000)                     # (over five seconds before: left out)
+        r.note(5.5, 7000, 9000)
+        recap = r.note(6.5, 0, 9000)
         self.assertEqual([l.amount for l in recap.lines], [1000, 7000])
 
     def test_a_look_notes_skills_landing_on_you(self):

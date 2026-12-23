@@ -51,7 +51,7 @@ STEPS = [
     ("1.21.0", ("hotkeys",), ("new_hotkeys",), "Two new hotkeys",
      "Press Ctrl+R to start or stop a farming run (Run Log), or Ctrl+J to open the Fusion Helper over the game."),
     ("1.21.0", ("overlays", "general"), ("recap",), "Death recap",
-     "After you die, review the damage you took during the previous 15 seconds: attacker and skill, damage "
+     "After you die, review the damage you took during the previous 5 seconds: attacker and skill, damage "
      "dealt, your HP after each hit, healing (in green), and your distance from the killing enemy."),
     ("1.21.0", ("overlays", "general"), ("bag",), "Bag space",
      "Displays a badge showing your remaining inventory slots. It turns orange and plays a chime at 5 free slots "
@@ -108,6 +108,10 @@ STEPS = [
      "Choose the language of the app’s windows and overlays: English, Español or Português. The app "
      "restarts in the new language. Game names stay as the game shows them, and any text not translated yet "
      "stays in English."),
+    ("1.23.0", ("callouts",), ("callout_place",), "Callouts for one place",
+     "Limit a callout to one dungeon or zone with Only In, or choose Anywhere. Select Where I Am Now to fill in "
+     "your current location. The built-in callouts now play only in Inside Abaddon, so a regular Baphomet "
+     "elsewhere no longer triggers one."),
 ]
 
 
@@ -134,6 +138,7 @@ SPOTS = {
     "lookup_si": lambda app: app.lookup_page.si_button,
     "lookup_saved": lambda app: app.lookup_page.saved_box,
     "language": lambda app: app.language_box.master,
+    "callout_place": lambda app: app.callouts_page.place_row,
     "plugins": lambda app: app.tab_buttons["plugins"],
 }
 # spots on a tab that stays when their plugin is off (Overlays, General; Party frames): skipped then

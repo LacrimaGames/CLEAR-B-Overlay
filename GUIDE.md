@@ -312,7 +312,7 @@ run, and pointing at an icon shows its tooltip.
   overlays hide quicker when you talk to an NPC) for about twice the CPU. Whatever the speed, a
   slow PC still slows the overlays down by itself rather than stutter.
 - **Death recap and bag space** (per character):
-  - **When you die: what hit you in your last 15 seconds** (on): a red box over the game (top
+  - **When you die: what hit you in your last 5 seconds** (on): a red box over the game (top
     middle, under the target frame) titled *You died to Sol Niger*: one line per hit, how long
     before the death (*−1.6s*), who and which skill with its element (*Belphegor · Mabufudyne
     Ice*), the damage and your HP after it; heals in green (the game doesn't say whose). Several
@@ -820,12 +820,14 @@ Like Cactbot in FFXIV: a sound and a big banner over the game (top middle at fir
 the overlays unlocked, its ⚙ has the text size) for a dangerous cast, an enemy appearing, or
 standing too close to one. For all characters. A few times a second the app reads the enemies
 around you, what each one is casting, and, for some, where they are (reading only). Abaddon's
-flies are left out.
+flies are left out. Where none of your callouts is for the place you're in, it doesn't: it only
+looks once a second whether you're somewhere else now.
 
 - **Callouts on**, and **Their sounds (even while the app's sounds are muted)**: Mute (Ctrl+M)
   is for the buff sounds; this one is for the callouts.
 - The list: **When** (*A cast begins*, *An enemy appears*, *You're close to*), **What**, **Sound**,
-  **Banner** colour. It comes with Inside Abaddon's, from recorded runs:
+  **Banner** colour. It comes with Inside Abaddon's, from recorded runs, and for there only (a
+  normal Baphomet elsewhere isn't called out):
   - casts: **Sol Niger** (713, Alciel: everyone within 120 to 1 HP; 4.4 seconds; damage,
     knockback and dodging don't stop it), **Black Sun** (8158, Alciel: damage around her, a
     small chance to kill outright; knockback stops it), **Mamudoon** (5039, Baphomet),
@@ -838,13 +840,15 @@ flies are left out.
   New ones that come with an update are added once; one you remove stays removed.
 - **The callout picked**: **When**; **What**: a skill's number (see *Seen lately*) or its name as
   the cast bar shows it, or an enemy's name (whole words: *Mot* is Mot and Lazy Mot, not
-  Mothman); **Cast by**: only that enemy's casts (empty: anyone's); **Range**: for a cast, the
+  Mothman); **Cast by**: only that enemy's casts (empty: anyone's); **Only in**: one dungeon from
+  the list, a zone's name typed in, or *Anywhere* (**Where I am now** fills in the place your
+  character is in; one on for *Anywhere* has the enemies read everywhere); **Range**: for a cast, the
   banner says whether you're in it; for *You're close to*, how close counts (the game's units, as
   in its tooltips: Sol Niger's 120); **Banner text**, **Under it**, **Sound** (or **Your own
   sound**, a WAV), **Banner colour**, **On**. **Save**; **New callout**, **Remove**, **Test** (its
-  sound and its banner over the game).
-- **Seen lately**: the casts the enemies around you began since the app started, with their
-  numbers and how often; pick one and **Make a callout**.
+  sound and its banner over the game, wherever you are).
+- **Seen lately**: the casts the enemies around you began, with their numbers and how often, while
+  this page is open or a callout is for the place you're in; pick one and **Make a callout**.
 
 A cast's banner shows the moment the cast begins (or, if that was missed, when it lands): its
 name, who casts it and the note, a bar counting down to when it lands (the time is learned, and

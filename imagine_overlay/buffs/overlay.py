@@ -1110,7 +1110,7 @@ HINTS = {
     "teleport": "Configure destinations and the Ariadne skill under Tools → Teleporter.",
     "quests": "Manage hidden quests and re-enable the tracker under Tools → Quest Tracker.",
     "guide": "Applies to all characters. Manage custom guides and hidden dungeons under Tools → Dungeon Guide.",
-    "recap": ("Shows damage taken during the last 15 seconds. The recap disappears when you are revived or when "
+    "recap": ("Shows damage taken during the last 5 seconds. The recap disappears when you are revived or when "
               "you select ×."),
     "bag": "Inventory capacity is read while the inventory window is open.",
     "supplies": "Choose tracked items and target quantities under Overlays → General → Supplies.",

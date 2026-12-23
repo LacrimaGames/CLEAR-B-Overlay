@@ -55,8 +55,6 @@ class AnalyzeWindow(GameWindow):
     """A client's Analyze window, shown on its Equipment tab (its grid of 15 cells)."""
 
     window_class = WINDOW_CLASS
-    not_found_again = 300.0             # (made when first opened: the look at new controls finds it; a
-                                        # search through all of them every 30 s cost 0.2-0.4 s each)
 
     def is_it(self, c):
         return self.grid(c) is not None

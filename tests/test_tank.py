@@ -1,7 +1,9 @@
 """The Material Tank search (tank.py): its tree, pages and search, on a fake client's memory."""
 import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import struct
+import types
 import unittest
+from unittest import mock
 
 from imagine_overlay import app as A, tank as TK
 
@@ -105,6 +107,14 @@ class WindowSearch(unittest.TestCase):
         w.window_class = self.CLS
         w._describe = lambda c: f"{c} (class {self.CLS:#x})" if c.startswith("tank") else f"{c} (class 0x1)"
         self.w = w
+        client.gui = types.SimpleNamespace(describe=w._describe)
+        listing = TK.listing_of(client)                        # (at once here, not in a thread)
+
+        def at_once():
+            began = TK.time.monotonic()
+            listing.controls, listing.at, listing.busy = listing.read(reads, client.gui), began, False
+        listing._start = self.start = at_once
+        self.listing = listing
         real = S.controls
 
         def counted(g):
@@ -143,6 +153,41 @@ class WindowSearch(unittest.TestCase):
         self.controls[3] = "tank window"                       # (a number freed earlier)
         self.shown.add("tank window")
         self.assertEqual(self.tick(TK.NOT_FOUND_AGAIN), "tank window")
+
+    def test_the_search_runs_beside_the_overlays(self):
+        """The listing isn't waited for: the looks go on, and use it once it's there."""
+        waiting = []
+        self.listing._start = lambda: waiting.append(1)
+        self.controls[3] = "tank window"
+        self.shown.add("tank window")
+        self.assertIsNone(self.w.window())
+        self.assertIsNone(self.tick(0.1))
+        self.assertEqual((waiting, self.listings), ([1], 0))   # (asked for once, nothing listed here)
+        self.start()
+        self.assertEqual(self.tick(0.1), "tank window")
+
+    def test_a_known_window_shows_while_a_search_runs(self):
+        self.controls[3] = "tank window"
+        self.w.window()
+        self.listing._start = lambda: None
+        self.assertIsNone(self.tick(TK.SEARCH_ALL_AGAIN))
+        self.shown.add("tank window")
+        self.assertEqual(self.tick(0.1), "tank window")
+
+    def test_one_search_serves_every_window(self):
+        other = TK.GameWindow(self.w.client)
+        other.window_class = 0x1
+        self.w.window()
+        other.window()
+        self.assertEqual(self.listings, 1)
+        self.assertEqual(other.numbers, [1, 2, 5])
+
+    def test_a_search_that_fails_is_tried_again(self):
+        listing = TK.Listing(types.SimpleNamespace(pid=0, label=lambda: "?"))
+        listing.busy = True
+        with mock.patch.object(TK.Listing, "read", side_effect=OSError):
+            listing._run(5.0)
+        self.assertEqual((listing.controls, listing.at, listing.busy), ([], 5.0, False))
 
     def test_nothing_listed_yet_is_tried_again_soon(self):
         self.controls.clear()                                  # (the game still loading)

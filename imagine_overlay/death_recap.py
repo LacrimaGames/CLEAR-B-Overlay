@@ -1,10 +1,10 @@
 """The death recap (like WoW's): when your character dies, what hit it in its last seconds.
 
-Reading only, about five times a second per client (App._recap_tick):
+Reading only, about five times a second per client (App._enemies_tick):
 
 - your HP (your entity record: world.MAX_HP_AT, then HP);
-- every enemy's current action (enemy_casts.read_action): a skill landing (phase LANDING) aimed
-  at you is noted with who used it, the skill's name and its element (enemy_casts.SkillBook);
+- every enemy's current action (enemies.py: read once for the callouts and this; with no enemy
+  around, looked for once a second): a skill landing (phase LANDING) aimed at you is noted with who used it, the skill's name and its element (enemy_casts.SkillBook);
 - an HP loss is put down to the last skill that landed on you at most LAND_WINDOW seconds
   before (several hits of one skill count as one line); one with nothing landed before it is
   "Damage" from an unseen source (an attack that isn't a skill, damage over time, a fall); an
@@ -20,17 +20,16 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from . import enemy_casts as EC, world
+from . import enemies as EN, enemy_casts as EC, world
 
 log = logging.getLogger("recap")
 
-WINDOW = 15.0               # seconds of hits and heals kept (and shown)
+WINDOW = 5.0                # seconds of hits and heals kept (and shown)
 LAND_WINDOW = EC.DAMAGE_WINDOW   # an HP loss this soon after a skill landed on you is put down to it
 MERGE_HEALS = 1.0           # heals this close together are one line
 SHOW_FOR = 60.0             # seconds a recap shows at most (it goes at once when you're revived)
 MOST_LINES = 8              # lines shown (the latest)
-RECORDS_PER_LOOK = 6        # new enemies' records looked up in one look (the rest: the next)
-IGNORED = {"Fly"}           # (as the callouts: Abaddon's flies)
+IGNORED = EN.IGNORED        # (as the callouts: Abaddon's flies)
 ME_EVERY = 3.0              # seconds between looks for your own entity number (each read of the
                             # game's lists costs about 2 ms: a look reads only the enemies' list)
 
@@ -70,8 +69,7 @@ class Recap:
 
 @dataclass
 class _Enemy:
-    name: str
-    record: int | None = None
+    dtype: int
     landed: tuple | None = None     # (skill, clock) of the landing seen last
 
 
@@ -108,28 +106,14 @@ class Recorder:
 
     def _enemies(self, client, book, now):
         """Skills that landed on you since the last look, noted in self.landed."""
-        reads, m = client.reads, client.mem
-        here, lookups = set(), 0
-        for e in reads.enemies() or ():
-            eid, dtype = e["entityID"], e["type"]
-            here.add(eid)
+        around = EN.nearby(client).look(client, now, patient=True)
+        for eid, e in around.items():
             enemy = self.enemies.get(eid)
-            if enemy is None:
-                enemy = self.enemies[eid] = _Enemy(client.demon_name(dtype) or "An enemy")
-            if enemy.name in IGNORED:
+            if enemy is None or enemy.dtype != e.dtype:
+                enemy = self.enemies[eid] = _Enemy(e.dtype)
+            if e.action is None:                # (ignored, or its record not known yet)
                 continue
-            if enemy.record is None:
-                if lookups >= RECORDS_PER_LOOK:
-                    continue
-                lookups += 1
-                enemy.record = world._record(reads, eid)
-                if enemy.record is None:
-                    continue
-            action = EC.read_action(m, enemy.record)
-            if action is None:
-                enemy.record = None
-                continue
-            phase, number, clock, aim = action
+            phase, number, clock, aim = e.action
             if phase != EC.LANDING or not number:
                 if phase != EC.LANDING:
                     enemy.landed = None
@@ -138,9 +122,9 @@ class Recorder:
                 continue
             enemy.landed = (number, clock)
             skill = book.get(number) if book is not None else None
-            self.landed.append((now, eid, enemy.name, skill, clock))
+            self.landed.append((now, eid, e.name, skill, clock))
         for eid in list(self.enemies):
-            if eid not in here:
+            if eid not in around:
                 del self.enemies[eid]
 
     def note(self, now, hp, max_hp):
