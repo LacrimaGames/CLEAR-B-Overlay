@@ -140,6 +140,14 @@ class WhileAllOverlaysAreHidden(unittest.TestCase):
         A.App._recap_look(a, 0.0)
         self.assertEqual(looked, ["recap"])
 
+    def test_the_recap_goes_by_its_own_plugin(self):
+        from imagine_overlay import plugins as PG
+        for on, reads in ((["alerts"], []), (["recap"], ["recap"])):
+            a, looked = self.app(hidden=False)
+            a.settings.update({PG.CHOSEN: True, PG.ON: on, PG.KNOWN: list(PG.LATER)})
+            A.App._recap_look(a, 0.0)
+            self.assertEqual(looked, reads, on)
+
     def test_both_in_one_tick(self):
         a, looked = self.app(hidden=False)
         again = []

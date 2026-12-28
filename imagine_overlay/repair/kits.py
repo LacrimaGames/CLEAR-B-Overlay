@@ -161,10 +161,10 @@ def use_kits(g, inp, gui, most, use_hyper, progress=None):
     open_inventory(g)
     while True:
         if used >= most:
-            return used, f"used the most kits a run may ({most})"
+            return used, f"reached the limit of {most} per run"
         kit = next_kit(g, order)
         if kit is None:
-            return used, "no repair kits left" if used else "no repair kits to use"
+            return used, "no Repair Kits left" if used else "no repair kits to use"
         slot, item = kit
         if progress:
             progress(used)

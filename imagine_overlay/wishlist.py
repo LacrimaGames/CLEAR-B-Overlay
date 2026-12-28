@@ -240,12 +240,12 @@ class Wishlist:
         entry = self.entry(item)
         again = lambda: self._fill_row(panel, row, item, name)
         if entry is None:
-            ttk.Button(row, text="☆  Add to wishlist", style="Small.TButton",
+            ttk.Button(row, text="☆  Add to Wishlist", style="Small.TButton",
                        command=lambda: (self.add(item, name), row.after_idle(again))).pack(side="left")
-            T.label(row, "a popup when one goes on sale", fg=T.FAINT, font=T.FONT_SMALL).pack(
+            T.label(row, "Shows a popup when it is listed", fg=T.FAINT, font=T.FONT_SMALL).pack(
                 side="left", padx=(8, 0))
             return
-        ttk.Button(row, text="★  On your wishlist", style="Accent.TButton",
+        ttk.Button(row, text="★  On Your Wishlist", style="Accent.TButton",
                    command=lambda: (self.remove(item), row.after_idle(again))).pack(side="left")
         T.label(row, "at most", fg=T.MUTED, font=T.FONT_SMALL).pack(side="left", padx=(10, 4))
         field = self._price_field(row, item)
@@ -309,7 +309,7 @@ class Alert:
         inner.pack(fill="both")
         head = tk.Frame(inner, bg=T.CARD)
         head.pack(fill="x")
-        T.label(head, "On your wishlist: on sale now", fg=GREEN, font=T.FONT_TITLE).pack(side="left")
+        T.label(head, "Wishlist item on sale", fg=GREEN, font=T.FONT_TITLE).pack(side="left")
         who = client.label() if client is not None and hasattr(client, "label") else ""
         if who:
             T.label(head, who, fg=T.MUTED).pack(side="right", padx=(16, 0))
@@ -332,10 +332,10 @@ class Alert:
         if one:
             entry, l = self.found[0]
             if l.position is not None:
-                self.map_button = ttk.Button(foot, text="Show stall on map", style="Accent.TButton",
+                self.map_button = ttk.Button(foot, text="Show Stall on Map", style="Accent.TButton",
                                              command=lambda: self._toggle_map(l))
                 self.map_button.pack(side="left")
-            ttk.Button(foot, text="Open on website ↗", style="Small.TButton",
+            ttk.Button(foot, text="Open on Website ↗", style="Small.TButton",
                        command=lambda: self._website(entry)).pack(side="left", padx=(8, 0))
         ttk.Button(foot, text="OK", style="Accent.TButton" if not one else "Small.TButton",
                    command=self.wishlist.close).pack(side="right")
@@ -384,8 +384,8 @@ class Alert:
             rest = listings[1:]
             low, high = rest[0].each, rest[-1].each
             span = f"{low:,.0f}" if low == high else f"{low:,.0f} to {high:,.0f}"
-            T.label(box, (f"and {len(rest)} more new listings of it: {span}" if len(rest) != 1 else
-                          f"and {len(rest)} more new listing of it: {span}"),
+            T.label(box, (f"and {len(rest)} more new listings: {span}" if len(rest) != 1 else
+                          f"and {len(rest)} more new listing: {span}"),
                     fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(2, 0))
 
     def _website(self, entry):
@@ -405,7 +405,7 @@ class Alert:
         if kids:
             kids[0].destroy()                  # (the panel's "← Back": the button closes it here)
         if self.map_button is not None:
-            self.map_button.configure(text="Hide map")
+            self.map_button.configure(text="Hide Map")
         self.map_at = time.monotonic()
 
     def _leave_map(self):
@@ -414,7 +414,7 @@ class Alert:
             w.destroy()
         self.details.pack_forget()
         if self.map_button is not None:
-            self.map_button.configure(text="Show stall on map")
+            self.map_button.configure(text="Show Stall on Map")
 
     def _place(self):
         win = self.win
@@ -474,8 +474,8 @@ class WishlistCard:
             row=4, column=0, columnspan=4, sticky="ew", pady=(10, 0))
         opts = tk.Frame(body, bg=T.CARD)
         opts.grid(row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        for key, text in ((POPUP, "Show a popup over the game when one goes on sale"),
-                          (SOUND, "Play a sound with it")):
+        for key, text in ((POPUP, "Show an in-game popup when an item is listed"),
+                          (SOUND, "Play a sound with the popup")):
             var = tk.BooleanVar(value=app.settings.get(key, True))
             setattr(self, f"v_{key}", var)
             ttk.Checkbutton(opts, text=text, style="Card.TCheckbutton", variable=var,
@@ -512,7 +512,7 @@ class WishlistCard:
             return
         self.found_box.pack(fill="x")
         if not self.found:
-            T.label(self.found_box, "No item of that name can go in a bazaar.", bg=T.CARD_HI, fg=T.MUTED,
+            T.label(self.found_box, "No matching item can be listed in a bazaar.", bg=T.CARD_HI, fg=T.MUTED,
                     font=T.FONT_SMALL).pack(anchor="w", padx=8, pady=4)
             return
         market = getattr(self.app, "market", None)
@@ -561,7 +561,8 @@ class WishlistCard:
                 w.destroy()
             self.rows = {}
             if not entries:
-                T.label(self.rows_frame, "Nothing on your wishlist yet.", fg=T.MUTED).grid(row=0, column=0, sticky="w")
+                T.label(self.rows_frame, "Your wishlist is empty. Add an item above.",
+                        fg=T.MUTED).grid(row=0, column=0, sticky="w")
             else:
                 for c, h in enumerate(("ON YOUR LIST", "AT MOST", "USUAL", "ON SALE NOW", "")):
                     T.label(self.rows_frame, h, fg=T.FAINT, font=T.FONT_LABEL).grid(
@@ -597,9 +598,9 @@ class WishlistCard:
                 if found:
                     text, fg = f"● {len(found)} from {PR.macca(min(l.each for l in found))}", GREEN
                 elif cheapest is not None:
-                    text, fg = f"none · cheapest {PR.macca(cheapest.each)}", T.MUTED
+                    text, fg = f"none at your price · cheapest {PR.macca(cheapest.each)}", T.MUTED
                 else:
-                    text, fg = "nothing on sale", T.MUTED
+                    text, fg = "no listings", T.MUTED
             now_label.configure(text=text, fg=fg)
         self.status.configure(text=self._status(market, entries))
 
@@ -607,7 +608,7 @@ class WishlistCard:
         if not entries:
             return ""
         if market is not None and market.error:
-            return f"Can't get the prices now: {market.error}."
+            return f"Could not load prices: {market.error}."
         if market is not None and market.retired:
             return ("The bazaar site has changed its price data. Update CLEAR-B Overlay to continue using price "
                     "checks.")
@@ -615,5 +616,5 @@ class WishlistCard:
         if not settings.get(POPUP, True) and not settings.get(SOUND, True):
             return "Not checking: the popup and the sound below are both off."
         if self.wishlist.in_game() is None:
-            return "Not checking now: no character in game."
+            return "Not checking. Log in with a character to start."
         return "Checking for new listings while a character is logged in."

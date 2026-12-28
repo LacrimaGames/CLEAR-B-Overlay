@@ -5,6 +5,43 @@ publicly released yet, and anything may still change.
 
 ## Unreleased
 
+- **Game Clock**: the time in the game, the Moon and the server's time (GMT+9) on the game's own
+  compass window (Overlays, **Game Clock**; on). Three styles, each with a preview to click: a
+  card under the compass, as wide as it is, with how long until the next Full Moon and New Moon (the
+  default), a strip under it with the time of the next Full Moon, or in its title bar (its small button
+  stays free). It follows the
+  compass, hides with it and lets every click through. It is a plugin of its own (Plugins), on if you
+  have Combat Overlays on.
+- **Teleport Window** (Tools, Teleporter): every destination at once in a large window that opens
+  with the game's destination list, so using your Ariadne's Thread or the Ariadne skill opens it; a
+  click on a place warps there. Three styles, with a preview of your own destinations: *Groups with large pictures*, *All destinations at once* and *Favourites first*. It has a search box, a ★ on each place to
+  keep it as a favourite, a size, and an × that leaves the game's list open.
+- **The teleport hotbar and its groups are gone**: the window replaces them. The places you had on the
+  bar are your favourites, in the same order, and Ctrl+F1 to F12 still warp to the first twelve.
+- **Bag and Supplies** and **Death Recap** have tabs of their own on the Overlays tab, each with a
+  preview, and their sizes; they were on General. Each is a plugin of its own too: on if you have the one
+  it was part of (Combat Overlays, Combat Alerts) on. The Overlays tab's row of tabs wraps onto a second
+  line where the window is too narrow.
+- **Fixed: a character's overlays could freeze until a restart.** Alt+F4 with the mouse pointer on an
+  overlay's button closed that overlay for good, and those after it stopped updating. Overlays can't be
+  closed that way any more, and one that fails never stops the others.
+- **Fixed: a warp could scroll the list row by row** when you had opened the game's destination list
+  yourself: a list that was open behind our teleport window ignores the mouse wheel until it is clicked.
+  The app now clicks its scroll arrow once, then uses the wheel. If the wheel still does nothing, it clicks
+  the arrow a few times quickly instead of waiting after every click.
+- **Fixed: a warp from the teleport window could wait until you moved the mouse**: the game now gets the
+  front back as soon as you let go of the mouse button.
+- **Fixed: the window that asks which plugins to use** could be taller than a small laptop's screen, with
+  its buttons out of reach. The list of plugins scrolls there now.
+- **Fixed: "Low on supplies"** (the banner on entering a dungeon) didn't show with Combat Alerts off.
+- **Your gear's Digitalize Duration** can't be typed in any more (Overlays, General): the panel reads it
+  from what you wear.
+- **Clearer wording**: about 630 more texts reworded, so that buttons say what they do and messages say what
+  happened and what to do next. Every feature, button and tab name is written the same way everywhere.
+  Some have new names, with the same settings and values: the tool *Fusion* is *Fusion Helper*, *Create
+  quick set* is *Save as New Set*, *Stop once it has spent* is *Spending limit per run*, *Find stall with
+  best price* is *Find Cheapest Stall*, *Open an issue* is *Report a Bug*, and *Mouse* (Overlays, General)
+  is *Move overlays*. "Hover over" everywhere the app said "point at".
 - **Fixed: the app's memory grew by megabytes an hour** while something on an overlay blinked (a
   low durability warning, a missing or nearly expired buff). The overlays' drawings reuse their
   parts, because Tk never gives back the memory of a deleted one; but they did so by their place
@@ -13,15 +50,15 @@ publicly released yet, and anything may still change.
 - **Fixed: the overlays stood still for about half a second, about every 30 seconds**, while a game
   window you hadn't opened yet (Disassembly, say) was looked for. That search now runs beside the
   overlays, and every 5 minutes; a window you open is still found within seconds.
-- **Callouts for one place** (Tools, Callouts, **Only in**): a dungeon from the list, a zone's name,
-  or *Anywhere*; **Where I am now** fills in the place you're in. The built-in callouts are now for
+- **Callouts for one location** (Tools, Callouts, **Only in**): a dungeon from the list, a zone's name,
+  or *Anywhere*; **Where I Am Now** fills in the place you're in. The built-in callouts are now for
   Inside Abaddon only, so a normal Baphomet elsewhere isn't called out any more; yours keep every
   other change you made to them, and your own stay on *Anywhere*. Where no callout is for the place
-  you're in, the enemies around you aren't read for them. *Seen lately* fills while its page is
+  you're in, the enemies around you aren't read for them. *Seen Lately* fills while its page is
   open, or where a callout is on.
 - **Less reading**: the callouts and the death recap share one reading of the enemies around you,
   and with none around, the death recap looks for them once a second instead of five times.
-- **Death recap**: your last 5 seconds instead of 15.
+- **Death Recap**: your last 5 seconds instead of 15.
 
 ## 1.22.0
 
@@ -64,18 +101,18 @@ publicly released yet, and anything may still change.
   hover**, in another player's bazaar stall and the game's Analyze window (and, if you turn on
   *Also show item details in your inventory, depository boxes, and Material Tank*, off at first,
   in your bag, a box and the Material Tank): an item's slots; a ticket's choices and its set
-  bonus, with **Open in app and show all gear pieces** (or **Ctrl+O** while pointing at it): the app
+  bonus, with **Open in app and show all gear pieces** (or **Ctrl+O** while hovering over it): the app
   comes to the front on that ticket, its choices as tabs and every piece with its stats; an upgrade
   neither sheet has, its base item's slots (marked so). A label taller than the game window shows
   in two columns; a ticket's label goes a third of a second after the pointer leaves it. Reading
   only.
-- **SI'd items** (Item Lookup): pointing at an SI'd piece in your bag or a depository box shows its
+- **SI'd items** (Item Lookup): hovering over an SI'd piece in your bag or a depository box shows its
   slots as they are, S2 and S3 each saying which piece they came from (*S2 · from Jinshi's Uniform
   (Another)*), read from the piece itself in the game. **Show ALL SI'd items in the app** (on that
-  label, or **Ctrl+O** while pointing at it) lists every SI'd piece of the character, its bag (what
+  label, or **Ctrl+O** while hovering over it) lists every SI'd piece of the character, its bag (what
   it wears too) and the boxes opened since logging in, each slot with its source. **Show my current
   gear** (Tools, Item Lookup) shows every piece you wear the same way. Reading only.
-- **Another player's gear** (Item Lookup): point at a piece in the game's Analyze window (*Analyze >
+- **Another player's gear** (Item Lookup): hover over a piece in the game's Analyze window (*Analyze >
   Human*, Equipment) and the label shows its slots, SI'd ones with the piece each came from, read
   from the game; **Show ALL their pieces in the app** (or **Ctrl+O** on it) lists every piece they
   wear. The app finds the player by their SI'd pieces (the window's purple +); with none, or the
@@ -103,7 +140,7 @@ publicly released yet, and anything may still change.
 - **Fixed: two Bazaar Checker ticks forgotten** (*Another player's stall...* and *Your bag,
   depository and Material Tank...*): turned off, they were on again after a restart.
 - **Less reading in the background**: the Digitalize levels are looked for (a search of the game's
-  memory) only once a demon in the Digitalize window is pointed at, not as soon as the game runs;
+  memory) only once a demon in the Digitalize window is hovered over, not as soon as the game runs;
   the Run Log reads only your zone until you enter a dungeon or start a run (not the bag every 2
   seconds); with the party frames off, *When a party member dies* reads the party only for its
   banner or sound; while all overlays are hidden, the death recap reads nothing, and the callouts
@@ -123,7 +160,7 @@ publicly released yet, and anything may still change.
   - A buff watched on two party members counts down for each.
   - The Digitalize panel stays inside the game window.
   - The death recap's log no longer fills with the same error.
-  - Prices on hover beside a stall update when new prices arrive, even when you keep pointing at
+  - Prices on hover beside a stall update when new prices arrive, even when you keep hovering over
     the same item.
   - The Run Log no longer counts as loot what you take out of the depository or the Material
     Tank, or buy, and its tables no longer flicker.
@@ -160,11 +197,11 @@ publicly released yet, and anything may still change.
   lighter way than the price panels: once per round of the site's readings, without its sales
   files.
 - **Prices on another player's stall** (Tools, Bazaar Checker): on the stall's left, the prices
-  of the listing you point at: what this stall asks, the median, the cheapest in another stall (this one's own
+  of the listing you hover over: what this stall asks, the median, the cheapest in another stall (this one's own
   listings never count) and where. **Find stall with best price** shows that stall on the map.
 - **Prices on hover** (Tools, Bazaar Checker): in your bag, the depository (its boxes and
   its own Inventory) or the Material Tank, a small label beside the window: the median of the
-  item you point at and what your stack is worth.
+  item you hover over and what your stack is worth.
 - **A 7-day median for rarely sold items** (Bazaar Checker, stall prices, prices on
   hover): an item sold fewer than 5 times in all has no median; from 2 unmodified sales in the
   last 7 days it now gets one from those (the site's recent sales, downloaded with the prices and
@@ -343,8 +380,8 @@ publicly released yet, and anything may still change.
   their face), the answers to pick; items to farm in gold, items to bring in violet. *Hide this
   quest* moves it to Hidden. It starts folded to its header (**+** opens it); its ⚙ has its width,
   text size and switch.
-- **Digitalize info** (Overlays, General, Tooltips: *Show Digitalize info when pointing at a
-  demon*; on): point at a demon in the game's DIGITALIZE SYSTEM window, and a panel right under
+- **Digitalize info** (Overlays, General, Tooltips: *Show Digitalize info when hovering over a
+  demon*; on): hover over a demon in the game's DIGITALIZE SYSTEM window, and a panel right under
   that window (in place of the game's tooltip) shows the demon's family, alignment and level; the
   Digitalize mode (Artisan, or Novice for a demon that isn't Mitama-fused); your level in its
   family; whether you can digitalize with it or what's still missing; and how long it would last,
@@ -491,7 +528,7 @@ publicly released yet, and anything may still change.
 - **Box names** are read from each box's row (reported: "Unused" taken for a box's name).
 - **Status under the gear sets bar**: what a run or the setup is doing, step by step with a
   progress bar, what it waits for, and how to cancel, wrapped and never cut short (reported: the
-  text was cut off). A failed run's reasons stay until you've pointed at the bar. The bar keeps
+  text was cut off). A failed run's reasons stay until you've hovered over the bar. The bar keeps
   one width from the start.
 - **Finding your depository**: the status, the loading message and Setup show the game's ITEM
   button: opening your inventory speeds up finding it.
@@ -540,7 +577,7 @@ publicly released yet, and anything may still change.
 ## 1.14.1
 
 - **Greyed out until ready**: what can't be used yet is greyed out (dimmed on the overlays), and
-  pointing at it says what to do, rather than failing after the click: a gear set whose pieces
+  hovering over it says what to do, rather than failing after the click: a gear set whose pieces
   are in boxes the app hasn't seen yet (open the Item Depository once), one that is on already,
   saving gear while nothing is worn, the teleport hotbar without the Ariadne skill's key, the
   repair kits without kits or with nothing to repair, Auto Mixing without enough for one mix, Add
@@ -805,9 +842,9 @@ publicly released yet, and anything may still change.
   client's own skills, once per client in the background (a few seconds after logging in), then
   reads them in about a millisecond. My switch skills that are on (as icons): on; in the Overlays
   tab and the list's ⚙.
-- Tooltips everywhere: point at any buff or effect on an overlay (the buff list, the rotation
+- Tooltips everywhere: hover over any buff or effect on an overlay (the buff list, the rotation
   bar, the target and party frames, the switch skills) for its name, what it does and how long
-  it has left. Show what a buff does when pointing at it: Overlays tab, on, for all characters.
+  it has left. Show what a buff does when hovering over it: Overlays tab, on, for all characters.
 - The order of your buffs is yours: drag a watched buff by its ≡ in the buff list's ⚙ (My
   buffs, Partner's buffs) or the party frames' ⚙ (Party buffs, new there). The buff list, the
   rotation bar and the party frames show them in that order (buffs that are just "on" still last
@@ -836,7 +873,7 @@ publicly released yet, and anything may still change.
 
 ## 1.6.5
 
-- Delete a character on the left: point at it and click the ✕ on its right, or right-click it.
+- Delete a character on the left: hover over it and click the ✕ on its right, or right-click it.
   After asking, it forgets that character's settings, picture, fights and top 3 parses, and
   nothing of any other character. Not while it is logged in.
 - Forgetting a character's fights or top parses (DPS meter tab, and the delete above) no longer

@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 
 from . import bot as RB
-from ..winutil import client_origin_and_size, in_front, overlay_style
+from ..winutil import client_origin_and_size, in_front, not_closable, overlay_style
 
 RESULT_SECONDS = 8
 GAP = 3                  # GUI pixels between Repair and Repair All, as between the game's buttons
@@ -53,6 +53,7 @@ class RepairButton:
         self.top = tk.Toplevel(app.root)
         self.top.title("CLEAR-B Overlay: Repair All")
         self.top.overrideredirect(True)
+        not_closable(self.top)
         self.top.attributes("-topmost", True)
         self.top.configure(bg=STATUS_BG)
         self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=GREYED_FILL)

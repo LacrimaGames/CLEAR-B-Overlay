@@ -13,7 +13,7 @@ from imagine_overlay import app as A, hotkeys as HK, plugins as PG, whatsnew as 
 
 
 def settings(**kw):
-    s = {"characters": {}, PG.CHOSEN: False, PG.ON: [], PG.SEEN: [], PG.DUE: []}
+    s = {"characters": {}, PG.CHOSEN: False, PG.ON: [], PG.SEEN: [], PG.DUE: [], PG.KNOWN: list(PG.LATER)}
     s.update(kw)
     return s
 
@@ -31,7 +31,7 @@ class WhatIsOn(unittest.TestCase):
         self.assertFalse(PG.tool_on(s, "mixing") or PG.tool_on(s, "lookup"))
         self.assertTrue(PG.tool_on(s, "no such tool"))              # (not a plugin's: always)
         self.assertFalse(PG.kind_on(s, "list") or PG.kind_on(s, "run"))
-        self.assertTrue(PG.kind_on(s, "teleport"))
+        self.assertTrue(PG.kind_on(s, "teleport_window"))
         self.assertFalse(PG.part_on(s, "fusion") or PG.part_on(s, "hover_slots"))
         self.assertTrue(PG.part_on(s, "stall_prices"))
         self.assertTrue(PG.hotkey_on(s, "teleport12") and PG.hotkey_on(s, "overlays") and PG.hotkey_on(s, "mute"))
@@ -115,6 +115,69 @@ class Choosing(unittest.TestCase):
         s = settings(**{PG.DUE: ["teleport", "fusion"]})
         PG.guide_done(s, ["teleport"])
         self.assertEqual((s[PG.DUE], s[PG.SEEN]), (["fusion"], ["teleport"]))
+
+
+class ALaterPlugin(unittest.TestCase):
+    """The Game clock came after players had chosen: on once where Combat overlays is on."""
+
+    def before(self, *on):
+        s = settings(**{PG.CHOSEN: True, PG.ON: list(on)})
+        del s[PG.KNOWN]                                      # (settings from a version without it)
+        return s
+
+    def test_on_beside_combat_overlays(self):
+        s = self.before("combat", "bazaar")
+        self.assertTrue(PG.on(s, "clock") and PG.kind_on(s, "clock") and PG.overlay_tab_on(s, "clock"))
+        self.assertEqual(s[PG.ON], ["combat", "bag", "clock", "bazaar"])
+        self.assertEqual(s[PG.DUE], [])                      # (the "This is new:" tour shows it)
+
+    def test_not_without_them(self):
+        s = self.before("bazaar")
+        self.assertFalse(PG.on(s, "clock"))
+        self.assertEqual(s[PG.ON], ["bazaar"])
+
+    def test_turned_off_it_stays_off(self):
+        s = self.before("combat")
+        self.assertTrue(PG.on(s, "clock"))
+        PG.choose(s, ["combat"])
+        self.assertFalse(PG.on(s, "clock"))
+        kept = A._checked(dict(s), A.GLOBAL_DEFAULTS)        # (saved and read again)
+        self.assertFalse(PG.on(kept, "clock"))
+        self.assertTrue(PG.on(kept, "combat"))
+
+    def test_combat_overlays_turned_on_later_does_not_bring_it(self):
+        s = self.before("bazaar")
+        PG.choose(s, ["combat", "bazaar"])
+        self.assertFalse(PG.on(s, "clock"))
+
+    def test_the_older_split_too(self):
+        s = self.before("combat", "dungeons")
+        self.assertEqual(PG.turned_on(s), ["combat", "bag", "clock", "guide", "quests", "runlog"])
+
+    def test_bag_and_recap_stay_with_who_had_them(self):
+        """They were parts of Combat overlays and Combat alerts, also in the test builds that knew the clock."""
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["combat", "alerts"], PG.KNOWN: ["clock"]})
+        self.assertEqual(PG.turned_on(s), ["combat", "bag", "alerts", "recap"])      # (the clock: turned off before)
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["alerts"], PG.KNOWN: ["clock"]})
+        self.assertEqual(PG.turned_on(s), ["alerts", "recap"])
+        PG.choose(s, ["alerts"])
+        self.assertEqual(PG.turned_on(s), ["alerts"])                                # (off is off)
+
+    def test_bag_and_recap_run_on_their_own(self):
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["bag"]})
+        self.assertTrue(PG.kind_on(s, "bag") and PG.kind_on(s, "supplies") and PG.overlay_tab_on(s, "bag"))
+        self.assertTrue(PG.kind_on(s, "callouts"))              # (its banner: into a dungeon low on supplies)
+        self.assertFalse(PG.kind_on(s, "recap") or PG.overlay_tab_on(s, "recap") or PG.tool_on(s, "callouts"))
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["recap"]})
+        self.assertTrue(PG.kind_on(s, "recap") and PG.overlay_tab_on(s, "recap"))
+        self.assertFalse(PG.kind_on(s, "callouts") or PG.kind_on(s, "bag") or PG.overlay_tab_on(s, "party"))
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["combat", "alerts"]})
+        self.assertFalse(any(PG.kind_on(s, k) for k in ("bag", "supplies", "recap")))
+
+    def test_it_runs_on_its_own(self):
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["clock"]})
+        self.assertTrue(PG.kind_on(s, "clock") and PG.place_on(s, ("overlays", "clock")))
+        self.assertFalse(PG.kind_on(s, "list") or PG.overlay_tab_on(s, "list"))
 
 
 class TheSplit(unittest.TestCase):
@@ -224,7 +287,7 @@ class TheTab(unittest.TestCase):
         page.toggle("teleport")
         page.toggle("bazaar")
         self.assertEqual(page.changes(), [("Bazaar Checker", "off"), ("Teleporter", "on")])
-        self.assertIn("2 changes waiting: Bazaar Checker off, Teleporter on.", page.bar_text.cget("text"))
+        self.assertIn("2 pending changes: Bazaar Checker off, Teleporter on.", page.bar_text.cget("text"))
         self.assertEqual(page.cards["teleport"]["pill"].cget("text"), "On after Apply")
         self.assertEqual(page.cards["teleport"]["button"].cget("text"), "Undo")
         page.apply()
@@ -241,7 +304,7 @@ class TheTab(unittest.TestCase):
         page.apply()
         self.assertEqual(applied, [])
         self.assertEqual(page.cards["combat"]["pill"].cget("text"), "On")
-        self.assertEqual(page.cards["mixing"]["button"].cget("text"), "Turn on")
+        self.assertEqual(page.cards["mixing"]["button"].cget("text"), "Turn On")
 
     def test_why_it_cant_now(self):
         page, _, _ = self.page(["combat"])
@@ -249,6 +312,51 @@ class TheTab(unittest.TestCase):
         page.toggle("teleport")
         page.apply()
         self.assertIn("Auto Mixing", page.status.cget("text"))
+
+
+class TheFirstStartsWindow(unittest.TestCase):
+    """Taller than a small laptop's screen, its buttons would be out of reach: the list of plugins
+    scrolls then, between the title and the buttons."""
+
+    def window(self, screen, returning=False):
+        from imagine_overlay import plugins_page as PP, theme as T
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        T.setup(root)
+        app = types.SimpleNamespace(root=root, settings=settings())
+        with mock.patch.object(PP, "work_area", lambda w: screen):
+            first = PP.FirstStart(app, returning)
+        first.win.update()
+        canvas, bar = first.list.winfo_children()[:2]
+        return first, first.win.winfo_height() + first.TITLE_BAR, canvas, bar
+
+    def test_a_big_screen_shows_every_plugin(self):
+        first, height, canvas, bar = self.window((0, 0, 1920, 2000))
+        self.assertFalse(bar.winfo_ismapped())
+        self.assertEqual(canvas.yview(), (0.0, 1.0))
+
+    def test_a_small_laptop_scrolls_them(self):
+        for returning, screen in ((False, (0, 0, 1366, 728)), (False, (0, 0, 1093, 574)), (True, (0, 40, 1093, 534))):
+            with self.subTest(screen=screen, returning=returning):
+                first, height, canvas, bar = self.window(screen, returning)
+                self.assertLessEqual(height, screen[3])
+                self.assertGreaterEqual(first.win.winfo_y(), screen[1])       # (not under a taskbar at the top)
+                self.assertTrue(bar.winfo_ismapped())
+                canvas.yview_moveto(1)
+                self.assertEqual(canvas.yview()[1], 1.0)                      # (down to the last plugin)
+                buttons = [w for f in first.win.winfo_children() for w in f.winfo_children()
+                           if w.winfo_class() == "TButton"]
+                self.assertEqual(len(buttons), 2)
+                for b in buttons:
+                    self.assertLessEqual(b.winfo_rooty() + b.winfo_height(),
+                                         first.win.winfo_rooty() + first.win.winfo_height())
+
+    def test_what_is_ticked_out_of_sight_counts(self):
+        first, *_ = self.window((0, 0, 1366, 728))
+        first.vars["digitalize"].set(True)                                    # (the last one: scrolled to)
+        first.chosen()
+        self.assertEqual(first.result, [k for k in PG.KEYS if k in PG.NEW_PLAYER + ("digitalize",)])
 
 
 class TheGuide(unittest.TestCase):
@@ -261,7 +369,7 @@ class TheGuide(unittest.TestCase):
         from imagine_overlay import theme as T
         T.setup(self.root)
         self.shown = []
-        s = settings(**{PG.CHOSEN: True, PG.ON: ["teleport", "mixing", "fusion"], PG.DUE: ["teleport", "mixing", "fusion"]})
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["bag", "mixing", "fusion"], PG.DUE: ["bag", "mixing", "fusion"]})
         self.app = types.SimpleNamespace(root=self.root, settings=s, save_settings=lambda: None, tour=None)
         from imagine_overlay import plugins_page as PP
         for name in ("_place_card", "_pulse"):                 # (the card stays hidden: no window shows)
@@ -274,27 +382,29 @@ class TheGuide(unittest.TestCase):
         self.PP = PP
 
     def test_a_plugin_at_a_time(self):
-        tour = self.PP.PluginTour(self.app, ["teleport", "mixing", "fusion"])
+        tour = self.PP.PluginTour(self.app, ["bag", "mixing", "fusion"])
         self.app.tour = tour
-        self.assertEqual(self.shown, ["teleport"])
+        self.assertEqual(self.shown, ["bag"])
         tour.next()
-        self.assertEqual(self.app.settings[PG.DUE], ["mixing", "fusion"])      # (teleport's one step: done)
+        self.assertEqual(self.app.settings[PG.DUE], ["bag", "mixing", "fusion"])      # (one step left)
+        tour.next()
+        self.assertEqual(self.app.settings[PG.DUE], ["mixing", "fusion"])      # (the bag's two steps: done)
         tour.skip_plugin()
-        self.assertEqual(self.shown, ["teleport", "mixing", "fusion"])
+        self.assertEqual(self.shown, ["bag", "bag", "mixing", "fusion"])
         self.assertEqual(self.app.settings[PG.DUE], ["fusion"])
         tour.next()
         self.assertEqual(self.app.settings[PG.DUE], [])
         self.assertIsNone(self.app.tour)
 
     def test_skip_all(self):
-        tour = self.PP.PluginTour(self.app, ["teleport", "mixing"])
+        tour = self.PP.PluginTour(self.app, ["bag", "mixing"])
         tour.skip()
         self.assertEqual(self.app.settings[PG.DUE], ["fusion"])
 
     def test_show_its_guide_isnt_remembered(self):
         tour = self.PP.PluginTour(self.app, ["fusion"], remember=False)
         tour.next()
-        self.assertEqual(self.app.settings[PG.DUE], ["teleport", "mixing", "fusion"])
+        self.assertEqual(self.app.settings[PG.DUE], ["bag", "mixing", "fusion"])
 
 
 if __name__ == "__main__":

@@ -24,12 +24,13 @@ from .winutil import at_game_top, stay_on_top
 
 log = logging.getLogger("problems")
 
-FEATURES = {"gear": "Gear Swapper", "setup": "Depository Setup", "repair": "Repair All", "kits": "Repair kits",
+FEATURES = {"gear": "Gear Swapper", "setup": "Depository Setup", "repair": "Repair All", "kits": "Repair Kits",
             "mixing": "Auto Mixing", "recipe": "Add a recipe", "teleport": "Teleporter", "store": "Store in Tank",
             "fixer": "UI Fixer"}
-AGAIN = {"gear": "click the set again", "setup": "click Setup again", "repair": "press Repair All again",
-         "kits": "use the kits again", "mixing": "press Start again", "recipe": "test it again",
-         "teleport": "click the place again", "store": "press Store again", "fixer": "press Fix again"}
+AGAIN = {"gear": "select the set again", "setup": "select Setup again", "repair": "select Repair All again",
+         "kits": "use the kits again", "mixing": "select Start again", "recipe": "test it again",
+         "teleport": "select the destination again", "store": "select Store again", "fixer": "select Fix Names and "
+                                                                                     "Colours again"}
 # the headline when the feature doesn't say what came of it
 HEADLINES = {"gear": "The gear set could not be equipped", "setup": "The depository scan was interrupted",
              "repair": "Repair All stopped", "kits": "The Repair Kits could not be used", "mixing": "Auto Mixing stopped",
@@ -39,8 +40,8 @@ MOST_SHOWN = 3                  # reasons in one popup (a run's others: in the f
 SETTING = "problem_popups"      # the app setting that turns the popups off (on at first)
 SETTING_SECTION = "When a feature stops"
 SETTING_TEXT = "Show an in-game warning when an automation fails, explaining the cause and how to resolve it."
-DONT_SHOW = "Don't show these"
-TURNED_OFF = f"Turned off. Turn them back on under Settings, {SETTING_SECTION}."
+DONT_SHOW = "Don’t show these warnings"
+TURNED_OFF = f"Warnings are turned off. You can turn them back on under Settings → {SETTING_SECTION}."
 TODO = "What to do"
 ORANGE = "#f0a54a"
 WIDTH = 420                     # the card's text width
@@ -57,7 +58,7 @@ class Explained:
 
 # a fix the popup can do with a button: {action: the button's text}
 SCAN = "scan"
-ACTIONS = {SCAN: "Scan depository"}
+ACTIONS = {SCAN: "Scan Depository"}
 SCAN_FIX = ("Select Scan Depository to open each box once and refresh item locations. The app will then equip "
             "the selected set.")
 
@@ -102,7 +103,7 @@ RULES = [
      "A button on the Item Depository List is not visible. Another window may be covering it.",
      "Make sure the entire Item Depository List is visible, then {again}."),
     (None, r"box (?P<box>.+?) didn't open",
-     "Box {box} didn't open.",
+     "Box {box} did not open.",
      "Open box {box} manually from the Item Depository List, then {again}."),
     (None, r"box (?P<box>.+?) isn't in the Item Depository List",
      "The Item Depository List does not contain a box named “{box}.” Was it renamed?",
@@ -113,52 +114,52 @@ RULES = [
     (None, r"doesn't show its \d+ slots|cell doesn't show slot",
      "A depository box window does not match the expected layout. Part of it may be hidden.",
      "Move the box fully inside the game window, then {again}."),
-    (None, r"not in box (?P<box>.+?) any more",
+    (None, r"no longer in box (?P<box>.+?)\. It may",
      "The item is no longer in box {box}. It may have been moved to another box since the last scan.",
      SCAN_FIX, SCAN,
      "Open the box that now contains the item from the Item Depository List, then {again}."),
     # (a piece of the set found nowhere: the gear swap's own "not found")
-    (("gear",), r"not in your bag, depository or bazaar",
+    (("gear",), r"not found in your inventory, depository, or bazaar",
      "Item not found in your inventory, depository, or bazaar. It may have been moved to another box since the "
      "last scan.",
      SCAN_FIX, SCAN,
      "All depository boxes have been scanned during this session, but the item was not found. Check whether "
      "another character has it."),
-    (("gear",), r"in your bazaar: take it out",
+    (("gear",), r"listed in your bazaar\. Remove it",
      "This item is listed in your bazaar and cannot be equipped.",
      "Remove the item from your Bazaar Post, then {again}."),
-    (("gear",), r"no free slot in your bag",
-     "Your bag had no free slot to take it out of the depository.",
+    (("gear",), r"no free inventory slot",
+     "Your inventory has no free slot, so the item could not be withdrawn from the depository.",
      "Free up one inventory slot, then {again}."),
     (("gear",), r"not in your bag or bazaar|Not found in your inventory or bazaar",
-     "Not found: the app hasn't seen your depository's boxes yet.",
+     "Item not found. The app has not scanned your depository boxes yet.",
      SCAN_FIX, SCAN,
      "Open the box it's in once (in the Item Depository List), then {again}."),
-    (None, r"didn't come into the bag",
+    (None, r"was not moved into your inventory",
      "The item was not moved into your inventory.",
      "Make sure your inventory has a free slot, then {again}."),
     (None, r"open the inventory: the piece",
-     "Your inventory isn't open.",
+     "Your inventory is not open.",
      "Open your inventory, then {again}."),
-    (None, r"bag can't be read|game couldn't be read|can't read your gear",
+    (None, r"bag can't be read|inventory could not be read|game couldn't be read|can't read your gear",
      "The app could not read your inventory or equipped gear.",
      "Wait a few seconds after changing zones or logging in, then {again}."),
     (None, r"double click isn't reaching the game|game did not receive the double-click",
      "The game did not receive the double-click, so the items were not equipped.",
      ("Check the Windows double-click speed (Mouse settings) and any software that controls the mouse, then "
       "{again}.")),
-    (None, r"the game didn't put it on",
+    (None, r"the game did not equip it",
      "The game did not equip the item.",
      ("Check that you meet the item’s level and class requirements, or double-click it in your inventory to equip "
       "it manually.")),
-    (None, r"item depository stayed open",
+    (None, r"Item Depository is still open",
      ("The Item Depository is still open, so the gear could not be equipped. The items have been moved to your "
       "inventory."),
      "Close the Item Depository, then {again}."),
-    (None, r"still talking to the NPC",
+    (None, r"conversation with an NPC is still open",
      "A conversation with an NPC (such as the Item Depository) was still open, so the gear could not be put on.",
      "End the conversation, then {again}."),
-    (None, r"item depository wasn't opened",
+    (None, r"Item Depository was not opened",
      "The Item Depository was not opened in time, so the items in its boxes could not be taken out.",
      "Talk to the Item Depository NPC (or use Remote Item Depository) when the app asks, then {again}."),
     (None, r"can't tell which boxes the game has",
@@ -166,14 +167,14 @@ RULES = [
      "Open the Item Depository List once, close it, then {again}."),
     # Repair All and the kits
     (None, r"repair window is not open",
-     "The repair window isn't open.",
+     "The repair window is not open.",
      "Talk to the Repair NPC to open the repair window, then {again}."),
     (None, r"repair window closed during the run",
      "The repair window closed while the operation was running. Any completed repairs have been kept.",
      "Open the repair window again, then {again}."),
     (None, r"(?:reached the cap of|Macca spending limit of) (?P<cap>\S+)",
-     "It stopped at your limit of {cap} macca.",
-     "Raise \"Most macca to spend\" in the Repair settings, or repair the rest by hand."),
+     "Repair All reached your spending limit of {cap} Macca.",
+     "Increase the spending limit under Tools → Repair, or repair the remaining items manually."),
     (None, r"macca did not change|repair may have been refused",
      "The game rejected the repair. You may not have enough Macca.",
      "Check your Macca balance, then {again}."),
@@ -181,7 +182,7 @@ RULES = [
      "The repair window does not match the expected layout.",
      "Move the repair window fully into view, then {again}."),
     (None, r"inventory did not open|inventory window is not open",
-     "Your inventory didn't open.",
+     "Your inventory did not open.",
      "Open your inventory, then {again}."),
     (None, r"no kit was used up|server may have refused|no Repair Kit was consumed",
      "The game did not consume the Repair Kit.",
@@ -195,14 +196,14 @@ RULES = [
      "Get more Macca or disable “Buy Taurine Drinks,” then {again}."),
     (None, r"Taurine Drink costs",
      "The Taurine Drink price does not match the expected value. No drinks were purchased.",
-     "Check the vendor's price yourself."),
+     "Check the vendor’s price manually."),
     (None, r"inventory is full",
      "Your inventory is full.",
      "Free up one inventory slot, then {again}."),
     (None, r"Split window shows a stack of",
      "The Split window opened for a different stack than the one the app selected, so it cancelled the split.",
      "Select an empty inventory slot to clear the selection, then {again}."),
-    (None, r"the total shows .* expected .*not buying",
+    (None, r"the total was .* instead of .*Purchase cancelled",
      "The total price in the amount window was not what the app expected, so nothing was bought.",
      "Check the vendor's price yourself, then {again}."),
     (None, r"vendor window isn't a Buy list|wasn't opened from a vendor's Buy list|aren't exactly Confirm and Close",
@@ -212,48 +213,48 @@ RULES = [
     (None, r"Split button is greyed out|an item is selected already|item is already selected",
      "An item is currently selected in your inventory.",
      "Select an empty inventory slot to clear the current selection, then {again}."),
-    (None, r"couldn't open Item Mix",
+    (None, r"Item Mix could not be opened",
      "The Item Mix window could not be opened.",
      "Open Item Mix manually from your inventory, close it, then {again}."),
-    (None, r"put the (two )?items? in inventory slot",
+    (None, r"place the (two )?items? in the first (two )?inventory slot",
      "The ingredients are not in the first inventory slots.",
      "Place the two ingredients in the first two inventory slots (top-left), then {again}."),
     (None, r"slot 1 has .*needs",
      "The first inventory slots do not contain enough ingredients for one mix.",
      "Place enough of both ingredients in the first two inventory slots, then {again}."),
-    (None, r"test mix made nothing new|test mix seems to have made several",
+    (None, r"no new item was made|test mix seems to have made several",
      "The test mix did not produce exactly one item.",
      "Check the ingredient quantities and make sure these items can be mixed together."),
     # the Teleporter
-    (None, r"isn't in this character's destination list",
+    (None, r"is not in this character’s destination list",
      "This character has not unlocked that destination.",
      "Unlock the destination in-game first, or select a different one."),
-    (None, r"warp question is open",
+    (None, r"warp confirmation is open",
      "A warp confirmation is already open in the game.",
      "Answer the prompt in-game (Yes or No), then {again}."),
-    (None, r"skill hotbar's page|turn the skill hotbar|hotbar's (▲|▼|arrows)",
+    (None, r"skill hotbar's page|skill hotbar page|switch the skill hotbar|hotbar's (▲|▼|arrows)",
      "The skill bar did not switch to the page containing the Ariadne skill.",
      "Switch the skill bar to that page manually, or check the Ariadne key in Teleporter settings, then {again}."),
     (None, r"inventory window is over the hotbar",
      "Your inventory is covering the skill bar arrows.",
      "Move your inventory so the skill bar arrows are visible, then {again}."),
-    (None, r"couldn't scroll to the place|list moved after picking",
+    (None, r"could not scroll to the destination|list moved after picking",
      "Could not scroll the destination list to the selected location.",
      "{again_cap}. If the issue persists, scroll the list manually once."),
     (None, r"no Ariadne's Thread in the inventory",
      "There is no Ariadne's Thread in your inventory, and no key is set for the Ariadne skill.",
      "Put an Ariadne's Thread in your inventory, or set your Ariadne skill's key under Tools → Teleporter, "
      "then {again}."),
-    (None, r"Ariadne's Thread didn't open the destination list",
+    (None, r"Ariadne’s Thread did not open the destination list",
      "The Ariadne's Thread was used, but the destination list did not open. The Thread may have expired.",
      "Check the Thread in your inventory (use a new one if it has expired), then {again}."),
-    (None, r"pressing (?P<key>\S+) didn't open the destination list",
+    (None, r"pressing (?P<key>\S+) did not open the destination list",
      "Pressing {key} did not open the destination list.",
      "Check that the Ariadne skill is on the {key} key of your skill bar (Tools → Teleporter), then {again}."),
     (None, r"pointer isn't over the destination list",
      "The pointer was not over the destination list, so the app did not scroll it.",
      "Do not move the mouse until the warp starts, then {again}."),
-    (None, r"buttons aren't Cancel and Warp",
+    (None, r"buttons were not Cancel and Warp",
      "The Choose Destination window's buttons do not match the expected layout, so the app did not warp.",
      "Close the window, then {again}."),
     (None, r"Windows didn't take the double click|Windows did not register the double-click",
@@ -269,7 +270,7 @@ RULES = [
      "Enter a shorter name."),
     (None, r"Settings window didn't open|has no Settings button",
      "Could not open the box’s Settings window.",
-     "Open that box's Settings yourself once, close it, then {again}."),
+     "Open that box’s Settings window once manually, close it, then {again}."),
     (None, r"color sliders stopped at",
      "Could not apply the box colour.",
      "{again_cap}."),
@@ -277,16 +278,16 @@ RULES = [
 
 # the rest of the features' own stops
 RULES += [
-    (None, r"isn't in the bag slot it should be in",
+    (None, r"no longer in the expected inventory slot",
      "The item moved to a different inventory slot while the operation was running.",
      "Do not move items in your inventory while a gear swap is running, then {again}."),
     (None, r"doesn't hold that piece",
      "The item is no longer in the expected slot in the depository box.",
      "Open the box once to refresh its contents, then {again}."),
     (None, r"has no × to close it",
-     "A box's window has no × showing.",
-     "Close the box yourself, then {again}."),
-    (None, r"can't split .* off a stack",
+     "The × button of a box window is not visible.",
+     "Close the box manually, then {again}."),
+    (None, r"cannot split .* from a stack",
      "The stack does not contain enough items for one mix.",
      "Add more of that ingredient to your inventory, then {again}."),
     (None, r"amount window has .* keys|vendor shows no items|first item on the second tab",
@@ -305,7 +306,7 @@ RULES += [
            r"Settings window's .* button isn't there",
      "The box Settings window does not match the expected layout.",
      "Close the Settings window, then {again}."),
-    (None, r"destination list|scroll bar isn't as expected|can't find the destination list's scroll bar",
+    (None, r"destination list|the scroll bar was not recognised",
      "The Choose Destination window does not match the expected layout.",
      "Close it, then {again}."),
 ]
@@ -313,8 +314,8 @@ RULES += [
 # refused before it started (ready.py's reasons, a greyed-out button's)
 RULES += [
     (None, r"Log in with this character first",
-     "This character isn't logged in.",
-     "Log in with it, then {again}."),
+     "This character is not logged in.",
+     "Log in with this character, then {again}."),
     (None, r"Wait for (?P<other>.+?) (to finish|under way)",
      "Another operation is already running ({other}).",
      "Wait for the current operation to finish, then {again}."),
@@ -326,7 +327,7 @@ RULES += [
      "Configure it under Tools → Teleporter, then {again}."),
     (None, r"Nothing has lost durability",
      "Nothing has lost durability.",
-     "Nothing to do."),
+     "No action is needed."),
 ]
 
 # what the catalogue doesn't name: by kind (the first that fits)
@@ -337,7 +338,7 @@ KINDS = [
     ("loading", r"loading screen|was loading|game closed|client has exited",
      "The game was still loading or had closed.",
      "Wait until the game has finished loading, then {again}."),
-    ("slow", r"timed out|didn't open|did not open|didn't close|did not close|opened no|no confirm popup|"
+    ("slow", r"timed out|did not respond in time|didn't open|did not open|didn't close|did not close|opened no|no confirm popup|"
              r"didn't (move|turn|come|get onto|take|clear)|stayed open|click not taken|didn't take a click|"
              r"could not reach|could not be moved|did not register a click|did not accept",
      "The game did not respond in time. This may be caused by lag.",
@@ -425,7 +426,8 @@ def card(app, headline, sub="", items=(), todo=(), color=ORANGE, buttons=(("OK",
                 T.label(body, name, font=T.FONT_BOLD, wraplength=WIDTH, justify="left").pack(anchor="w")
             T.label(body, text, wraplength=WIDTH, justify="left").pack(anchor="w", pady=(0, 6))
     if more > 0:
-        T.label(win, f"... and {more} more: see the app.", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", padx=18)
+        T.label(win, f"… and {more} more. Open the app to see all.", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w",
+                                                                                                         padx=18)
     if todo:
         box = tk.Frame(win, bg=T.CARD_HI)
         box.pack(fill="x", padx=18, pady=(8, 0))
@@ -489,7 +491,7 @@ def error(app, headline, what="", todo=(), parent=None):
 def bad_sound(app, problem):
     """A sound file buffs/sounds.check refused (its reason)."""
     what = ". ".join(_sentence(part) for part in str(problem).split(";"))
-    error(app, "This sound can't be used", what + ".", "Pick another sound: a short .wav file on this PC.")
+    error(app, "This sound cannot be used", what + ".", "Select a different sound: a short .wav file on this PC.")
 
 
 class Problems:
@@ -563,7 +565,7 @@ class Problems:
         todo = list(dict.fromkeys(e.fix for e, _, _ in items))
         if action is not None:
             text, do = action
-            buttons = [("Not now", None, False), (text, do, True)]
+            buttons = [("Not Now", None, False), (text, do, True)]
         else:
             buttons = [("OK", None, True)]
         self.window = card(self.app, headline or f"{FEATURES.get(feature, feature)} stopped", sub,

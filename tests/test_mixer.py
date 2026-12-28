@@ -669,7 +669,7 @@ class Recipes(unittest.TestCase):
 
         def mix(n):
             if n in (2, 4):
-                raise C.Stop("timed out waiting for the mix window's buttons")
+                raise C.Stop("the game did not respond in time (waiting for the mix window's buttons)")
         (done, why), calls, recovered, logs = self.run_with(mix)
         self.assertEqual((done, why, calls, recovered), (5, "done", 7, 2))
 
@@ -678,9 +678,9 @@ class Recipes(unittest.TestCase):
 
         def mix(n):
             if n >= 2:
-                raise C.Stop("timed out waiting for Mix to enable")
+                raise C.Stop("the game did not respond in time (waiting for Mix to enable)")
         (done, why), calls, recovered, logs = self.run_with(mix)
-        self.assertEqual((done, why, calls, recovered), (1, "timed out waiting for Mix to enable", 3, 1))
+        self.assertEqual((done, why, calls, recovered), (1, "the game did not respond in time (waiting for Mix to enable)", 3, 1))
         self.assertTrue([line for line in logs if line.startswith("WARNING")])
 
     def test_no_retry_unless_it_can_recover_or_it_timed_out(self):
@@ -688,7 +688,7 @@ class Recipes(unittest.TestCase):
 
         def timeout(n):
             if n == 2:
-                raise C.Stop("timed out waiting for the mix result")
+                raise C.Stop("the game did not respond in time (waiting for the mix result)")
         (done, why), calls, recovered, _ = self.run_with(timeout, recover=False)
         self.assertEqual((done, calls, recovered), (1, 2, 1))    # a Split or vendor window is open
 
@@ -823,7 +823,7 @@ class MixingTab(unittest.TestCase):
         from imagine_overlay import theme as T
         self.tab.show_needed()
         T.update_guards()                                    # (the app does this twice a second)
-        self.assertEqual(self.tab.need.cget("text"), "Enough for 10 mixes.")
+        self.assertEqual(self.tab.need.cget("text"), "You have enough ingredients for 10 mixes.")
         self.assertFalse(self.tab.start_button.instate(["disabled"]))
         self.app.current = "Someone else"                   # not logged in
         self.tab.show_needed()
@@ -964,11 +964,11 @@ class MixingTab(unittest.TestCase):
         self.assertIn("Mix 1 of 10", self.tab.status.cget("text"))
 
     def test_the_bar_shows_and_closes(self):
-        self.tab.show_bar(self.client, "Test mix, hands off...")
+        self.tab.show_bar(self.client, "Test mix… Do not move the mouse.")
         self.assertIsNotNone(self.tab.bar)
         self.root.update()
         self.assertTrue(self.tab.bar.winfo_viewable())
-        self.assertEqual(self.tab.bar.title_label.cget("text"), "Test mix, hands off...")
+        self.assertEqual(self.tab.bar.title_label.cget("text"), "Test mix… Do not move the mouse.")
         self.tab.close_bar()
         self.assertIsNone(self.tab.bar)
 

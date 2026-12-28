@@ -351,7 +351,7 @@ class RunOverlay(Floating):
         lit = getattr(self, "hover", None) == "finish"
         c.create_rectangle(x0, y0, x1 - 1, y1 - 1, fill=COLORS["border"] if lit else COLORS["bg"],
                            outline=COLORS["glow"] if lit else COLORS["border"])
-        c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text="■  Finish run now", font=self.font(9, True),
+        c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text="■  Finish Run Now", font=self.font(9, True),
                       fill=COLORS["glow"] if lit else COLORS["head"])
 
     def pressed(self, name):
@@ -469,7 +469,7 @@ def fill_summary(app, inner, record):
         T.label(cell, v, fg=col, font=T.FONT_HEAD).pack(anchor="w")
     items = sorted(((int(i), n, (value_of(market, int(i)) or 0) * n) for i, n in (record.get("items") or {}).items()),
                    key=lambda r: (-r[2], -r[1]))
-    T.label(inner, "WHAT DROPPED" if items else "Nothing dropped.", fg=T.FAINT, font=T.FONT_LABEL).pack(
+    T.label(inner, "DROPS" if items else "No drops.", fg=T.FAINT, font=T.FONT_LABEL).pack(
         anchor="w", pady=(14, 2))
     grid = tk.Frame(inner, bg=T.CARD)
     grid.pack(fill="x")
@@ -492,8 +492,8 @@ def fill_summary(app, inner, record):
         T.label(grid, f"≈ {worth:,.0f}" if worth else "—", fg=T.GREEN if r == 0 and worth else T.TEXT).grid(
             row=r, column=3, sticky="e", padx=(12, 0))
     if len(items) > 14:
-        T.label(inner, f"... and {len(items) - 14} more", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
-    T.label(inner, "Values: each item's usual price on new-moon-bazaars.link (its median).", fg=T.FAINT,
+        T.label(inner, f"… and {len(items) - 14} more", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
+    T.label(inner, "Values use each item’s median price on new-moon-bazaars.link.", fg=T.FAINT,
             font=T.FONT_SMALL).pack(anchor="w", pady=(10, 0))
     return images
 
@@ -515,7 +515,7 @@ class Summary:
         self.images = fill_summary(app, inner, record)
         foot = tk.Frame(inner, bg=T.CARD)
         foot.pack(fill="x", pady=(12, 0))
-        ttk.Button(foot, text="Open the run log", style="Small.TButton", command=self._open_log).pack(side="left")
+        ttk.Button(foot, text="Open Run Log", style="Small.TButton", command=self._open_log).pack(side="left")
         ttk.Button(foot, text="OK", style="Accent.TButton", command=self.close).pack(side="right")
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda e: self.close())
@@ -560,8 +560,8 @@ class RunsPage:
         body.columnconfigure(0, weight=1)
         self.card = body.master                  # (the "This is new:" tour frames it)
         self.vars = {}
-        for row, (key, text) in enumerate((("run_log", "Keep track of runs"),
-                                           ("run_overlay", "Show the run overlay over the game during a run"),
+        for row, (key, text) in enumerate((("run_log", "Track runs"),
+                                           ("run_overlay", "Show the Run Log overlay while a run is active"),
                                            ("run_summary", "Show a summary when a run ends")), start=2):
             var = tk.BooleanVar(value=True)
             ttk.Checkbutton(body, text=text, style="Card.TCheckbutton", variable=var,
@@ -570,27 +570,27 @@ class RunsPage:
             self.vars[key] = var
         gap = self.gap_row = tk.Frame(body, bg=T.CARD)
         gap.grid(row=5, column=0, sticky="w", pady=(8, 0))
-        T.label(gap, "Wait").pack(side="left")
+        T.label(gap, "End the run").pack(side="left")
         self.v_gap = tk.StringVar(value=str(RUN_GAP))
         self.gap_box = ttk.Spinbox(gap, from_=10, to=900, increment=10, width=5, textvariable=self.v_gap,
                                    command=self._gap)
         self.gap_box.pack(side="left", padx=6)
         self.gap_box.bind("<FocusOut>", lambda e: self._gap())
         self.gap_box.bind("<Return>", lambda e: self._gap())
-        T.label(gap, "seconds before the run ends").pack(side="left")
+        T.label(gap, "seconds after leaving the dungeon").pack(side="left")
         T.paragraph(body, "After leaving a dungeon, the run ends and its summary appears once you have stayed "
                           "outside for this long. Entering another dungeon ends the run immediately.", fg=T.FAINT,
                     font=T.FONT_SMALL).grid(row=6, column=0, sticky="ew", pady=(2, 0))
         farm = tk.Frame(body, bg=T.CARD)
         farm.grid(row=7, column=0, sticky="w", pady=(10, 0))
-        self.start_button = ttk.Button(farm, text="Start a farming run", style="Small.TButton", command=self._start)
+        self.start_button = ttk.Button(farm, text="Start Farming Run", style="Small.TButton", command=self._start)
         self.start_button.pack(side="left")
         self.farm_note = T.label(farm, "", fg=T.MUTED, font=T.FONT_SMALL)
         self.farm_note.pack(side="left", padx=(10, 0))
         T.paragraph(body, "For farming outside dungeons, start a run here or with the assigned hotkey (Hotkeys "
                           "tab). Use the same control to stop it.").grid(row=8, column=0, sticky="ew", pady=(6, 0))
-        self.week = app._section(left, "This week", None)
-        self.last = app._section(left, "Last runs", None)
+        self.week = app._section(left, "Last 7 days", None)
+        self.last = app._section(left, "Recent runs", None)
         from . import tool_previews as TP        # (here: it imports the overlays, which import this)
         self.preview = TP.RunPreview(app, right)
         self.refresh()
@@ -645,7 +645,7 @@ class RunsPage:
             self.v_gap.set(str(gap_of(s)))
         run = self._overlay()
         going = run is not None and run.run is not None
-        self.start_button.configure(text="Stop the run" if going else "Start a farming run")
+        self.start_button.configure(text="Stop Run" if going else "Start Farming Run")
         self.farm_note.configure(text=f"Running: {run.run.where}, {clock(run.run.seconds())}" if going else "")
         runs = self.app.runs.of(self.app.current) if getattr(self.app, "runs", None) and self.app.current else []
         week = [r for r in runs if time.time() - (r.get("started") or 0) < 7 * 86400]
@@ -676,7 +676,8 @@ class RunsPage:
         for w in self.last.winfo_children()[1:]:
             w.destroy()
         if not runs:
-            T.label(self.last, "No runs yet: enter a dungeon.", fg=T.MUTED).grid(row=1, column=0, sticky="w")
+            T.label(self.last, "No runs yet. Enter a dungeon to start one.", fg=T.MUTED).grid(row=1, column=0,
+                                                                                              sticky="w")
             return
         for c, t in enumerate(("WHEN", "WHERE", "TIME", "MACCA", "LOOT", "PER HOUR")):
             T.label(self.last, t, fg=T.FAINT, font=T.FONT_LABEL).grid(row=1, column=c, sticky="w", padx=(0, 10))

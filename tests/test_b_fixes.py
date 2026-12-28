@@ -34,7 +34,7 @@ class Hotkeys(unittest.TestCase):
         with mock.patch.object(PG, "hotkey_on", lambda app, a: True):
             app._apply_hotkeys()                                   # (no KeyError for "fusion")
         self.assertEqual(app.hotkeys_refused, ["repair"])
-        self.assertTrue(notes[-1].startswith("Windows refused Ctrl+K:"))
+        self.assertTrue(notes[-1].startswith("Ctrl+K could not be set"))
 
     def test_set_gives_up_and_puts_the_keys_back(self):                   # B2
         applied, shown, cancelled = [], [], []

@@ -73,7 +73,7 @@ class RecapFrame(Floating):
                 what, amount, color = "Healed", f"+{line.amount:,}", COLORS["ready"]
             else:
                 what = f"{line.who} · {line.what}" if line.who and line.what else line.who or line.what or \
-                    "Damage (source not seen)"
+                    "Damage (unknown source)"
                 amount, color = f"{line.amount:,}", COLORS["blink"]
             room = dmg_x - what_x - normal.measure("0,000,000") - 8
             label = self.fit(what, normal, room)

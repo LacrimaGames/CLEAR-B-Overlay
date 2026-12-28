@@ -73,6 +73,8 @@ NO_DOUBLE_CLICK = "no double click"
 
 
 class Teleporter:
+    opened_here = False              # the list was opened by the app itself, for this warp (open_list)
+
     def __init__(self, game, notify=None, pid=None):
         self.g = game
         self.gui = I.Gui(game.m)
@@ -184,7 +186,7 @@ class Teleporter:
         head = m.u32(win + LIST_AT)
         count = m.u32(win + LIST_AT + 4)
         if not head or not 0 < count < 1000:
-            raise Stop("can't read the destination list")
+            raise Stop("could not read the destination list")
         out, node = [], m.u32(head)
         while node != head and len(out) <= count:
             data = m.read(node, HEADING_AT + 1)
@@ -208,10 +210,10 @@ class Teleporter:
         """(scroll bar, its up arrow, down arrow, thumb) or Stop."""
         bars = self.kids(win, S.WARP_SCROLL_CLASS, 2)
         if len(bars) != 1:
-            raise Stop("can't find the destination list's scroll bar")
+            raise Stop("could not find the scroll bar of the destination list")
         parts = sorted(self.g.reads.children(bars[0]) or (), key=lambda o: self.rect(o)[1])
         if len(parts) != 3:
-            raise Stop("the scroll bar isn't as expected")
+            raise Stop("the scroll bar was not recognised")
         up, down = parts[0], parts[-1]
         thumb = max(parts, key=lambda o: self.rect(o)[3])
         return bars[0], up, down, thumb
@@ -227,7 +229,7 @@ class Teleporter:
         for top in sorted(range(len(entries) - len(rows) + 1), key=lambda t: abs(t - guess))[:3]:
             if [h for _, h in entries[top:top + len(rows)]] == pattern:
                 return top, rows
-        raise Stop("the rows shown don't match the destination list: not clicking")
+        raise Stop("the rows shown do not match the destination list, so nothing was selected")
 
     # -------------------------------------------------------------- acting
     def until(self, cond, what, timeout=TIMEOUT):
@@ -237,7 +239,7 @@ class Teleporter:
             if r:
                 return r
             time.sleep(POLL)
-        raise Stop(f"timed out waiting for {what}")
+        raise Stop(f"the game did not respond in time (waiting for {what})")
 
     def input(self):
         if self.inp is None:
@@ -253,12 +255,14 @@ class Teleporter:
         """The Choose Destination window, opened with the Ariadne skill's key (skill_key) or an
         Ariadne's Thread from the inventory."""
         win = self.window()
+        self.opened_here = not win
         if win:
             return win
         if skill_key:
             log.info("pressing %s for the Ariadne skill", skill_key)
             self.input().press_skill(skill_key)
-            why = f"pressing {skill_key.upper()} didn't open the destination list (is the Ariadne skill on it?)"
+            why = (f"pressing {skill_key.upper()} did not open the destination list. Check that the Ariadne skill is on "
+                   "this key")
         else:
             slot = self.thread_slot()
             if slot is None:
@@ -269,7 +273,7 @@ class Teleporter:
                 self.until(lambda: self.visible(self.g.reads.inventory_control()), "the inventory to open")
             log.info("using the Ariadne's Thread in slot %d", slot + 1)
             self.g._double_click_item(slot)
-            why = "the Ariadne's Thread didn't open the destination list (has it expired?)"
+            why = "the Ariadne’s Thread did not open the destination list. It may have expired"
         self._shown_again("list")                 # (a search for a new one counts from now)
         try:
             return self.until(self.window, "the destination list", OPEN_TIMEOUT)
@@ -298,13 +302,19 @@ class Teleporter:
         except Stop:
             return None
 
-    def scroll_to(self, win, index, entries):
+    def scroll_to(self, win, index, entries, quick=True):
         """Scroll until entry `index` is shown; its row.
 
         Like a player: the mouse wheel over the list (3 rows a turn), as many turns as it takes
-        to bring the place near the middle, then the arrows for the last row or two. If the
-        wheel doesn't move the list, the arrows do it all."""
+        to bring the place near the middle, then the arrows for the last row or two.
+
+        A list that was open while another window was in front (our teleport window is, while the
+        pointer is on it) ignores the wheel until it is clicked (recorded 2026-12-28). So a list the
+        player opened gets one click on its arrow first, and so does one the wheel didn't move. If the
+        wheel doesn't move it after that either, the arrows do it all: a few quick clicks at a time
+        (`quick`), or one by one if those do nothing."""
         wheel, misses = True, 0
+        wake = not self.opened_here              # its arrow is clicked once before the wheel
         for _ in range(MOST_SCROLLS):
             top, rows = self.settled_top(win, entries)
             if top <= index < top + len(rows):
@@ -312,20 +322,35 @@ class Teleporter:
             most = len(entries) - len(rows)
             want = max(0, min(most, index - len(rows) // 2))
             notches = turns_to(top, index, len(rows), most, want)
-            if wheel and notches:
+            if wheel and notches and not wake:
                 notches = max(-S.MOST_NOTCHES, min(S.MOST_NOTCHES, notches))
-                self.input().wheel(rows[len(rows) // 2][0], notches, window=win)
+                over = min(len(rows) // 2 + misses, len(rows) - 1)       # (a second try: over another row)
+                self.input().wheel(rows[over][0], notches, window=win)
                 how = f"wheel {notches:+d}"
             else:
                 bar, up, down, thumb = self.scroll_bar(win)
-                self.input().click_control(down if index >= top + len(rows) else up, what="scroll", window=win)
-                how = "arrow"
+                below = index - (top + len(rows) - 1)                    # (rows to go; negative: it is above)
+                arrow, rows_off = (down, below) if below > 0 else (up, top - index)
+                times = min(rows_off, S.MOST_ARROW_CLICKS) if quick and not wheel else 1
+                if times > 1:
+                    self.input().click_scroll_arrow(arrow, times, what="scroll", window=win)
+                    how = f"arrow x{times}"
+                else:
+                    self.input().click_control(arrow, what="scroll", window=win)
+                    how = "arrow"
+                wake = False
             try:
                 self.until(lambda: self.top_or_none(win, entries) not in (None, top), "the list to scroll", 1.0)
             except Stop:
                 if how == "arrow":
                     raise
+                if how.startswith("arrow"):
+                    log.info("scroll: %s moved nothing: one click at a time", how)
+                    quick = False
+                    continue
                 misses += 1
+                log.info("scroll: %s moved nothing (try %d)", how, misses)
+                wake = True
                 if misses >= 2:
                     log.info("scroll: the wheel didn't move the list from %d: by the arrows", top)
                     wheel = False
@@ -339,7 +364,7 @@ class Teleporter:
                     last = now
                     time.sleep(0.08)
             log.info("scroll: %s, %d -> %s (wanted %d)", how, top, self.top_or_none(win, entries), want)
-        raise Stop("couldn't scroll to the place")
+        raise Stop("could not scroll to the destination")
 
     # -------------------------------------------------------------- the skill hotbar's page
     def hotbar(self):
@@ -376,7 +401,7 @@ class Teleporter:
         """Turn the skill hotbar to page `want` with its arrows. Returns the page it was on."""
         found = self.hotbar()
         if found is None:
-            raise Stop("can't read the skill hotbar's page number: not pressing the Ariadne key")
+            raise Stop("could not read the skill hotbar page, so the Ariadne key was not pressed")
         bar, start, up, down = found
         page, tried_down = start, False
         for _ in range(S.HOTBAR_PAGES + 2):
@@ -400,7 +425,7 @@ class Teleporter:
             forward = now - page in (1, 1 - S.HOTBAR_PAGES)
             self.numbers["up_step"] = (1 if forward else -1) * (1 if arrow is up else -1)
             page = now
-        raise Stop(f"couldn't turn the skill hotbar to page {want}")
+        raise Stop(f"could not switch the skill hotbar to page {want}")
 
     def turn_back(self, page, warped):
         """Turn the skill hotbar back to `page`, right away. After a warp (`warped`) the game may
@@ -422,7 +447,7 @@ class Teleporter:
         """Teleport to `place` (group, name), with the skill hotbar on `page` (1-10, 0: as it is)
         for the skill's key. Returns the character's list [(name, is a heading)]."""
         if self.window() and self.question():          # (it only ever opens over the list)
-            raise Stop("a warp question is open in the game: answer it first")
+            raise Stop("a warp confirmation is open in the game. Answer it first")
         back = None
         if skill_key and page and not self.window():
             back = self.turn_page(page)
@@ -438,8 +463,8 @@ class Teleporter:
         entries = self.entries(win)
         index = P.index_of(entries, place)
         if index is None:
-            raise Stop(f"{P.label(place)} isn't in this character's destination list")
-        row = self.scroll_to(win, index, entries)
+            raise Stop(f"{P.label(place)} is not in this character’s destination list")
+        row = self.scroll_to(win, index, entries, quick=double)     # (no double clicks on this PC: no quick ones)
         log.info("picking %s (entry %d of %d)%s", P.label(place), index + 1, len(entries),
                  "" if double else ", then Warp")
         self._shown_again("question")             # (a search for a new one counts from now)
@@ -461,7 +486,7 @@ class Teleporter:
                 raise Stop("the list moved after picking the place: not warping")
             buttons = sorted(self.kids(win, S.WARP_BUTTON_CLASS, 2), key=lambda o: self.rect(o)[0])
             if tuple(self.rect(b)[2] for b in buttons) != S.WARP_BUTTON_WIDTHS:
-                raise Stop("the window's buttons aren't Cancel and Warp as expected: not warping")
+                raise Stop("the buttons were not Cancel and Warp, so the warp was cancelled")
             self.input().click_control(buttons[1], what="Warp", window=win)
             popup = self.until(self.question, "the warp question")
         self.input().confirm_warp(popup, place)             # only if it names this place
@@ -472,7 +497,7 @@ class Teleporter:
 
 
 def attach(pid):
-    """The teleport hotbar's Game for the client with this pid (attached; close it with .__exit__)."""
+    """The Teleporter's Game for the client with this pid (attached; close it with .__exit__)."""
     g = S.TeleportGame(G.Game(pid))
     g.__enter__()
     return g

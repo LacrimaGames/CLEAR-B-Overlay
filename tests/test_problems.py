@@ -76,41 +76,42 @@ class EveryStopExplained(unittest.TestCase):
 
     def test_stops_after_clicks_dont_say_nothing_was_clicked(self):
         for feature, text in (("mixing", "the Split window shows a stack of 5, not the one of 20: not splitting"),
-                              ("mixing", "the total shows 900, expected 1000: not buying"),
-                              ("teleport", "the window's buttons aren't Cancel and Warp as expected: not warping")):
+                              ("mixing", "the total was 900 instead of 1000. Purchase cancelled"),
+                              ("teleport", "the buttons were not Cancel and Warp, so the warp was cancelled")):
             self.assertNotEqual(P.explain(feature, text).kind, "safety", text)
 
     def test_the_teleporters_own_reasons(self):
-        cases = {"Set the key your Ariadne skill is on: Tools, Teleporter": "hotkey has not been configured",
+        cases = {"Configure the hotkey for your Ariadne skill under Tools → Teleporter": "hotkey has not been configured",
                  "no Ariadne's Thread in the inventory": "no Ariadne's Thread",
-                 "the Ariadne's Thread didn't open the destination list (has it expired?)": "may have expired",
-                 "pressing F2 didn't open the destination list (is the Ariadne skill on it?)": "Pressing F2",
+                 "the Ariadne’s Thread did not open the destination list. It may have expired": "may have expired",
+                 "pressing F2 did not open the destination list. Check that the Ariadne skill is on this key": "Pressing F2",
                  "the pointer isn't over the destination list: not scrolling": "pointer was not over"}
         for text, said in cases.items():
             self.assertIn(said, P.explain("teleport", text).what, text)
 
     def test_the_gear_swappers_and_fixers_own_reasons(self):
-        self.assertIn("not opened in time", P.explain("gear", "the item depository wasn't opened").what)
+        self.assertIn("not opened in time", P.explain("gear", "the Item Depository was not opened").what)
         self.assertIn("which depository boxes", P.explain("gear", "can't tell which boxes the game has").what)
-        self.assertIn("conversation", P.explain("gear", "still talking to the NPC (it's in your bag)").what)
+        self.assertIn("conversation", P.explain("gear", "a conversation with an NPC is still open. The item is in "
+                                                   "your inventory").what)
         e = P.explain("fixer", "A depository window’s title bar is obscured. Move the depository windows apart, "
                                "then try again.")
         self.assertIn("title bar", e.what)
-        self.assertIn("press Fix again", e.fix)
+        self.assertIn("select Fix Names and Colours again", e.fix)
 
     def test_the_covered_title_bar(self):
         e = P.explain("gear", "not taken out: a window's title bar is covered: move the depository's windows apart")
         self.assertIn("title bar", e.what)
         self.assertEqual(e.fix, "Move the box or your inventory slightly so the box’s title bar is visible, "
-                                "then click the set again.")
+                                "then select the set again.")
 
     def test_names_from_the_message(self):
-        self.assertEqual(P.explain("gear", "box Gear didn't open: open it yourself").what, "Box Gear didn't open.")
+        self.assertEqual(P.explain("gear", "box Gear didn't open: open it yourself").what, "Box Gear did not open.")
         self.assertIn("1,000,000", P.explain("repair", "reached the cap of 1,000,000 macca after 3 items").what)
 
     def test_kinds(self):
         self.assertEqual(P.explain("repair", "you moved the mouse during the drag").kind, "mouse")
-        self.assertEqual(P.explain("mixing", "timed out waiting for the mix window").kind, "slow")
+        self.assertEqual(P.explain("mixing", "the game did not respond in time (waiting for the mix window)").kind, "slow")
         self.assertEqual(P.explain("teleport", "the game was loading").kind, "loading")
         refused = S.Forbidden("clicks on the inventory window are not allowed")
         self.assertEqual(P.explain("mixing", str(refused), refused).kind, "safety")
@@ -118,7 +119,7 @@ class EveryStopExplained(unittest.TestCase):
 
     def test_refused_before_it_started(self):
         self.assertEqual(P.explain("teleport", "Wait for the gear swap to finish").fix,
-                         "Wait for the current operation to finish, then click the place again.")
+                         "Wait for the current operation to finish, then select the destination again.")
 
 
 class OnePopupPerRun(unittest.TestCase):
@@ -148,7 +149,7 @@ class OnePopupPerRun(unittest.TestCase):
         cards = []
         with mock.patch.object(P, "card", lambda *a, **k: cards.append((a, k))):
             problems.show("gear", types.SimpleNamespace(label=lambda: "Hero"),
-                          [("Steel Helm", self.COVERED), ("Iron Gauntlets", "it didn't come into the bag"),
+                          [("Steel Helm", self.COVERED), ("Iron Gauntlets", "it was not moved into your inventory"),
                            ("Gold Ring", self.COVERED)], "Farm set: 1 of 4 pieces on")
         (app, headline, sub, items, todo), k = cards[0]
         self.assertEqual((headline, sub), ("Farm set: 1 of 4 pieces on", "Gear Swapper · Hero"))
@@ -168,9 +169,9 @@ class OnePopupPerRun(unittest.TestCase):
         problems = P.Problems(app)
         drawn = []
         with mock.patch.object(problems, "_draw", lambda *a, **k: drawn.append(a)):
-            problems.show("store", None, ["timed out waiting for the tank"])
+            problems.show("store", None, ["the game did not respond in time (waiting for the tank)"])
             self.assertEqual(problems.dont_show(True), P.TURNED_OFF)     # (ticked in the popup)
-            problems.show("store", None, ["timed out waiting for the tank"])
+            problems.show("store", None, ["the game did not respond in time (waiting for the tank)"])
         self.assertEqual(len(drawn), 1)
         self.assertEqual(saved, [{"problem_popups": False}])
         app.v_problem_popups.set.assert_called_with(False)                 # (Settings' tick too)
@@ -191,12 +192,12 @@ class OnePopupPerRun(unittest.TestCase):
         page._problems("gear", None, "Farm set", [(piece, "cancelled")])
         self.assertEqual(seen, [])
         with mock.patch.object(EP, "item_name", lambda item: "Steel Helm"):
-            page._problems("gear", None, "Farm set", [(piece, "it didn't come into the bag"), (piece, None),
+            page._problems("gear", None, "Farm set", [(piece, "it was not moved into your inventory"), (piece, None),
                                                       (piece, None)])
-        self.assertEqual(seen[0][2], [("Steel Helm", "it didn't come into the bag")])
-        self.assertEqual(seen[0][3], "Farm set: 2 of 3 pieces on")
-        page._problems("gear", None, "Farm set", [(piece, "it didn't come into the bag")])
-        self.assertEqual(seen[1][3], "Farm set wasn't put on")
+        self.assertEqual(seen[0][2], [("Steel Helm", "it was not moved into your inventory")])
+        self.assertEqual(seen[0][3], "Farm set: 2 of 3 items equipped")
+        page._problems("gear", None, "Farm set", [(piece, "it was not moved into your inventory")])
+        self.assertEqual(seen[1][3], "Farm set was not equipped")
 
     def test_mixing_tells_a_stop_from_the_normal_end(self):
         from imagine_overlay.mixer import core
@@ -207,17 +208,17 @@ class OnePopupPerRun(unittest.TestCase):
 class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
     """A set's piece moved to another box since the app last looked: the popup says so and offers
     Scan depository (the depository setup), which then puts the set on again."""
-    MOVED = ["not in box Gear any more (moved since you last opened it)",
-             "not in your bag, depository or bazaar",
-             "not in your bag or bazaar; if it's in a depository box, open that box once (and the Bazaar Post, "
-             "if it still isn't found)"]
+    MOVED = ["no longer in box Gear. It may have been moved since you last opened the box",
+             "not found in your inventory, depository, or bazaar",
+             "Not found in your inventory or bazaar. If the item is in a depository box, open that box once. If it "
+             "is still missing, open the Bazaar Post as well."]
 
     def test_every_note_of_the_plan_explained(self):
         from imagine_overlay import equip as E
-        for note in ("in your bazaar: take it out first", "no free slot in your bag", *self.MOVED[1:]):
+        for note in ("listed in your bazaar. Remove it first", "no free inventory slot", *self.MOVED[1:]):
             self.assertNotEqual(P.explain("gear", note).kind, "other", note)
-        self.assertIn("bazaar", P.explain("gear", "in your bazaar: take it out first").what)
-        self.assertIn("free slot", P.explain("gear", "no free slot in your bag").what)
+        self.assertIn("bazaar", P.explain("gear", "listed in your bazaar. Remove it first").what)
+        self.assertIn("free slot", P.explain("gear", "no free inventory slot").what)
         self.assertTrue(E.POSTED and E.MISSING)
 
     def shown(self, messages, actions=None):
@@ -236,9 +237,9 @@ class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
 
     def test_the_button_when_offered(self):
         scanned = []
-        (args, extra), = self.shown([self.MOVED[1], "it didn't come into the bag"], {P.SCAN: lambda: scanned.append(1)})
+        (args, extra), = self.shown([self.MOVED[1], "it was not moved into your inventory"], {P.SCAN: lambda: scanned.append(1)})
         label, do = extra["action"]
-        self.assertEqual(label, "Scan depository")
+        self.assertEqual(label, "Scan Depository")
         self.assertEqual(args[3][0][0].fix, P.SCAN_FIX)
         do()                                                # (pressed: the scan starts)
         self.assertEqual(scanned, [1])
@@ -246,7 +247,7 @@ class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
     def test_the_other_fix_when_not_offered(self):
         (args, extra), = self.shown([self.MOVED[1]])
         self.assertEqual(extra, {})
-        self.assertNotIn("Scan depository", args[3][0][0].fix)
+        self.assertNotIn("Scan Depository", args[3][0][0].fix)
         self.assertIn("another character", args[3][0][0].fix)
         self.assertEqual(self.shown(["box Gear didn't open: open it yourself"], {P.SCAN: print})[0][1], {})
 
@@ -288,7 +289,7 @@ class ScanDepositoryWhenAPieceMoved(unittest.TestCase):
         # (a box that didn't open, or cancelled: not put on; the setup's own popup says why)
         equipped.clear()
         page.scan_then_equip(client, s)
-        page._setup_done(client, (9, [(4, "it didn't open")]))
+        page._setup_done(client, (9, [(4, "it did not open")]))
         page.scan_then_equip(client, s)
         page._setup_done(client, (0, [(None, "cancelled")]))
         self.assertEqual(equipped, [])

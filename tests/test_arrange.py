@@ -25,7 +25,7 @@ class Placing(unittest.TestCase):
         self.assertIsNone(PL.sane([]))
         self.assertEqual(PL.sane([-276, 40]), (-276, 40))
         self.assertEqual(A._clean("buff_position", [32776, 32338]), [])
-        self.assertEqual(A._clean("teleport_position", [32997, 32224]), [])
+        self.assertEqual(A._clean("teleport_window_position", [32997, 32224]), [])
         self.assertEqual(A._clean("bar_position", [12, -260]), [12, -260])
         self.assertEqual(A._clean("gear_sets_position", [1.5, 2]), [])
 

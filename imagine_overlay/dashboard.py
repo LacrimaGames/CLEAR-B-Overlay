@@ -585,17 +585,17 @@ class Dashboard:
             for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
                 c.create_text(x + ox, 52 + oy, text=d["name"], anchor="w", fill="#e6f6f7", font=t.title_font)
         c.create_text(x, 52, text=d["name"], anchor="w", fill=t.name_fill or t.text, font=t.title_font)
-        lv = f"Level {d['level']}" if d["level"] else "Level unknown until it is in game"
+        lv = f"Level {d['level']}" if d["level"] else "Log in to see the level"
         c.create_text(x, 98, text=self._head(t, lv), anchor="w", fill=t.accent2 if t.style == "compendium"
                       else t.accent, font=(t.head_font, 12))
         cx = x
-        for name in d["classes"] or ["No class picked"]:
+        for name in d["classes"] or ["No class selected"]:
             tw = len(name) * 7 + 18
             c.create_rectangle(cx, 114, cx + tw, 136, fill=t.pill, outline="")
             c.create_text(cx + tw / 2, 125, text=name, fill=t.pill_text, font=(t.head_font, 9))
             cx += tw + 8
         # classes changed (another build, a new class): pick them again
-        classes = tk.Button(c, text="Change classes", relief="flat", bg=t.banner, fg=t.accent,
+        classes = tk.Button(c, text="Change Classes", relief="flat", bg=t.banner, fg=t.accent,
                             activebackground=t.line, activeforeground=t.text, font=(t.head_font, 8, "underline"),
                             cursor="hand2", padx=4, pady=0, bd=0,
                             command=lambda: self.app.open_classes(d["name"]))
@@ -627,8 +627,8 @@ class Dashboard:
         c.create_text(x, 172, text=when, anchor="w", fill=t.accent2 if busy else t.muted,
                       font=(t.head_font, 8))
         bx = x
-        for key, text, command in (("refresh", "Refresh picture", self.app.ask_portrait),
-                                   ("demon", "Record demon", getattr(self.app, "ask_demon", None))):
+        for key, text, command in (("refresh", "Refresh Picture", self.app.ask_portrait),
+                                   ("demon", "Record Demon", getattr(self.app, "ask_demon", None))):
             if command is None:
                 continue
             button = tk.Button(c, text=text, command=command, relief="flat",
@@ -655,7 +655,7 @@ class Dashboard:
         x0, x1 = PAD, w - PAD
         mid = (x0 + x1) / 2
         ends = []
-        for (lx, rx), title, items in (((x0, mid), "Long buffs", d["long"]), ((mid, x1), "Rotation bar", d["bar"])):
+        for (lx, rx), title, items in (((x0, mid), "Long buffs", d["long"]), ((mid, x1), "Rotation Bar", d["bar"])):
             y = self._panel(c, t, lx, y0, rx, title)
             if not items:
                 c.create_text(lx + 24, y + 12, text="None", anchor="w", fill=t.muted, font=(t.head_font, 9))

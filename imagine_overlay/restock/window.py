@@ -23,9 +23,8 @@ SETTINGS = os.path.join(DATA_DIR, "settings.json")
 LOG = os.path.join(DATA_DIR, "restock.log")
 WATCH_EVERY = 0.1                 # seconds between looks while you pick the item (reading only)
 GUARD_EVERY = 0.25                # seconds between the item-loss guard's looks during a run
-STEPS = ("1. In the game, talk to a vendor and pick Buy.\n"
-         "2. Click the item you want: its amount window opens.\n"
-         "3. Check what Restock will buy, then press Start.")
+STEPS = ("1. In the game, talk to a vendor and select Buy.\n2. Select the item you want. Its amount window "
+         "opens.\n3. Check what Restock will buy, then select Start.")
 
 
 def load_settings():
@@ -94,11 +93,11 @@ class RestockWindow:
         ttk.Spinbox(row, from_=0, to=49, width=4, textvariable=self.v_keep, command=self._keep_changed).pack(
             side="left", padx=6)
         self.v_keep.trace_add("write", lambda *_: self._keep_changed())
-        T.label(row, "bag slots free", fg=T.TEXT).pack(side="left")
+        T.label(row, "inventory slots free", fg=T.TEXT).pack(side="left")
         self.bag_line = T.label(card, "", fg=T.MUTED, font=T.FONT_SMALL)
         self.bag_line.pack(anchor="w", pady=(4, 0))
 
-        T.label(card, "HOW", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(14, 0))
+        T.label(card, "HOW IT WORKS", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(14, 0))
         T.label(card, STEPS, fg=T.TEXT, justify="left").pack(anchor="w")
 
         box = tk.Frame(card, bg=T.CARD_HI, padx=12, pady=10)
@@ -220,7 +219,7 @@ class RestockWindow:
     # ------------------------------------------------------------ the plan shown
     def _show_plan(self):
         size = self.bag_size()
-        self.bag_line.config(text=f"Bag: {size} slots" if size else
+        self.bag_line.config(text=f"Inventory: {size} slots" if size else
                              "Open your inventory in-game once so Restock can detect its capacity.",
                              fg=T.MUTED if size else T.PINK)
         p = self.picked
@@ -236,12 +235,12 @@ class RestockWindow:
             self.start.state(["disabled"])
             return
         if self.plan is None:
-            self.plan_line.config(text="Reading your bag…")
+            self.plan_line.config(text="Reading your inventory…")
             self.start.state(["disabled"])
             return
         fit, pays = self.plan
-        note = "" if p.entry is not None else ("\nWhich entry you clicked wasn't seen: it can buy only while "
-                                               "this amount window stays open.")
+        note = "" if p.entry is not None else ("\nThe app did not see which item you selected. It can only buy "
+                                               "while this amount window stays open.")
         if fit <= 0:
             text = "Your inventory is full, except for the slots reserved by your settings."
         else:
@@ -263,7 +262,7 @@ class RestockWindow:
         self.start.state(["disabled"])
         self.stop.state(["!disabled"])
         keep = self.keep()
-        self.status.config(text="Buying, hands off the mouse…", fg=T.TEXT)
+        self.status.config(text="Buying… Do not move the mouse.", fg=T.TEXT)
         log.info("%s: restock %s, keeping %d free, bag %d", self.v_client.get(), p.name, keep, size)
 
         def guard():
@@ -335,7 +334,7 @@ class RestockWindow:
                     self.running = None
                     self.picked, self.plan = None, None
                     self.stop.state(["disabled"])
-                    ok = why.startswith(("your bag is full", "stopped by you", "not enough Macca"))
+                    ok = why.startswith(("your inventory is full", "stopped by you", "not enough Macca"))
                     self.status.config(text=f"Purchased {bought:,} {p.name}. Stopped: {why}.",
                                        fg=T.GREEN if ok else T.PINK)
                     self._show_plan()

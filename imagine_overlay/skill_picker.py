@@ -21,21 +21,22 @@ class SkillPicker:
         self.app, self.client = app, client
         self.name = app.current
         top = self.top = tk.Toplevel(app.root)
-        top.title(f"Skills for {self.name}")
+        top.title(f"Select skills for {self.name}")
         top.configure(bg=T.BG)
         top.geometry("420x520")
         body = tk.Frame(top, bg=T.BG, padx=14, pady=12)
         body.pack(fill="both", expand=True)
         T.label(body, "Skill cooldowns on the rotation bar", bg=T.BG, font=T.FONT_HEAD).pack(anchor="w")
-        T.label(body, "Double-click a skill (or pick it and Add). Your active skills, the ones used since you "
-                      "logged in first; type to search.", bg=T.BG, fg=T.MUTED, wraplength=380, justify="left").pack(
+        T.label(body, "Double-click a skill, or select it and then select Add. The list shows your active "
+                      "skills, starting with those you have used since logging in. Type to search.", bg=T.BG,
+                fg=T.MUTED, wraplength=380, justify="left").pack(
             anchor="w", pady=(2, 8))
         self.v_search = tk.StringVar()
         entry = ttk.Entry(body, textvariable=self.v_search)
         entry.pack(fill="x")
         self.v_search.trace_add("write", lambda *a: self.fill())
         self.v_items = tk.BooleanVar(value=False)
-        ttk.Checkbutton(body, text="Also items (Muscle Drink, Hustle Drink...)", variable=self.v_items,
+        ttk.Checkbutton(body, text="Also show items (Muscle Drink, Hustle Drink…)", variable=self.v_items,
                         command=self.fill).pack(anchor="w", pady=(4, 0))
         style = ttk.Style(top)
         style.configure("Skills.Treeview", rowheight=THUMB + 6)
@@ -73,7 +74,7 @@ class SkillPicker:
                 pass
         self.todo = self.todo[CHUNK:]
         if self.todo:
-            self.status.configure(text=f"Reading skill names... {len(self.names)} of {len(self.addresses)}")
+            self.status.configure(text=f"Loading skill names… {len(self.names)} of {len(self.addresses)}")
             self.top.after(15, self._read_names)
         else:
             self.status.configure(text="")
@@ -111,9 +112,10 @@ class SkillPicker:
         for name, n in found[:SHOWN]:
             self._row("", n, tracked)
         if len(found) > SHOWN:
-            self.tree.insert("", "end", text=f"  ... {len(found) - SHOWN} more: type more of the name")
+            self.tree.insert("", "end", text=f"  … {len(found) - SHOWN} more. Type more of the name to narrow "
+                                             "the list.")
         if not found:
-            self.tree.insert("", "end", text="  No skill with that in its name" +
+            self.tree.insert("", "end", text="  No matching skills found" +
                              (" yet (still reading names)" if self.todo else ""))
 
     def _row(self, parent, n, tracked):
@@ -132,7 +134,7 @@ class SkillPicker:
             self.status.configure(text="Already on the rotation bar.")
             return
         if len(skills) >= CD.MOST_TRACKED:
-            messagebox.showinfo("Skill cooldowns", f"At most {CD.MOST_TRACKED} skills: remove one first.",
+            messagebox.showinfo("Skill cooldowns", f"You can track up to {CD.MOST_TRACKED} skills. Remove one first.",
                                 parent=self.top)
             return
         skills.append(n)
@@ -148,11 +150,11 @@ class SkillPicker:
 def open_picker(app):
     client = app._client_of(app.current) if app.current else None
     if client is None or getattr(client, "switches", None) is None:
-        messagebox.showinfo("Skill cooldowns", f"Log in with {app.current} first: the list of skills comes "
-                                               "from the game.", parent=app.root)
+        messagebox.showinfo("Skill cooldowns", f"Log in with {app.current} first. The skill list is read from "
+                                               "the game.", parent=app.root)
         return None
     if not CD.addresses(client.switches):
-        messagebox.showinfo("Skill cooldowns", "The game's skill list is still being found (a few seconds "
-                                               "after logging in): try again in a moment.", parent=app.root)
+        messagebox.showinfo("Skill cooldowns", "The skill list is still loading. Try again in a few seconds.",
+                            parent=app.root)
         return None
     return SkillPicker(app, client)

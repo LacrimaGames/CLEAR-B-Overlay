@@ -271,7 +271,7 @@ class Mixer:
             if r:
                 return r
             time.sleep(POLL)
-        raise Stop(f"timed out waiting for {what}")
+        raise Stop(f"the game did not respond in time (waiting for {what})")
 
     def input(self):
         if self.inp is None:
@@ -358,7 +358,7 @@ class Mixer:
             except Stop:
                 if attempt == 2:
                     raise
-        raise Stop("the PC menu kept closing: couldn't open Item Mix")
+        raise Stop("the PC menu closed repeatedly, so Item Mix could not be opened")
 
     def close_mix(self, win=None):
         self.input().click_control(self.mix_buttons()[1], what="close the mix window", inside=MIX_WINDOW)
@@ -380,7 +380,7 @@ class Mixer:
         a = [s for s, n in self.stacks(ia) if n >= na]
         b = [s for s, n in self.stacks(ib) if n >= nb]
         if not a or not b:
-            raise RanOut(f"not enough left: {self.count(ia)} {item_name(ia)}, {self.count(ib)} {item_name(ib)}")
+            raise RanOut(f"not enough ingredients left: {self.count(ia)} {item_name(ia)}, {self.count(ib)} {item_name(ib)}")
         return a[0], b[0]
 
     def recover(self):
@@ -431,9 +431,9 @@ class Mixer:
         before = dict(self.g.inventory_slots())
         item, have = before[slot]
         if not 0 < amount < have:
-            raise Stop(f"can't split {amount} off a stack of {have}")
+            raise Stop(f"cannot split {amount} from a stack of {have}")
         if len(before) >= INVENTORY_SLOTS:
-            raise Stop("the inventory is full: no free slot to split the stack into")
+            raise Stop("your inventory is full, so the stack could not be split")
         if self.shown(MIX_WINDOW):
             self.close_mix(self.shown(MIX_WINDOW))
         log.info("splitting %d %s into two stacks", have, item_name(item))
@@ -558,7 +558,7 @@ class Mixer:
             if talk and isinstance(talk[0], Stop):
                 raise talk[0]
             if time.monotonic() - start > TALK_TIMEOUT or (talk and time.monotonic() - start > 4):
-                raise Stop("timed out waiting for the vendor's window")
+                raise Stop("the game did not respond in time (waiting for the vendor's window)")
             time.sleep(POLL)
         win = self.window(VENDOR_CLASS)
         self.until(lambda: len(self.entries(win)) > 0, "the vendor's items")
@@ -653,7 +653,7 @@ class Mixer:
             total = self.label_at(amount, 169).replace(",", "")
             if total != str(part * unit):
                 self.cancel(amount)
-                raise Stop(f"the total shows {total}, expected {part * unit}: not buying")
+                raise Stop(f"the total was {total} instead of {part * unit}. Purchase cancelled")
             have, wallet = self.count(TAURINE), self.wallet()
             if wallet < part * unit:
                 self.cancel(amount)
@@ -708,7 +708,7 @@ def run(g, recipe, mixes=0, stop=None, progress=None, buy=False, notify=None):
             except RanOut:
                 raise
             except Stop as e:
-                if retried or not str(e).startswith("timed out") or not m.recover():
+                if retried or not str(e).startswith("the game did not respond in time") or not m.recover():
                     raise
                 log.info("%s: trying that mix again", e)
                 retried = True
@@ -745,7 +745,7 @@ def learn(g, na, nb, notify=None, same=False, stop=None):
     second = 1
     if same:
         if 0 not in slots:
-            raise Stop("put the item in inventory slot 1 (the first slot, top left)")
+            raise Stop("place the item in the first inventory slot (top-left)")
         item = slots[0][0]
         others = sorted(s for s, (it, n) in slots.items() if s != 0 and it == item and n >= nb)
         if others:
@@ -757,7 +757,7 @@ def learn(g, na, nb, notify=None, same=False, stop=None):
             slots = g.inventory_slots()
             second = next(s for s, (it, n) in sorted(slots.items()) if s != 0 and it == item and n == nb)
     if 0 not in slots or second not in slots:
-        raise Stop("put the two items in inventory slots 1 and 2 (the first two, top left)")
+        raise Stop("place the two items in the first two inventory slots (top-left)")
     (a, ha), (b, hb) = slots[0], slots[second]
     if ha < na or hb < nb:
         raise Stop(f"slot 1 has {ha} {item_name(a)} (needs {na}), slot {second + 1} has {hb} {item_name(b)} "
@@ -782,7 +782,7 @@ def learn(g, na, nb, notify=None, same=False, stop=None):
             break
         time.sleep(0.05)
     if not got:
-        raise Stop("the test mix made nothing new (wrong amounts, or these two don't mix?)")
+        raise Stop("no new item was made. Check the quantities and that these items can be mixed")
     if len(got) > 1:
         raise Stop(f"the test mix seems to have made several things: {[item_name(i) for i in got]}")
     result = got.pop()

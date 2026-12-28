@@ -30,8 +30,8 @@ import types
 
 from . import finds, popups, safety as S, tank_store as TS, theme as T
 from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
-from .winutil import (app_in_front, client_origin_and_size, force_foreground, in_front, toplevel_hwnd, user32,
-                      wine_mode)
+from .winutil import (app_in_front, client_origin_and_size, force_foreground, in_front, not_closable,
+                      toplevel_hwnd, user32, wine_mode)
 
 log = logging.getLogger("tank")
 
@@ -506,6 +506,7 @@ class GamePanel:
         top = tk.Toplevel(self.app.root, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         top.title(self.title)
         top.overrideredirect(True)
+        not_closable(top)
         top.attributes("-topmost", True)
         top.withdraw()
         self.top = top
@@ -707,7 +708,7 @@ class TankSearch(GamePanel):
     def build(self, body):
         row = tk.Frame(body, bg=T.CARD)
         row.pack(fill="x")
-        T.label(row, "Search the tank", font=T.FONT_HEAD).pack(side="left")
+        T.label(row, "Search the Material Tank", font=T.FONT_HEAD).pack(side="left")
         self.where = T.label(row, "", fg=T.FAINT, font=T.FONT_SMALL)
         self.where.pack(side="right")
         self.field = self.search_field(body, self._show_results)
@@ -740,9 +741,10 @@ class TankSearch(GamePanel):
                       f"{e.count:,} / {e.most:,}", e.page == here)
                      for e in found[:SHOWN]]
             if len(found) > SHOWN:
-                lines.append(("", None, f"… and {len(found) - SHOWN} more: type more of the name", "", False))
+                lines.append(("", None, f"… and {len(found) - SHOWN} more. Type more of the name to narrow the "
+                              "list.", "", False))
             if not found:
-                lines = [("", None, "Not in the tank", "", False)]
+                lines = [("", None, "Not in the Material Tank", "", False)]
         bold, plain = tkfont.Font(font=T.FONT_BOLD), tkfont.Font(font=T.FONT)
         room = self._width() - 52 - ICON - 6 - max([bold.measure(p) for p, *_ in lines] + [0]) - \
             max([plain.measure(a) for *_, a, _ in lines] + [0])

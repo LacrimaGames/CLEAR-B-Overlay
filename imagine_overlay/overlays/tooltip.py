@@ -1,5 +1,5 @@
 """The tooltip every overlay shows over a buff or effect the cursor is on: its name, what it does,
-and how long it has left ("Show what a buff does when pointing at it", Overlays tab, for all
+and how long it has left ("Show what a buff does when hovering over it", Overlays tab, for all
 characters, on).
 
 Locked overlays let the mouse through, so they never hear of the cursor: each overlay looks up
@@ -10,7 +10,7 @@ status table), or ("skill", name, description) for a switch skill.
 import tkinter as tk
 
 from .. import theme as T
-from ..winutil import overlay_style
+from ..winutil import not_closable, overlay_style
 from . import floating as F
 
 WRAP = 280
@@ -57,6 +57,7 @@ class Tooltip:
         self.top = tk.Toplevel(self.app.root, bg=c["border"])
         self.top.title(self.title + " tooltip")
         self.top.overrideredirect(True)
+        not_closable(self.top)
         self.top.attributes("-topmost", True)
         body = tk.Frame(self.top, bg=c["bg"], padx=10, pady=7)
         body.pack(padx=1, pady=1)
@@ -81,7 +82,7 @@ class Tooltip:
         if self.shown_for != text:
             self.shown_for = text
             self.name.configure(text=name)
-            self.about.configure(text=about or "No description in the game's data.")
+            self.about.configure(text=about or "The game has no description for this effect.")
             self.when.configure(text=when)
         self.top.update_idletasks()
         px, py = self.top.winfo_pointerxy()

@@ -3,9 +3,8 @@ right under that window, as wide as it, shows what the game's tooltip shows (it 
 demon's name, family, alignment, level and Magnetite cost; and beside that the Digitalize mode
 (Artisan, or Novice for a demon that isn't Mitama-fused), your level in the family, whether you can
 digitalize with it or what's missing ("Needs Raptor Lv 5 (you: 4)"), the minutes your learned
-assists add, your gear's Digitalize Duration % (read from what you wear; what's typed in Settings
-when it can't be), whether your Beef Bowl is on (+100%), and how long it would last. Settings, Overlays
-tab: "Show Digitalize info when pointing at a demon" (for all characters, on).
+assists add, your gear's Digitalize Duration % (read from what you wear), whether your Beef Bowl is on (+100%), and how long it would last. Settings, Overlays
+tab: "Show Digitalize info when hovering over a demon" (for all characters, on).
 
 Reading only, it never clicks. Where things come from:
 
@@ -47,7 +46,7 @@ import tkinter as tk
 
 from . import equip as E, memscan as MS, theme as T
 from .storage import asset
-from .winutil import client_origin_and_size, overlay_style
+from .winutil import client_origin_and_size, not_closable, overlay_style
 
 log = logging.getLogger("digitalize")
 
@@ -409,9 +408,9 @@ def mode(mitama):
     return "Artisan" if mitama else f"Novice · Lv up to {NOVICE_CAP}"
 
 
-def time_lines(minutes, bowl_left, mitama, now_wall=None, gear=0, typed=False, maybe=()):
-    """The panel's time lines: the assists' minutes, the gear's Digitalize Duration (`gear` %:
-    read from the worn gear, or `typed` in Settings; `maybe`: [(%, condition)] not counted), the Beef Bowl (on: its seconds left; None: off), and how long a Digitalize
+def time_lines(minutes, bowl_left, mitama, now_wall=None, gear=0, maybe=()):
+    """The panel's time lines: the assists' minutes, the worn gear's Digitalize Duration (`gear` %;
+    `maybe`: [(%, condition)] not counted), the Beef Bowl (on: its seconds left; None: off), and how long a Digitalize
     lasts (kind "time"): the base (ARTISAN with a Mitama-fused demon, else NOVICE) plus the
     assists, times 1 + the bowl's BOWL % + the gear's % (added, not multiplied: seen in game).
     `minutes`: None while unread."""
@@ -419,7 +418,7 @@ def time_lines(minutes, bowl_left, mitama, now_wall=None, gear=0, typed=False, m
     if minutes:
         lines.append((f"Assists +{minutes} min", "plain"))
     if gear:
-        lines.append((f"Gear +{gear}%" + (" (from Settings)" if typed else ""), "plain"))
+        lines.append((f"Gear +{gear}%", "plain"))
     for value, condition in maybe:
         lines.append((f"Not counted: +{value}% ({condition})", "faint"))
     if bowl_left:
@@ -469,7 +468,7 @@ class DigiInfo:
         if gui is None:
             return
         # (the levels' record is looked for - a search of all of the game's memory - only once a demon
-        # in the Digitalize window is pointed at: levels.get() below starts it; never for players
+        # in the Digitalize window is hovered over: levels.get() below starts it; never for players
         # who don't open the window)
         levels = self._levels()
         try:
@@ -491,18 +490,17 @@ class DigiInfo:
         if lines and lines[0][0] != "Not in the game's Digitalize lists":
             fx = self._effects()
             bowl = _effect(fx[1], BOWL_STATUS) if fx and _effect(fx[0], BOWL_STATUS) is not None else None
-            gear, typed, maybe = self._gear()
+            gear, maybe = self._gear()
             lines = lines + time_lines(time_minutes(data, demon["family"], levels.assists), bowl,
-                                       demon.get("mitama", True), gear=gear, typed=typed, maybe=maybe)
+                                       demon.get("mitama", True), gear=gear, maybe=maybe)
         wx, wy, ww, wh = at[2]
         ox, oy, cw, ch = client_origin_and_size(client.hwnd)
         self.show(demon["name"], left, mode(demon.get("mitama", True)), lines, ox + wx, oy + wy + wh, ww,
                   bounds=(ox, oy, cw, ch))
 
     def _gear(self, now=None):
-        """(the Digitalize Duration % the worn gear adds, whether it is the one typed in Settings,
-        [(%, condition)] not counted). Read from the gear every GEAR_EVERY seconds; what's typed
-        when it can't be (no table, the bag's records not read)."""
+        """(the Digitalize Duration % the worn gear adds, [(%, condition)] not counted). Read from the
+        gear every GEAR_EVERY seconds; (0, []) when it can't be (no table, the bag's records not read)."""
         now = time.monotonic() if now is None else now
         if self.gear is None or now - self.gear_at >= GEAR_EVERY:
             self.gear_at = now
@@ -511,11 +509,7 @@ class DigiInfo:
             except Exception as e:
                 log.debug("%s: worn gear not read: %s", self.overlay.client.label(), e)
                 self.gear = None
-        if self.gear is not None:
-            return self.gear[0], False, self.gear[1]
-        characters = (getattr(self.app, "settings", None) or {}).get("characters") or {}
-        value = (characters.get(getattr(self.overlay.client, "name", None)) or {}).get("digi_gear", 0)
-        return (value if type(value) is int and value > 0 else 0), True, []
+        return self.gear or (0, [])
 
     def _read_gear(self):
         """gear_percent of the pieces marked worn, or None if the table or the marks can't be had."""
@@ -549,6 +543,7 @@ class DigiInfo:
             self.top = tk.Toplevel(self.app.root, bg=TIP_BORDER)
             self.top.title("CLEAR-B Overlay: Digitalize info")
             self.top.overrideredirect(True)
+            not_closable(self.top)
             self.top.attributes("-topmost", True)
             self.body = tk.Frame(self.top, bg=TIP_BG)
             self.body.pack(padx=1, pady=1, fill="both", expand=True)

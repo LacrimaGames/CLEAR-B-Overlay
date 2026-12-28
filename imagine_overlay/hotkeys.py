@@ -28,20 +28,20 @@ WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 
 # (action, what the tab calls it, its key at first: (modifiers, Windows key code, as shown))
-ACTIONS = [("overlays", "Hide / show all overlays", (MOD_CONTROL, 0x48, "Ctrl+H")),
-           ("mute", "Mute / unmute the app's sounds", (MOD_CONTROL, 0x4D, "Ctrl+M")),
-           ("unlock", "Unlock / lock the overlays", (MOD_CONTROL, 0x55, "Ctrl+U")),
-           ("window", "Show / hide the app's window", None),
-           ("kits", "Restore durability with Repair kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
-           ("hp_focus", "HP Focus on / off", (MOD_CONTROL, 0x46, "Ctrl+F")),
-           ("focus", "Focus target: your target / clear it", (MOD_CONTROL, 0x54, "Ctrl+T")),
-           ("run", "Start / stop a farming run (Run Log)", (MOD_CONTROL, 0x52, "Ctrl+R")),
-           ("fusion", "Show / hide the Fusion Helper over the game", (MOD_CONTROL, 0x4A, "Ctrl+J")),
-           ("lookup", "Show / hide the Item Lookup over the game", (MOD_CONTROL, 0x49, "Ctrl+I")),
-           ("lookup_open", ("Open the item you are pointing at in the app: a ticket shows every included piece, "
+ACTIONS = [("overlays", "Show or hide all overlays", (MOD_CONTROL, 0x48, "Ctrl+H")),
+           ("mute", "Mute or unmute all app sounds", (MOD_CONTROL, 0x4D, "Ctrl+M")),
+           ("unlock", "Unlock or lock the overlays", (MOD_CONTROL, 0x55, "Ctrl+U")),
+           ("window", "Show or hide the app window", None),
+           ("kits", "Restore durability with Repair Kits", (MOD_CONTROL, 0x4B, "Ctrl+K")),
+           ("hp_focus", "Turn HP Focus on or off", (MOD_CONTROL, 0x46, "Ctrl+F")),
+           ("focus", "Set or clear the Focus Target", (MOD_CONTROL, 0x54, "Ctrl+T")),
+           ("run", "Start or stop a farming run (Run Log)", (MOD_CONTROL, 0x52, "Ctrl+R")),
+           ("fusion", "Show or hide the Fusion Helper", (MOD_CONTROL, 0x4A, "Ctrl+J")),
+           ("lookup", "Show or hide Item Lookup", (MOD_CONTROL, 0x49, "Ctrl+I")),
+           ("lookup_open", ("Open the item you are hovering over in the app: a ticket shows every included piece, "
                             "an SI’d item shows all SI’d items, and an analysed player’s item shows all of their "
                             "equipped gear."), (MOD_CONTROL, 0x4F, "Ctrl+O"))] + \
-          [(f"teleport{i}", f"Teleport to hotbar place {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
+          [(f"teleport{i}", f"Teleport to favourite {i}", (MOD_CONTROL, 0x6F + i, f"Ctrl+F{i}"))
            for i in range(1, 13)] + \
           [(f"gearset{i}", f"Equip gear set {i}", None) for i in range(1, 9)]
 NAMES = {action: name for action, name, _ in ACTIONS}

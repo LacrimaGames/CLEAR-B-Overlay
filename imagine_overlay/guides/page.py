@@ -39,7 +39,7 @@ class GuidesPage:
         hidden.grid(row=3, column=0, sticky="w", pady=(8, 0))
         self.hidden_note = T.label(hidden, "", fg=T.MUTED)
         self.hidden_note.pack(side="left")
-        self.unhide = ttk.Button(hidden, text="Show them again", style="Small.TButton", command=self.show_hidden)
+        self.unhide = ttk.Button(hidden, text="Show All Again", style="Small.TButton", command=self.show_hidden)
         self.unhide.pack(side="left", padx=(8, 0))
         body.columnconfigure(0, weight=1)
 
@@ -61,9 +61,9 @@ class GuidesPage:
         self.tree.bind("<Double-1>", lambda e: self.edit())
         buttons = tk.Frame(body, bg=T.CARD)
         buttons.grid(row=3, column=0, sticky="w", pady=(8, 0))
-        for text, command in (("New guide", self.new), ("Edit", self.edit), ("Import", self.import_file),
+        for text, command in (("New Guide", self.new), ("Edit", self.edit), ("Import", self.import_file),
                               ("Export", self.export), ("Delete", self.delete)):
-            ttk.Button(buttons, text=text, style="Accent.TButton" if text == "New guide" else "Small.TButton",
+            ttk.Button(buttons, text=text, style="Accent.TButton" if text == "New Guide" else "Small.TButton",
                        command=command).pack(side="left", padx=(0, 6))
         self.status = T.paragraph(body, "", fg=T.MUTED)
         self.status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
@@ -105,7 +105,7 @@ class GuidesPage:
         hidden = self.app.settings.get("guide_hidden") or []
         self.hidden_note.configure(text=(f"Hidden: {len(hidden)} dungeons" if len(hidden) != 1 else
                                          f"Hidden: {len(hidden)} dungeon")
-                                   if hidden else "No dungeon is hidden.")
+                                   if hidden else "No dungeons are hidden.")
         if hidden:
             self.unhide.pack(side="left", padx=(8, 0))
         else:
@@ -154,7 +154,7 @@ class GuidesPage:
         try:
             guide = D.read_file(path)
         except ValueError as e:
-            self.say(f"Can't take that in: {e}.", T.RED)
+            self.say(f"Could not import the guide: {e}.", T.RED)
             return
         files = getattr(self.app, "guide_files", {}) or {}
         mine = files.get(D.key(guide["dungeon"]))
@@ -184,7 +184,7 @@ class GuidesPage:
         try:
             D.export(guide, path)
         except OSError as e:
-            self.say(f"Couldn't save it: {e}", T.RED)
+            self.say(f"Could not save the guide: {e}", T.RED)
             return
         self.say(f"Saved as {os.path.basename(path)}. Share this file with others; they can load it using Import.",
                  T.GREEN)
@@ -199,7 +199,8 @@ class GuidesPage:
             self.say(("This guide is included with the app and cannot be deleted. Edit it to create your own "
                       "version."))
             return
-        if not messagebox.askyesno("Delete the guide?", f"Delete your guide for {guide['dungeon']}?",
+        if not messagebox.askyesno("Delete the guide?", f"Delete your guide for {guide['dungeon']}? This cannot "
+                                                        "be undone.",
                                    parent=self.frame):
             return
         D.delete(guide["dungeon"])
@@ -230,21 +231,21 @@ class QuestsPage:
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        body = app._section(left, "Quest tracker",
+        body = app._section(left, "Quest Tracker",
                             "Displays your active quests over the game and refreshes their status every few "
                             "seconds (read-only). Quests with objectives in your current area appear first and "
                             "are marked “Here.” Select a quest to view its current step, including kill counts, "
                             "NPCs and locations, and dialogue choices. Select Hide This Quest to move it to "
                             "Hidden. Use ⚙ to adjust the tracker width, text size, and visibility.")
         self.v_quests = tk.BooleanVar(value=True)
-        ttk.Checkbutton(body, text="Show the quest tracker for this character", style="Card.TCheckbutton",
+        ttk.Checkbutton(body, text="Show the Quest Tracker for this character", style="Card.TCheckbutton",
                         variable=self.v_quests, command=self.toggle_quests).grid(row=2, column=0, sticky="w",
                                                                                   pady=(4, 0))
         row = tk.Frame(body, bg=T.CARD)
         row.grid(row=3, column=0, sticky="w", pady=(8, 0))
         self.quests_note = T.label(row, "", fg=T.MUTED)
         self.quests_note.pack(side="left")
-        self.unhide_quests = ttk.Button(row, text="Show them again", style="Small.TButton", command=self.show_quests)
+        self.unhide_quests = ttk.Button(row, text="Show All Again", style="Small.TButton", command=self.show_quests)
         self.unhide_quests.pack(side="left", padx=(8, 0))
         body.columnconfigure(0, weight=1)
 
@@ -266,7 +267,7 @@ class QuestsPage:
         hidden = (s or {}).get("quests_hidden") or []
         self.quests_note.configure(text=(f"Hidden: {len(hidden)} quests" if len(hidden) != 1 else
                                          f"Hidden: {len(hidden)} quest")
-                                   if hidden else "No quest is hidden.")
+                                   if hidden else "No quests are hidden.")
         if hidden:
             self.unhide_quests.pack(side="left", padx=(8, 0))
         else:

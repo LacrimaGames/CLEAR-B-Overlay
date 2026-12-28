@@ -119,7 +119,7 @@ class Plan(unittest.TestCase):
     def test_a_box_piece_without_room(self):
         full = {s: E.Piece(s, 1, 10_000 + s) for s in range(E.BAG_SLOTS)}
         p = E.plan([[6, 38000, 1]], {}, full, [[(0, 38000, 1)]])
-        self.assertEqual((p[0].status, p[0].note), (E.MISSING, "no free slot in your bag"))
+        self.assertEqual((p[0].status, p[0].note), (E.MISSING, "no free inventory slot"))
 
     def test_saved_from_what_is_worn(self):
         worn_bag = {46: E.Piece(46, 33000, 900, tarot=697, soul=106), 32: E.Piece(32, 34000, 500, soul=12)}
@@ -437,15 +437,15 @@ class SetsBar(unittest.TestCase):
         self.addCleanup(panel.top.destroy)
         buttons = {w.cget("text"): w for w in panel.body.winfo_children() + [
             k for f in panel.body.winfo_children() for k in f.winfo_children()] if isinstance(w, ttk.Button)}
-        self.assertTrue({"Create quick set", "Overwrite Farming", "Delete set"} <= set(buttons))
-        buttons["Create quick set"].invoke()
+        self.assertTrue({"Save as New Set", "Overwrite Farming", "Delete Set"} <= set(buttons))
+        buttons["Save as New Set"].invoke()
         buttons = {w.cget("text"): w for w in panel.body.winfo_children() + [
             k for f in panel.body.winfo_children() for k in f.winfo_children()] if isinstance(w, ttk.Button)}
         buttons["Overwrite Farming"].invoke()
         self.assertEqual(self.saved, [None, 0])
         buttons = {w.cget("text"): w for w in panel.body.winfo_children() + [
             k for f in panel.body.winfo_children() for k in f.winfo_children()] if isinstance(w, ttk.Button)}
-        buttons["Delete set"].invoke()
+        buttons["Delete Set"].invoke()
         self.assertEqual(len(self.sets), 2)                 # the first click only asks
         panel.delete_button.invoke()
         self.assertEqual([s["name"] for s in self.sets], ["Boss"])

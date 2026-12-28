@@ -238,7 +238,7 @@ class Alert:
             return None
         r = self.rule.get("range") or 0
         if not r:
-            return f"you: {d:.0f} away", "#ffffff"
+            return f"You: {d:.0f} away", "#ffffff"
         if d <= r:
             return f"IN RANGE · {d:.0f} away", DANGER
         return f"YOU · {d:.0f} away · SAFE", SAFE
@@ -375,7 +375,7 @@ class Watcher:
                 ms = learned.cast_ms.get(number) if learned is not None else None
                 expected = ms / 1000 if ms else KNOWN_CAST.get(number)
                 until = now + (expected + AFTER_LAND if expected else CAST_SHOW)
-            line = f"{enemy.name} casts it" + (f"  ·  {r['note']}" if r["note"] else "")
+            line = f"Cast by {enemy.name}" + (f"  ·  {r['note']}" if r["note"] else "")
             out.append(Alert(r, title_of(r), line, now, expected, until, ("cast", enemy.name, number), client,
                              caster=eid))
         return out

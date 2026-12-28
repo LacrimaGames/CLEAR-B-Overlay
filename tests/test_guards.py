@@ -40,7 +40,7 @@ class Kits(unittest.TestCase):
 
     def test_no_kits_nothing_to_repair_or_ready(self):
         worn = [types.SimpleNamespace(shown=20, most=30)]
-        self.assertEqual(R.kits(app(), self.client({}), {}, worn), "No repair kits in your inventory")
+        self.assertEqual(R.kits(app(), self.client({}), {}, worn), "No Repair Kits in your inventory")
         self.assertIn("Hyper", R.kits(app(), self.client({3: (338, 2)}), {"kits_use_hyper": False}, worn))
         self.assertIsNone(R.kits(app(), self.client({3: (338, 2)}), {"kits_use_hyper": True}, worn))
         self.assertIsNone(R.kits(app(), self.client({5: (339, 4)}), {}, worn))
@@ -67,15 +67,16 @@ class GearSwapper(unittest.TestCase):
     def test_ready_already_on_and_finding(self):
         bag = {0: E.Piece(0, 5001, 101), 1: E.Piece(1, 5002, 102)}
         self.assertIsNone(self.page({}, bag, [[]] * 10).why_not_equip(self.client, self.s))
-        self.assertEqual(self.page({0: 101, 1: 102}, bag, None).why_not_equip(self.client, self.s), "Already on")
+        self.assertEqual(self.page({0: 101, 1: 102}, bag, None).why_not_equip(self.client, self.s), "Already "
+                                                                                                    "equipped")
         self.assertIn("Reading your gear", self.page(None, bag, None).why_not_equip(self.client, self.s))
         self.assertIsNone(self.page(None, bag, [[]] * 10, none_found=True).why_not_equip(self.client, self.s))
 
     def test_while_a_set_is_put_on(self):
         p = self.page({}, {}, None)
         p.running = object()
-        self.assertIn("being put on", p.why_not_equip(self.client, self.s))
-        self.assertNotIn("being put on", p.why_not_equip(self.client, self.s, bar=True) or "")
+        self.assertIn("being equipped", p.why_not_equip(self.client, self.s))
+        self.assertNotIn("being equipped", p.why_not_equip(self.client, self.s, bar=True) or "")
 
     def test_save_needs_something_worn(self):
         self.assertIn("no gear equipped", self.page({}, {}, None).why_not_save(self.client))
@@ -104,7 +105,7 @@ class Greying(unittest.TestCase):
         root.withdraw()
         self.addCleanup(root.destroy)
         why = {"now": "Log in with this character first"}
-        b = ttk.Button(root, text="Equip set")
+        b = ttk.Button(root, text="Equip Set")
         T.guard(b, lambda: why["now"])
         self.assertTrue(b.instate(["disabled"]))
         why["now"] = None
@@ -171,7 +172,7 @@ class LongReasons(unittest.TestCase):
                          2, 3, 3, 10))
         bar.render(c)
         text = self.texts(c)
-        for part in ("Taking out pieces · 3 of 10", "step 2 of 3", "Righteous Vest", "click Digi XP to cancel"):
+        for part in ("Taking out pieces · 3 of 10", "step 2 of 3", "Righteous Vest", "select Digi XP to cancel"):
             self.assertIn(part, text)
         bar.say("Paused: you're using the mouse. It goes on once you leave it still.")
         bar.render(c)
@@ -179,7 +180,7 @@ class LongReasons(unittest.TestCase):
         self.assertIn("Taking out pieces", self.texts(c))
         bar.say("Going on…")
         bar.render(c)
-        self.assertIn("click Digi XP to cancel", self.texts(c))
+        self.assertIn("select Digi XP to cancel", self.texts(c))
 
     def test_a_failed_run_stays_until_seen(self):
         from imagine_overlay import equip as E
@@ -191,7 +192,7 @@ class LongReasons(unittest.TestCase):
         bar.said = (bar.said[0], bar.said[1])                 # (no time limit)
         self.assertEqual(bar.said[1], float("inf"))
         bar.render(c)
-        self.assertIn("Hover for the full list", self.texts(c))
+        self.assertIn("Hover to see the full list", self.texts(c))
         bar.pointer_on_me = lambda: True                      # seen: the full list by the cursor ...
         self.assertIn("• Piece 4: your bag is full", bar.note()[1])
         bar.status()

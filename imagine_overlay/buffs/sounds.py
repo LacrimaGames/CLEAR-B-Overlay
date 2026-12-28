@@ -71,7 +71,7 @@ def check(file):
     if _remote(file):
         return "it is on a network share; copy it to this PC first"
     if not os.path.isfile(file):
-        return "the file doesn't exist"
+        return "the file does not exist"
     if os.path.getsize(file) > 10_000_000:
         return "The file exceeds 10 MB. Alert sounds should be short."
     try:
@@ -80,7 +80,7 @@ def check(file):
                 return "The sound is longer than 15 seconds. Alert sounds should be short."
     except (wave.Error, EOFError, OSError) as e:
         log.info("sound %s can't be used: %s", file, e)
-        return "it isn't a WAV sound Windows can play"
+        return "this is not a WAV file that Windows can play"
     return None
 
 

@@ -461,7 +461,7 @@ class Market:
         try:
             data, etag = self._fetch(self.etag)
             if data is not None and not usable(data):
-                raise ValueError("the site sent the prices in a shape this version can't read")
+                raise ValueError("the site sent data that this version cannot read")
             with self.lock:
                 if data is not None:
                     self.data, self.etag = data, etag
@@ -525,10 +525,10 @@ class Market:
             return ("The bazaar site has changed its price data format. Update CLEAR-B Overlay to restore price "
                     "checks."), True
         if self.data is None:
-            return ("Can't get the prices: " + self.error, True) if self.error else ("Getting the prices…", False)
+            return ("Could not load prices: " + self.error, True) if self.error else ("Loading prices…", False)
         old = self.oldest(now)
         due = next_due(self.zones(), now)
-        text = f"Prices read {ago(old)} ago" if old is not None else "Prices"
+        text = f"Prices updated {ago(old)} ago" if old is not None else "Prices"
         if due is not None:
             left = due - now
             text += f" · next update in {int(left // 60)}:{int(left % 60):02d}" if left > 0 else " · update pending"

@@ -8,7 +8,7 @@ import tkinter as tk
 
 from .. import theme as T
 from ..storage import asset
-from ..winutil import client_origin_and_size, move_window, overlay_style
+from ..winutil import client_origin_and_size, move_window, not_closable, overlay_style
 from .floating import COLORS, KEY
 
 TEXT = "CLEAR-B"
@@ -16,7 +16,7 @@ SUB = "Starting Up"
 # after re-entering the game, while only your depository is waited for (the game's ITEM button's
 # picture in the badge: opening the inventory speeds it up)
 DEPOSITORY_TEXT = "Waiting for depository"
-DEPOSITORY_SUB = "Click ITEM to speed it up"
+DEPOSITORY_SUB = "Open ITEM to speed it up"
 SIZE = 184                  # the badge's diameter
 CORNER_GAP = 36             # its distance from the game window's right and bottom edges
 RING_TURN = 1.2             # seconds the turning ring takes for one turn
@@ -26,7 +26,7 @@ PICTURE_GAP = 12
 DOTS_EVERY = 0.4            # seconds per dot of the "..." that keeps counting
 # while a character's overlays are unlocked (Unlock to drag): at the top of its game window
 UNLOCKED_TEXT = "Preview active. Move overlays to your desired position"
-UNLOCKED_SUB = "Click into the game to lock them again"
+UNLOCKED_SUB = "Select the game to lock them again"
 TOP_GAP = 60                # the unlocked banner's distance from the game window's top
 
 
@@ -66,6 +66,7 @@ class Splash:
         top = tk.Toplevel(self.app.root)
         top.title("CLEAR-B Overlay: loading")
         top.overrideredirect(True)
+        not_closable(top)
         top.attributes("-topmost", True)
         top.configure(bg=KEY)
         top.attributes("-transparentcolor", KEY)

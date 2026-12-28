@@ -199,7 +199,7 @@ class Preview:
             except Exception:
                 log.exception("the %s preview can't be built", type(self).__name__)
                 self.broken = True
-                self.c.create_text(W // 2, H // 2, text="This preview can't be shown.", fill=GAME["faint"],
+                self.c.create_text(W // 2, H // 2, text="This preview could not be shown.", fill=GAME["faint"],
                                    font=T.FONT)
         if self.broken:
             return
@@ -365,7 +365,7 @@ PILLOW_SHOT = 2059
 
 
 class GearPreview(Preview):
-    TEXT = "One click on a set (on the bar over the game, or Equip set here) and its pieces go on, one by one."
+    TEXT = "Select a set on the in-game bar, or select Equip Set here, and the app equips its items one by one."
     LOOP = 11.0
     FRAME_MS = 250
     SLOTS = (("Head", ("Helmet", "Hat", "Crown", "Mask", "Cap")), ("Body", ("Armor", "Coat", "Jacket", "Gusoku")),
@@ -435,23 +435,23 @@ class GearPreview(Preview):
 
     def _start(self):
         self.bar.running = "Farming"
-        self.bar.shown_status = self.E.Status(self.E.RUNNING, "Putting on Farming", total=len(self.pieces))
+        self.bar.shown_status = self.E.Status(self.E.RUNNING, "Equipping Farming", total=len(self.pieces))
 
     def _swap(self, i):
         self.on[i] = self.pieces[i][2]
         self.lit = i
-        self.bar.shown_status = self.E.Status(self.E.RUNNING, "Putting on Farming", count=i + 1,
+        self.bar.shown_status = self.E.Status(self.E.RUNNING, "Equipping Farming", count=i + 1,
                                               total=len(self.pieces), right=self.pieces[i][0])
 
     def _done(self):
         self.lit = None
         self.bar.running = None
-        self.bar.shown_status = self.E.Status(self.E.DONE, "Farming is on", f"{len(self.pieces)} pieces put on")
+        self.bar.shown_status = self.E.Status(self.E.DONE, "Farming equipped", f"{len(self.pieces)} items equipped")
 
     def frame(self, t):
         c = self.c
         c.delete("dyn")
-        c.create_text(self.bar_x, 44, text="The gear sets bar, over the game", anchor="w", fill=GAME["faint"],
+        c.create_text(self.bar_x, 44, text="In-game gear sets bar", anchor="w", fill=GAME["faint"],
                       font=("Segoe UI", 8), tags="dyn")
         for i, ((slot, _, _), item) in enumerate(zip(self.pieces, self.on)):
             x, y = 36 + (i % 2) * 100, 40 + (i // 2) * 70
@@ -573,7 +573,7 @@ class BazaarPreview(Preview):
             self.window(x0, 8, max(60, self.w - x0 - 8), H - 16, "Bazaar Post", tag="dyn")
             for i, (item, _) in enumerate(self.goods[:3] + self.goods[3:6]):
                 self.slot(x0 + 12 + (i % 3) * 38, 36 + (i // 3) * 40, item, size=34, tag="dyn")
-            self.caption("Your Bazaar Post, the price check beside it", y=H - 22)
+            self.caption("Your Bazaar Post with the price check beside it", y=H - 22)
         elif self.phase == "stall":
             x0, w = 266, max(80, self.w - 274)
             self.window(x0, 8, w, 280, "Bazaar (Pixie)", tag="dyn")
@@ -589,7 +589,7 @@ class BazaarPreview(Preview):
                               font=("Segoe UI", 8, "bold"), tags="dyn")
                 c.create_text(x0 + w - 14, y + 40, text=f"{asked:,}", anchor="e", fill=GAME["lit"],
                               font=("Segoe UI", 8, "bold"), tags="dyn")
-            self.caption("Another player's stall: point at a listing", y=H - 22)
+            self.caption("Another player’s stall (hovering over a listing)", y=H - 22)
         else:
             self.window(20, 40, 190, 230, "Inventory", tag="dyn")
             bag = self.goods[:9]
@@ -597,7 +597,7 @@ class BazaarPreview(Preview):
                 item = bag[i][0] if i < len(bag) else None
                 self.slot(30 + (i % 4) * 42, 68 + (i // 4) * 40, item, size=36,
                           count=12 if i == 1 else None, lit=i == 1 and self.hover_frame.winfo_ismapped(), tag="dyn")
-            self.caption("Your bag: point at an item", y=H - 22)
+            self.caption("Your inventory (hovering over an item)", y=H - 22)
 
 
 # ---------------------------------------------------------------- Material Tank Lookup
@@ -701,7 +701,7 @@ class TankPreview(Preview):
 # ---------------------------------------------------------------- Dungeon Guide, Quest Tracker (pictures)
 
 class GuidePreview(Preview):
-    TEXT = "What opens when you enter a dungeon (here Inside Abaddon's)."
+    TEXT = "In-game preview of the Dungeon Guide, using Inside Abaddon as an example."
     LOOP = 3600.0
 
     def build(self):
@@ -721,7 +721,8 @@ class GuidePreview(Preview):
 
 
 class QuestPreview(Preview):
-    TEXT = "Your quests in progress over the game (made-up ones here): the ones with something to do where you are first."
+    TEXT = ("In-game preview of your active quests, using sample quests. Quests with objectives in your "
+            "current area appear first.")
     LOOP = 3600.0
 
     def build(self):
@@ -753,7 +754,8 @@ class QuestPreview(Preview):
 # ---------------------------------------------------------------- Callouts
 
 class CalloutPreview(Preview):
-    TEXT = "An enemy begins a dangerous cast: a banner with a countdown and a sound. An enemy you wait for appears: another."
+    TEXT = ("In-game preview. When an enemy starts a dangerous cast, a banner appears with a countdown and a "
+            "sound. A banner also appears when a tracked enemy shows up.")
     LOOP = 11.0
 
     def build(self):
@@ -821,8 +823,8 @@ class CalloutPreview(Preview):
 # ---------------------------------------------------------------- UI Fixer
 
 class FixerPreview(Preview):
-    TEXT = ("After a client crash reset your depository boxes: Fix names and colors opens each box's settings "
-            "and puts its name and colour back.")
+    TEXT = ("In-game preview. After a client crash resets your depository boxes, Fix Names and Colours opens "
+            "each box’s settings and restores its name and colour.")
     LOOP = 15.0
     BOXES = (("Materials", "#5fd08a"), ("Gear", "#6ab0ff"), ("Demons", "#d070e0"), ("Tarot Cards", "#f0c040"),
              ("Gems", "#40d0d0"), ("Event items", "#ff8a7a"), ("Keep", "#e8eef6"), ("Spare", "#a0a0a0"))
@@ -855,7 +857,7 @@ class FixerPreview(Preview):
     def _crash(self):
         self.names = [f"Item Depository {i + 1}" for i in range(len(self.BOXES))]
         self.colors = ["#e8eef6"] * len(self.BOXES)
-        self.note = "A client crash reset them"
+        self.note = "Reset by a client crash"
 
     def _open(self, i):
         self.dialog = (i, time.monotonic())
@@ -878,7 +880,7 @@ class FixerPreview(Preview):
         lit = 2.6 <= t <= 3.3
         bx = self.w - 70
         c.create_rectangle(bx - 65, 292, bx + 65, 316, fill=T.ACCENT if lit else T.ACCENT_SOFT, outline="", tags="dyn")
-        c.create_text(bx, 304, text="Fix names and colors", fill="#ffffff", font=("Segoe UI", 8, "bold"), tags="dyn")
+        c.create_text(bx, 304, text="Fix Names and Colours", fill="#ffffff", font=("Segoe UI", 8, "bold"), tags="dyn")
         if self.dialog is not None:
             i, since = self.dialog
             name, color = self.BOXES[i]

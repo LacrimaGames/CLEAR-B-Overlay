@@ -111,7 +111,7 @@ class Panel(unittest.TestCase):
     # ---- the tests
     def test_create_three(self):
         for _ in range(3):
-            self.button("Create quick set").invoke()
+            self.button("Save as New Set").invoke()
         self.assertEqual(self.names(), ["Set 1", "Set 2", "Set 3"])
         self.assertEqual(self.bar.picked, 2)                       # the new one is picked
         self.assertEqual(self.field().get(), "Set 3")
@@ -119,7 +119,7 @@ class Panel(unittest.TestCase):
     def make(self, n=3):
         for i in range(n):
             self.game.outfit = i + 1
-            self.button("Create quick set").invoke()
+            self.button("Save as New Set").invoke()
 
     def test_rename_with_enter(self):
         self.make()
@@ -142,12 +142,12 @@ class Panel(unittest.TestCase):
         s = self.sets()[2]
         self.assertEqual(s["name"], "Boss")
         self.assertEqual([p[2] for p in s["pieces"]], [901, 902, 903])
-        self.assertIn("Boss now holds", self.said()[0])
+        self.assertIn("Boss was updated with your current gear", self.said()[0])
 
     def test_rename_then_create(self):
         self.make(2)
         self.type_name("Boss")
-        self.button("Create quick set").invoke()
+        self.button("Save as New Set").invoke()
         self.assertEqual(self.names(), ["Set 1", "Boss", "Set 3"])
         self.assertEqual(self.field().get(), "Set 3")
 
@@ -175,9 +175,9 @@ class Panel(unittest.TestCase):
         self.make()
         self.bar.picked = 1
         self.panel.build()
-        self.button("Delete set").invoke()
+        self.button("Delete Set").invoke()
         self.assertEqual(len(self.sets()), 3)                       # (asks)
-        self.button("Click again").invoke()
+        self.button("Confirm Delete").invoke()
         self.assertEqual(self.names(), ["Set 1", "Set 3"])
         self.assertEqual(self.field().get(), "Set 1")
         self.assertEqual(self.said()[0], "Deleted Set 2.")
@@ -186,32 +186,32 @@ class Panel(unittest.TestCase):
         self.make()
         self.bar.picked = 0
         self.panel.build()
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
         self.assertEqual(self.names(), ["Set 2", "Set 3"])
         self.bar.picked = 1
         self.panel.build()
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
         self.assertEqual(self.names(), ["Set 2"])
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
         self.assertEqual(self.names(), [])
-        self.button("Create quick set")                             # (still there)
+        self.button("Save as New Set")                             # (still there)
 
     def test_delete_a_set_while_its_name_is_typed(self):
         self.make()
         self.type_name("Boss")
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
         self.assertEqual(self.names(), ["Set 1", "Set 2"])         # (no "Boss" left over elsewhere)
 
     def test_overwrite_after_a_delete_hits_the_picked_set(self):
         self.make()
         self.bar.picked = 0
         self.panel.build()
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
         self.bar.picked = 1
         self.panel.build()
         self.game.outfit = 7
@@ -232,19 +232,19 @@ class Panel(unittest.TestCase):
 
     def test_at_most_sets(self):
         for _ in range(E.MOST_SETS):
-            self.button("Create quick set").invoke()
-        self.button("Create quick set").invoke()
+            self.button("Save as New Set").invoke()
+        self.button("Save as New Set").invoke()
         self.assertEqual(len(self.sets()), E.MOST_SETS)
-        self.assertIn("At most", self.said()[0])
+        self.assertIn("You can save up to", self.said()[0])
 
     def test_no_two_sets_with_one_name(self):
         # (a set is told apart by its name while being put on: a twin would be cancelled instead)
         self.make()
         self.bar.picked = 0
         self.panel.build()
-        self.button("Delete set").invoke()
-        self.button("Click again").invoke()
-        self.button("Create quick set").invoke()
+        self.button("Delete Set").invoke()
+        self.button("Confirm Delete").invoke()
+        self.button("Save as New Set").invoke()
         self.assertEqual(self.names(), ["Set 2", "Set 3", "Set 4"])
         self.type_name("Set 2")                                     # (renamed to another's name)
         self.field().event_generate("<Return>")
@@ -259,7 +259,7 @@ class Panel(unittest.TestCase):
     def test_nothing_worn_says_so(self):
         self.game.read = lambda client: ({}, {}, None, [])
         self.page._read = self.game.read
-        self.button("Create quick set").invoke()
+        self.button("Save as New Set").invoke()
         self.assertEqual(self.sets(), [])
         self.assertIn("no gear equipped", self.said()[0])
 

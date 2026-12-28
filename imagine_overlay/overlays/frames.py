@@ -596,8 +596,8 @@ class PartyFrames(Floating):
         demon = member.demon if self.settings()["party_demons"] else None
         buffs, debuffs = self._shown(member), self._debuffs(member)
         empty = member.effects is not None and not buffs and not debuffs
-        note = "too far away" if member.effects is None else \
-            ("no party buffs watched" if not self.settings()["buff_watch_party"] else "no party buffs on them") \
+        note = "out of range" if member.effects is None else \
+            ("no party buffs selected" if not self.settings()["buff_watch_party"] else "no party buffs active") \
             if empty else None
         if note:
             inner = small.measure(note)
@@ -742,7 +742,7 @@ class PartyFrames(Floating):
                     self.hp_bar(c, x0, y, w - x0 - PAD, 3, unit.mp / unit.max_mp, COLORS["mp"])
                 y += 4
             if unit.effects is None:
-                c.create_text(x0, y + small.metrics("linespace") / 2, text="too far away", anchor="w",
+                c.create_text(x0, y + small.metrics("linespace") / 2, text="out of range", anchor="w",
                               fill=COLORS["faint"], font=small)
                 y += small.metrics("linespace")
             else:

@@ -171,7 +171,7 @@ class TheLabel(unittest.TestCase):
         hs.spot = spot
         hs._draw(what, 9, target=hs._target(what, spot))
         texts = _texts(hs.body)
-        self.assertIn("Show ALL their pieces in the app", texts)
+        self.assertIn("Show All Set Pieces in the App", texts)
         self.assertIn("from Jinshi's Uniform (Another)", texts)
         self.assertIn("Tarot", texts)                                  # (its tarot and soul stone, with effects)
         self.assertIn("Spades'", texts)
@@ -204,10 +204,10 @@ class TheLabel(unittest.TestCase):
         self.assertEqual(hs.what(spot), ("unsure", AZ.UNSURE))
         self.assertIsNone(hs._target(hs.what(spot), spot))
         hs._draw(hs.what(spot), 9)
-        self.assertIn("Can't tell whose gear this is", _texts(hs.body))
+        self.assertIn("Could not identify this player", _texts(hs.body))
         hs.analyze_cells = [((10, 10, 32, 32), -1, None, (0, 0, 232, 305), None, AZ.SEARCHING)]
         hs._draw(hs.what(hs.at((20, 20))), 9)
-        self.assertIn("Reading their gear...", _texts(hs.body))
+        self.assertIn("Reading gear…", _texts(hs.body))
 
     def test_all_their_pieces_in_the_app(self):
         from imagine_overlay import app as A
@@ -222,7 +222,7 @@ class TheLabel(unittest.TestCase):
         texts = _texts(page.view.details)
         self.assertIn("Their gear", texts)
         self.assertIn("3 found", texts)
-        self.assertEqual(texts.count("the one you pointed at"), 1)
+        self.assertEqual(texts.count("the one you hovered over"), 1)
         self.assertLess(texts.index("Ring of Amala - Satan +3"), texts.index("Black Lacquered Navy Blue Gusoku"))
         self.assertIn("Steamgal Mask II", texts)
         page.show_analyzed(types.SimpleNamespace(), None)

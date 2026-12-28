@@ -1,1 +1,1 @@
-"""The teleport hotbar: Ariadne's Thread destinations on buttons over the game."""
+"""The teleporter: every Ariadne's Thread destination in a window over the game."""

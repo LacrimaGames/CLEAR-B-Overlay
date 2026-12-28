@@ -130,7 +130,7 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
                     last["failing"] = t
                     log.debug("the bag didn't read (%s): trying again", e)
                 if t - last["failing"] >= bag_unreadable:
-                    raise S.Stop(f"your bag can't be read ({e})") from e
+                    raise S.Stop(f"your inventory could not be read ({e})") from e
                 if not fresh and last["bag"] is not None:
                     return last["bag"]
                 time.sleep(POLL)
@@ -207,9 +207,9 @@ def run(pid, items, storable, progress=None, stop=lambda: False, notify=None, na
 def summary(done, skipped):
     """What the button says when a run ends."""
     text = (f"Stored {done} stacks" if done != 1 else
-            f"Stored {done} stack") if done else "Nothing stored"
+            f"Stored {done} stack") if done else "Nothing was stored"
     if skipped:
-        text += f"; skipped {', '.join(skipped[:2])}{'…' if len(skipped) > 2 else ''} (full?)"
+        text += f". Skipped {', '.join(skipped[:2])}{'…' if len(skipped) > 2 else ''} (tank full?)"
     return text
 
 

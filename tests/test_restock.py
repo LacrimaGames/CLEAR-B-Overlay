@@ -446,7 +446,7 @@ class Rounds(unittest.TestCase):
             for tops_up in (True, False):
                 game = Game({0: (1, 1), 1: (2, 1), 2: (ITEM, min(3, stack))}, 50, stack, 10 ** 12, tops_up)
                 bought, why = self.run_on(game, keep=2)
-                self.assertTrue(why.startswith("your bag is full"), (stack, why))
+                self.assertTrue(why.startswith("your inventory is full"), (stack, why))
                 self.assertEqual(len(game.bag), 48, (stack, tops_up))                # 2 kept free
                 most = 4 + -(-sum(game.buys) // S.RESTOCK_MOST)                     # learns in a few rounds
                 self.assertLessEqual(len(game.buys), most, (stack, tops_up, game.buys))

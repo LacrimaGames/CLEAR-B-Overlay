@@ -16,7 +16,7 @@ import tkinter as tk
 
 from .. import plugins as PG
 from .. import theme as T
-from ..winutil import client_origin_and_size, move_window
+from ..winutil import client_origin_and_size, move_window, not_closable
 from ..buffs.presets import BUNDLES, pick
 from . import placing as PL
 from .buttons import HasButtons
@@ -164,6 +164,7 @@ class Floating(HasButtons):
         self.top = tk.Toplevel(self.app.root)
         self.top.title(self.title)
         self.top.overrideredirect(True)
+        not_closable(self.top)
         self.top.attributes("-topmost", True)
         self.top.configure(bg=KEY)
         self.top.attributes("-transparentcolor", KEY)
@@ -295,7 +296,7 @@ class Floating(HasButtons):
     # ------------------------------------------------------------ placing
 
     def saved_position(self):
-        """Its kept [dx, dy] (a teleport group's is in its group: hotbar.GroupBar)."""
+        """Its kept [dx, dy]."""
         return self.settings()[self.position_key]
 
     def keep_position(self, offset):

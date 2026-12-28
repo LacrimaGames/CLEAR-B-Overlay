@@ -275,9 +275,9 @@ class ListingSearch(unittest.TestCase):
                                 ("title", "In your inventory"), ("item", 4, "White Shoes Voucher", 1)])
 
     def test_nothing_found(self):
-        self.assertEqual(BZ.listing_rows(self.SECTIONS, "macca"), [("note", "None of your items has that name")])
+        self.assertEqual(BZ.listing_rows(self.SECTIONS, "macca"), [("note", "No matching items found")])
         looking = [("In your depository", None, "")]
-        self.assertEqual(BZ.listing_rows(looking, "dcm"), [("note", "None of your items has that name")])
+        self.assertEqual(BZ.listing_rows(looking, "dcm"), [("note", "No matching items found")])
 
 
 class Inventory(unittest.TestCase):

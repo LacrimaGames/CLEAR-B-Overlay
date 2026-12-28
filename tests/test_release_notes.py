@@ -93,7 +93,7 @@ class InTheWindow(unittest.TestCase):
 
     def test_no_notes(self):
         self.A.fill_notes(self.box, "")
-        self.assertEqual(self.box.get("1.0", "end-1c"), "No release notes.")
+        self.assertEqual(self.box.get("1.0", "end-1c"), "No release notes are available for this version.")
 
 
 if __name__ == "__main__":

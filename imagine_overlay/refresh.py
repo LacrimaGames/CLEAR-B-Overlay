@@ -18,9 +18,9 @@ SPEEDS = {
     "fast": {"poll_ms": 50, "read_every": 0.25, "talk_every": 0.075, "cast_ms": 16},
 }
 NAMES = ("slow", "normal", "fast")
-LABELS = {"slow": "Slow / Stable", "normal": "Normal", "fast": "Fast"}
+LABELS = {"slow": "Slow", "normal": "Normal", "fast": "Fast"}
 NOTES = {"slow": "Lowest CPU usage. Overlays may update slightly later than the game.",
-         "normal": "The usual pace.",
+         "normal": "Standard update rate and CPU usage. Recommended for most PCs.",
          "fast": "Overlays update roughly twice as often, providing smoother cast bars and faster hiding during "
                  "conversations. Uses about twice as much CPU as Normal mode."}
 DEFAULT = "normal"

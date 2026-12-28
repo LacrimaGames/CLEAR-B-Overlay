@@ -87,7 +87,7 @@ class Actions(unittest.TestCase):
                                 ("go", ("Home III", "Terminal"))])
         self.assertTrue(s["party_focus_hp"])
 
-    def test_an_empty_hotbar_place_fails_with_a_sound(self):
+    def test_a_favourite_that_isnt_there_fails_with_a_sound(self):
         from imagine_overlay.buffs import sounds
         played = []
         real = sounds.play

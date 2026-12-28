@@ -505,7 +505,7 @@ class Popup(BabelData):
         self.assertEqual([n for n, _ in p.head_buttons()], ["fold", "next", "prev"])   # (no ×)
         p.pressed("next")
         self.assertEqual(p.floor, 1)
-        self.assertIn("Nothing known for this dungeon yet.", self.lines())
+        self.assertIn("No information is available for this dungeon yet.", self.lines())
         p.pressed("prev")
         p.pressed("prev")
         self.assertEqual(p.floor, 2)                                  # (round the floors)
@@ -838,7 +838,7 @@ class QuestTracker(BabelData):
         p.pressed("gear")
         self.assertEqual(p.overlay.gears, ["quests"])
         from imagine_overlay.buffs import overlay as BO
-        self.assertEqual(BO.SWITCHES["quests"], [("quest_tracker", "Show the quest tracker")])
+        self.assertEqual(BO.SWITCHES["quests"], [("quest_tracker", "Show the Quest Tracker")])
         self.assertEqual([k for k, *_ in BO.SWITCHES["guide"]], ["dungeon_guide"])
         self.assertIn("dungeon_guide", BO.GLOBAL_SWITCHES)                # (for every character)
         self.char["quest_tracker"] = False

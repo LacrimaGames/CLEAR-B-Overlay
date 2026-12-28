@@ -53,9 +53,9 @@ class KeptWhole(unittest.TestCase):
             with open(os.path.join(folder, "es.json"), "w", encoding="utf-8") as f:
                 json.dump({"Open {x}": "Abrir {x}"}, f)
             with open(os.path.join(folder, "keep.json"), "w", encoding="utf-8") as f:
-                json.dump(["Open the item you are pointing at", "Settings"], f)
+                json.dump(["Open the item you are hovering over", "Settings"], f)
             L.use("es")
-            self.assertEqual(L.tr("Open the item you are pointing at"), "Open the item you are pointing at")
+            self.assertEqual(L.tr("Open the item you are hovering over"), "Open the item you are hovering over")
             self.assertEqual(L.tr("Open Settings"), "Abrir Settings")       # (an app text of its own)
             self.assertEqual(L.tr("Open 3"), "Abrir 3")                     # (a number)
             # one word of its own never takes over a longer text, or a name the player typed

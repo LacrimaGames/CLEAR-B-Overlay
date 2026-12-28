@@ -30,7 +30,7 @@ class DebugWizard:
         self.path = None
         self.about = None             # the character's alias and the description, as in the zip
         self.top = tk.Toplevel(app.root, bg=T.BG)
-        self.top.title("Debug dump")
+        self.top.title("Debug Log")
         self.top.geometry("580x500")
         self.top.minsize(500, 440)
         self.top.protocol("WM_DELETE_WINDOW", self.close)
@@ -72,13 +72,13 @@ class DebugWizard:
             self._text("No character is currently logged in. Log in first so the debug log can capture the app’s "
                        "in-game state.", fg=T.FAINT, font=T.FONT_SMALL)
         row = self._buttons()
-        ttk.Button(row, text="Start logging", style="Accent.TButton", command=self.start).pack(side="right")
+        ttk.Button(row, text="Start Logging", style="Accent.TButton", command=self.start).pack(side="right")
         ttk.Button(row, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right", padx=8)
 
     def start(self):
         name = self.choice.get().replace("  (not in game)", "").strip()
         if not name:
-            messagebox.showinfo("Debug dump", "Pick a character first.", parent=self.top)
+            messagebox.showinfo("Debug Log", "Select a character first.", parent=self.top)
             return
         self.character = name
         self.started = time.monotonic()
@@ -99,7 +99,7 @@ class DebugWizard:
         self.clock.pack(anchor="w", pady=(4, 0))
         self._tick()
         row = self._buttons()
-        ttk.Button(row, text="Done logging", style="Accent.TButton", command=self.done).pack(side="right")
+        ttk.Button(row, text="Done Logging", style="Accent.TButton", command=self.done).pack(side="right")
         ttk.Button(row, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right", padx=8)
 
     def _tick(self):
@@ -110,8 +110,8 @@ class DebugWizard:
             log.info("=== debug log stopped by itself after %s minutes ===", MOST_MINUTES)
             self.done(auto=True)
             return
-        self.clock.configure(text=f"●  Recording for {secs // 60}:{secs % 60:02d}  "
-                                  f"(stops by itself after {MOST_MINUTES} minutes)")
+        self.clock.configure(text=f"●  Recording: {secs // 60}:{secs % 60:02d}  "
+                                  f"(stops automatically after {MOST_MINUTES} minutes)")
         self.top.after(1000, self._tick)
 
     def done(self, auto=False):
@@ -131,7 +131,7 @@ class DebugWizard:
         self._text("Recording has stopped. Briefly describe the issue: what you did, what you expected to "
                    "happen, and what happened instead.")
         row = self._buttons()
-        ttk.Button(row, text="Save debug log", style="Accent.TButton", command=self.save).pack(side="right")
+        ttk.Button(row, text="Save Debug Log", style="Accent.TButton", command=self.save).pack(side="right")
         ttk.Button(row, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right", padx=8)
         self.description = tk.Text(self.body, height=7, wrap="word", bg=T.CARD_HI, fg=T.TEXT,
                                    insertbackground=T.TEXT, relief="flat", font=T.FONT, padx=8, pady=6)
@@ -141,19 +141,20 @@ class DebugWizard:
     def save(self):
         text = self.description.get("1.0", "end").strip()
         if not text:
-            messagebox.showinfo("Debug dump", "Enter a brief description of the issue first.", parent=self.top)
+            messagebox.showinfo("Debug Log", "Enter a brief description of the issue first.", parent=self.top)
             return
         try:
             self.path, self.about = debug.make_report(self.app, description=text, character=self.character)
         except debug.NameLeft as e:
             log.error("debug log not saved: %s", e)
-            problems.error(self.app, "The debug log wasn't saved", "A character name could not be anonymized. "
+            problems.error(self.app, "The debug log could not be saved", "A character name could not be anonymized. "
                                                                    "Debug logs must not contain character names.",
                            f"Please report this to Lacrima on Discord (username: {DISCORD}).")
             return
         except Exception:
             log.exception("debug log failed")
-            problems.error(self.app, "The debug log wasn't saved", "Something went wrong while it was written.",
+            problems.error(self.app, "The debug log could not be saved", "An error occurred while the file was being "
+                                                                   "written.",
                            f"Try again. If the problem persists, contact Lacrima on Discord (username: {DISCORD}).")
             return
         self.step_saved()
@@ -162,7 +163,7 @@ class DebugWizard:
         for w in self.body.winfo_children():
             w.destroy()
         T.label(self.body, "Saved", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w", pady=(2, 8))
-        self._text(f"The debug log is on your Desktop:\n{os.path.basename(self.path)}")
+        self._text(f"The debug log was saved to your Desktop:\n{os.path.basename(self.path)}")
         self._text("The report contains your description, logs, settings, and the game data observed by the app. "
                    "Names are anonymized (Character 1, Character 2, Party Member 1, and so on). Entity IDs, "
                    "Macca amounts, and your Windows username are removed.", fg=T.FAINT, font=T.FONT_SMALL)
@@ -173,7 +174,7 @@ class DebugWizard:
                    ").")
         row = self._buttons()
         ttk.Button(row, text="Close", style="Ghost.TButton", command=self.close).pack(side="right")
-        ttk.Button(row, text="Show the file", style="Ghost.TButton",
+        ttk.Button(row, text="Show in Folder", style="Ghost.TButton",
                    command=lambda: debug.show_in_folder(self.path)).pack(side="right", padx=8)
         ttk.Button(row, text="Report on GitHub", style="Accent.TButton", command=self.report).pack(side="left")
 

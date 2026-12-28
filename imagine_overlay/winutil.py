@@ -266,6 +266,24 @@ def stay_on_top(toplevel, focus=True):
     toplevel.after(400, keep)                    # (after bring_to_front's own 300 ms)
 
 
+def work_area(window):
+    """(x, y, width, height) of the main screen without the taskbar, or all of it if Windows doesn't say."""
+    rect = W.RECT()
+    try:
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0) and rect.bottom > rect.top:
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top      # (SPI_GETWORKAREA)
+    except Exception:
+        pass
+    return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+
+
+def not_closable(toplevel, close=None):
+    """Alt+F4 (or Windows asking a window to close) does nothing to this overlay, or calls `close`.
+    An overlay has the keyboard while the pointer is on its buttons, and Tk would remove its window
+    for good: that character's overlays then stopped updating until a restart (2026-12-28)."""
+    toplevel.protocol("WM_DELETE_WINDOW", close or (lambda: None))
+
+
 def overlay_style(toplevel, click_through=False):
     """Make a Tk toplevel an overlay: always on top, no taskbar entry, and never taking focus
     from the game. Normally it takes mouse clicks, so they never reach the game (where a click
@@ -322,6 +340,11 @@ WINE = {"mode": False}
 
 def wine_mode():
     return WINE["mode"]
+
+
+def mouse_button_down():
+    """Whether the left, right or middle mouse button is held."""
+    return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
 
 
 def app_in_front():

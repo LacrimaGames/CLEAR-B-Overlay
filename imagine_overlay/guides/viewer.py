@@ -10,7 +10,7 @@ import math
 import tkinter as tk
 
 from .. import popups, theme as T
-from ..winutil import client_origin_and_size
+from ..winutil import client_origin_and_size, not_closable
 
 log = logging.getLogger("guides")
 
@@ -31,6 +31,7 @@ class Viewer:
         self.top.title("CLEAR-B Overlay: route picture")
         self.top.withdraw()
         self.top.overrideredirect(True)
+        not_closable(self.top, self.close)
         self.top.attributes("-topmost", True)
         head = tk.Frame(self.top, bg=T.CARD)
         head.pack(fill="x", padx=8, pady=(6, 4))
@@ -74,7 +75,7 @@ class Viewer:
             image = None
         self.image = image
         self.picture.configure(image=image if image is not None else "",
-                               text="" if image is not None else "This picture can't be read.")
+                               text="" if image is not None else "This picture could not be opened.")
         count = f"  ·  {self.index + 1} of {len(self.pictures)}" if len(self.pictures) > 1 else ""
         self.caption.configure(text=p["caption"] + count)
         self.by.configure(text=("From " + p["by"]) if p["by"] else "")

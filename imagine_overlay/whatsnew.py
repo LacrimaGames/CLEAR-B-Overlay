@@ -50,13 +50,13 @@ STEPS = [
      "open the Fusion Helper over the game."),
     ("1.21.0", ("hotkeys",), ("new_hotkeys",), "Two new hotkeys",
      "Press Ctrl+R to start or stop a farming run (Run Log), or Ctrl+J to open the Fusion Helper over the game."),
-    ("1.21.0", ("overlays", "general"), ("recap",), "Death recap",
+    ("1.21.0", ("overlays", "recap"), ("recap",), "Death Recap",
      "After you die, review the damage you took during the previous 5 seconds: attacker and skill, damage "
      "dealt, your HP after each hit, healing (in green), and your distance from the killing enemy."),
-    ("1.21.0", ("overlays", "general"), ("bag",), "Bag space",
+    ("1.21.0", ("overlays", "bag"), ("bag",), "Bag Space",
      "Displays a badge showing your remaining inventory slots. It turns orange and plays a chime at 5 free slots "
      "or fewer, then flashes red when your inventory is full."),
-    ("1.21.0", ("overlays", "general"), ("supplies",), "Supplies",
+    ("1.21.0", ("overlays", "bag"), ("supplies",), "Supplies",
      "Track essential supplies and set a minimum quantity for each. An in-game badge lists items below their "
      "target quantity, a chime plays when supplies run low, and a warning appears if you enter a dungeon without "
      "enough."),
@@ -66,9 +66,9 @@ STEPS = [
     ("1.21.0", ("overlays", "target"), ("target_distance",), "Distance to your target",
      "Displays the target’s distance and HP percentage. Distance is green within the configured range and red "
      "when beyond it. The Focus Target frame also shows this information."),
-    ("1.21.0", ("quests",), ("quest_tab",), "Quest Tracker has its own tab",
+    ("1.21.0", ("quests",), ("quest_tab",), "The Quest Tracker has its own tab",
      "The Quest Tracker toggle and your hidden quests have moved here from the Dungeon Guide page."),
-    ("1.21.0", ("gear",), ("previews",), "Every tool shows itself at work",
+    ("1.21.0", ("gear",), ("previews",), "Every tool has a preview",
      "Each tool now has a live-style preview on the right side of its page, similar to the overlay previews. "
      "Examples use sample items and data."),
     ("1.21.0", ("settings",), ("problem_popups",), "When a feature stops",
@@ -80,7 +80,7 @@ STEPS = [
      "three slots: S1 (set and set bonus), S2 (stats), and S3 (effects), plus its drop location. Search by name, "
      "ID, stat line, or location across one or all slots, and filter by equipment type (Ring, Top, Weapon, "
      "etc.). Select an item to see which tickets contain it."),
-    ("1.22.0", ("lookup",), ("lookup_game",), "Item Lookup over the game",
+    ("1.22.0", ("lookup",), ("lookup_game",), "Item Lookup in-game",
      "Press Ctrl+I to open Item Lookup over the game. Use ⚙ to configure its width, text size, and result count. "
      "Hover over an item in your inventory, a depository box, the Material Tank, or a bazaar stall to view its "
      "slots. Hover over a ticket to see its contents and set bonus; select its button or press Ctrl+O to open "
@@ -108,10 +108,25 @@ STEPS = [
      "Choose the language of the app’s windows and overlays: English, Español or Português. The app "
      "restarts in the new language. Game names stay as the game shows them, and any text not translated yet "
      "stays in English."),
-    ("1.23.0", ("callouts",), ("callout_place",), "Callouts for one place",
+    ("1.23.0", ("callouts",), ("callout_place",), "Callouts for one location",
      "Limit a callout to one dungeon or zone with Only In, or choose Anywhere. Select Where I Am Now to fill in "
      "your current location. The built-in callouts now play only in Inside Abaddon, so a regular Baphomet "
      "elsewhere no longer triggers one."),
+    ("1.23.0", ("overlays", "clock"), ("clock",), "Game Clock",
+     "The game’s compass now shows the in-game time, the moon phase, and the server time (GMT+9). Choose one "
+     "of three styles here: in the title bar, a strip with the next Full Moon, or a card with the time until "
+     "the next Full Moon and New Moon."),
+    ("1.23.0", ("overlays", "bag"), ("bag_tab",), "Bag and Supplies",
+     "Bag Space and Supplies now have their own tab with a preview and a text size setting. They are also a "
+     "separate plugin that you can turn on or off under Plugins."),
+    ("1.23.0", ("overlays", "recap"), ("recap_tab",), "Death Recap",
+     "The Death Recap now has its own tab with a preview and settings for its width and text size. It is also "
+     "a separate plugin that you can turn on or off under Plugins."),
+    ("1.23.0", ("teleport",), ("teleport_window",), "Teleport Window",
+     "Every destination now opens in one large window when you use your Ariadne’s Thread or Ariadne skill. "
+     "Select a destination to warp there. This replaces the small teleport bar and its groups; the "
+     "destinations you had there are now your favourites (★). Choose one of three styles. The preview shows "
+     "your own destinations."),
 ]
 
 
@@ -130,6 +145,8 @@ SPOTS = {
     "point_prices": lambda app: [app.price_ticks[k] for k in ("stall_prices", "hover_prices") if k in app.price_ticks],
     "recap": lambda app: app.ov_ticks["recap_enabled"],
     "bag": lambda app: [app.ov_ticks[k] for k in ("bag_enabled", "bag_sound") if k in app.ov_ticks],
+    "bag_tab": lambda app: [app.ov_ticks["bag_enabled"].master, app.preview_canvases["bag"]],
+    "recap_tab": lambda app: [app.ov_ticks["recap_enabled"].master, app.preview_canvases["recap"]],
     "target_distance": lambda app: app.ov_ticks["target_distance"],
     "problem_popups": lambda app: app.problem_tick,
     "item_guard": lambda app: app.guard_tick,
@@ -139,11 +156,12 @@ SPOTS = {
     "lookup_saved": lambda app: app.lookup_page.saved_box,
     "language": lambda app: app.language_box.master,
     "callout_place": lambda app: app.callouts_page.place_row,
+    "clock": lambda app: [app.ov_ticks["clock_enabled"].master, app.preview_canvases["clock"]],
+    "teleport_window": lambda app: app.teleports.window_card,
     "plugins": lambda app: app.tab_buttons["plugins"],
 }
-# spots on a tab that stays when their plugin is off (Overlays, General; Party frames): skipped then
-SPOT_PLUGIN = {"recap": "alerts", "bag": "combat", "supplies": "combat", "party_down": "alerts",
-               "target_distance": "combat"}
+# spots on a tab that stays when their plugin is off (Party frames): skipped then
+SPOT_PLUGIN = {"party_down": "alerts", "target_distance": "combat"}
 
 
 def may_show(app, step):

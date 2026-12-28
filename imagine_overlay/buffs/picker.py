@@ -119,7 +119,7 @@ class BuffPicker:
         searching = bool(self.query.get().strip())
         for group, statuses in self._groups():
             watched = sum(1 for s in statuses if self._any(s.id))
-            label = f"{group}  ·  {len(statuses)}{f'  ·  {watched} watched' if watched else ''}"
+            label = f"{group}  ·  {len(statuses)}{f'  ·  {watched} tracked' if watched else ''}"
             icon = (self.app.icons.dot(T.GREEN) if group == ACTIVE
                     else self.app.icons.for_group(group, self.table))
             parent = self.tree.insert("", "end", iid=f"g:{group}", text="  " + label, image=icon,

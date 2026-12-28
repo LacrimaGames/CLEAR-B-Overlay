@@ -113,7 +113,7 @@ class SlotsWindow:
         top.resizable(False, False)
         body = tk.Frame(top, bg=T.BG, padx=20, pady=16)
         body.pack(fill="both", expand=True)
-        title = f"{newcomer} can't be registered" if newcomer else "Too many characters registered"
+        title = f"{newcomer} cannot be registered" if newcomer else "Too many characters registered"
         T.label(body, title, bg=T.BG, font=T.FONT_HEAD).pack(anchor="w")
         T.label(body, RULE, bg=T.BG, fg=T.RED, wraplength=470, justify="left").pack(anchor="w", pady=(8, 0))
         self.text = T.label(body, "", bg=T.BG, fg=T.MUTED, wraplength=470, justify="left")
@@ -163,7 +163,7 @@ class SlotsWindow:
                 ("" if name in have else L.tr("  ·  locked"))
             T.label(row, state, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
             if name in live:
-                T.label(row, "log out first to delete", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right")
+                T.label(row, "Log out first to delete", fg=T.FAINT, font=T.FONT_SMALL).pack(side="right")
             else:
                 ttk.Button(row, text="Delete", style="Small.TButton",
                            command=lambda n=name: self.delete(n)).pack(side="right")

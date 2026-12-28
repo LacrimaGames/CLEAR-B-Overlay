@@ -26,9 +26,10 @@ log = logging.getLogger("plugins")
 
 ON, CHOSEN = "plugins_on", "plugins_chosen"
 SEEN, DUE = "plugin_guides_seen", "plugin_guides_due"
-DEFAULTS = {ON: [], CHOSEN: False, SEEN: [], DUE: []}
+KNOWN = "plugins_known"                # the later plugins (LATER) the player's choice already covers
+DEFAULTS = {ON: [], CHOSEN: False, SEEN: [], DUE: [], KNOWN: []}
 CORE = "Dashboard · Settings · Hotkeys · item protection · languages · updates"
-NEW_PLAYER = ("combat", "bazaar")      # ticked at first for a new player
+NEW_PLAYER = ("combat", "bag", "clock", "bazaar")      # ticked at first for a new player
 
 
 def adds_lines(p):
@@ -52,37 +53,46 @@ class Plugin:
 
 
 PLUGINS = (
-    Plugin("combat", "Combat overlays",
-           "Track your buffs with the Buff List, Rotation Bar, Target, Focus, and Party frames. Also display "
-           "inventory space and supplies over the game.",
-           (("overlays", "Buff list, Rotation bar, Target, Focus, Party frames, Bag space, Supplies"),
-            ("hotkeys", "Ctrl+T, Ctrl+F")),
-           kinds=("list", "bar", "target", "focus", "party", "bag", "supplies"),
+    Plugin("combat", "Combat Overlays",
+           "Track your buffs with the Buff List, Rotation Bar, Target, Focus, and Party frames.",
+           (("overlays", "Buff List, Rotation Bar, Target Frame, Focus Target, Party Frames"), ("hotkeys",
+                                                                                                "Ctrl+T, Ctrl+F")),
+           kinds=("list", "bar", "target", "focus", "party"),
            hotkeys=("focus", "hp_focus"), overlay_tabs=("buffs", "list", "bar", "target", "party")),
-    Plugin("alerts", "Combat alerts",
-           "Alerts for dangerous enemy casts, a Death Recap, and notifications when a party member is down.",
-           (("tools", "Callouts"), ("overlays", "Callouts, Death recap, Party member down")),
-           tools=("callouts",), kinds=("callouts", "recap")),
+    Plugin("bag", "Bag and Supplies",
+           "Shows your free inventory space and low supplies in small in-game badges.",
+           (("overlays", "Bag Space, Supplies"),), kinds=("bag", "supplies"), overlay_tabs=("bag",)),
+    Plugin("alerts", "Combat Alerts",
+           "Alerts for dangerous enemy casts, and notifications when a party member is down.",
+           (("tools", "Callouts"), ("overlays", "Callouts, Party Member Down")),
+           tools=("callouts",), kinds=("callouts",)),
+    Plugin("recap", "Death Recap",
+           "When your character dies, shows what hit you in the last 5 seconds: the damage, the healing, and "
+           "your HP.",
+           (("overlays", "Death Recap"),), kinds=("recap",), overlay_tabs=("recap",)),
+    Plugin("clock", "Game Clock",
+           "Shows the in-game time, the moon phase, and the server time on the game’s compass.",
+           (("overlays", "Game Clock"),), kinds=("clock",), overlay_tabs=("clock",)),
     Plugin("bazaar", "Bazaar Checker",
            "Price checks beside the Bazaar Post and Item Depository, hover price tooltips, and a Wishlist.",
-           (("tools", "Bazaar Checker"), ("overlays", "Price panels, Prices on hover, Wishlist popup")),
+           (("tools", "Bazaar Checker"), ("overlays", "Price Panels, Prices on Hover, Wishlist Popup")),
            tools=("prices",), parts=("prices", "depot", "stall_prices", "hover_price")),
     Plugin("gear", "Gear Maintainer",
            "Gear Swapper and its bar, Repair All and Repair Kits, the Equipment Durability overlay, and UI Fixer.",
            (("tools", "Repair, Gear Swapper, UI Fixer"),
-            ("overlays", "Repair All button, Durability, Gear set bar"),
-            ("hotkeys", "Ctrl+K, gear sets")), tools=("repair", "gear", "fixer"),
+            ("overlays", "Repair All Button, Equipment Durability, Gear Sets Bar"),
+            ("hotkeys", "Ctrl+K, Gear Sets")), tools=("repair", "gear", "fixer"),
            kinds=("gear", "gear_sets"), hotkeys=("kits", "gearset")),
     Plugin("lookup", "Item Lookup",
            "View item slots and drop locations, SI’d items, analyzed players, and saved gear sets.",
-           (("tools", "Item Lookup"), ("overlays", "Item Lookup, Slots on hover"), ("hotkeys", "Ctrl+I, Ctrl+O")),
+           (("tools", "Item Lookup"), ("overlays", "Item Lookup, Slots on Hover"), ("hotkeys", "Ctrl+I, Ctrl+O")),
            tools=("lookup",), kinds=("lookup",),
            parts=("lookup", "hover_slots"), hotkeys=("lookup", "lookup_open")),
     Plugin("guide", "Dungeon Guide",
            "Automatically display the dungeon guide in-game, including routes, bosses, and recommended supplies.",
            (("tools", "Dungeon Guide"), ("overlays", "Dungeon Guide")), tools=("guides",), kinds=("guide",)),
     Plugin("quests", "Quest Tracker",
-           "Your quests over the game, with what's left to do.",
+           "Shows your active quests in-game and what is left to do.",
            (("tools", "Quest Tracker"), ("overlays", "Quest Tracker")), tools=("quests",), kinds=("quests",)),
     Plugin("runlog", "Run Log",
            ("Track Macca, item drops valued at bazaar prices, XP, and per-hour totals for dungeon runs and "
@@ -90,19 +100,21 @@ PLUGINS = (
            (("tools", "Run Log"), ("overlays", "Run Log"), ("hotkeys", "Ctrl+R")), tools=("runs",), kinds=("run",),
            hotkeys=("run",)),
     Plugin("teleport", "Teleporter",
-           "Access saved destinations from an in-game hotbar and double-click to warp.",
-           (("tools", "Teleporter"), ("overlays", "Teleport hotbar"), ("hotkeys", "Ctrl+F1 to Ctrl+F12")),
-           tools=("teleport",), kinds=("teleport",), hotkeys=("teleport",)),
+           "Shows every destination in one window when you use your Ariadne’s Thread or Ariadne skill.",
+           (("tools", "Teleporter"), ("overlays", "Teleport Window"), ("hotkeys", "Ctrl+F1 to Ctrl+F12")),
+           tools=("teleport",), kinds=("teleport_window",), hotkeys=("teleport",)),
     Plugin("mixing", "Auto Mixing",
            "Automatically performs saved Item Mix recipes and calculates the ingredients you need.",
            (("tools", "Auto Mixing"),), tools=("mixing",)),
     Plugin("tank", "Material Tank",
            "Adds a search box to the in-game Material Tank and a Store in Tank button.",
-           (("tools", "Material Tank Lookup"), ("overlays", "Search box, Store in Tank button")), tools=("tank",), parts=("tank", "store")),
+           (("tools", "Material Tank Lookup"), ("overlays", "Search Box, Store in Tank Button")), tools=("tank",),
+           parts=("tank", "store")),
     Plugin("fusion", "Fusion Helper",
            "Find every demon fusion recipe and see what two demons can create.",
-           (("tools", "Fusion"), ("hotkeys", "Ctrl+J")), tools=("fusion",), parts=("fusion",), hotkeys=("fusion",)),
-    Plugin("digitalize", "Digitalize info",
+           (("tools", "Fusion Helper"), ("hotkeys", "Ctrl+J")), tools=("fusion",), parts=("fusion",),
+           hotkeys=("fusion",)),
+    Plugin("digitalize", "Digitalize Info",
            ("Hover over a demon in the Digitalize window to view its family, your Digitalize level, and the "
             "effect duration."),
            (("", "Displays a demon’s race and maximum Digitalize duration in an overlay when you hover over it."),)),
@@ -119,8 +131,19 @@ _OVTAB = {k: p.key for p in PLUGINS for k in p.overlay_tabs}
 # guide seen, or due) have all of the new ones instead (_settings), so nothing a player had disappears.
 SPLIT = {"dungeons": ("guide", "quests", "runlog")}
 
+# Plugins that came after players had chosen: {new key: the plugin it goes with}. Once, it is on where
+# that one is on (its "This is new:" step shows it); from then on the player's own choice counts.
+LATER = {"clock": "combat", "bag": "combat", "recap": "alerts"}     # (bag, recap: parts of those before)
+
 
 def _upgrade(s):
+    known = s.get(KNOWN)
+    if s.get(CHOSEN) and not (isinstance(known, list) and all(k in known for k in LATER)):
+        known = known if isinstance(known, list) else []
+        wanted = set(s.get(ON) or ())
+        wanted |= {new for new, beside in LATER.items() if new not in known and beside in wanted}
+        s[ON] = [k for k in (*KEYS, *SPLIT) if k in wanted]
+        s[KNOWN] = list(LATER)
     for name in (ON, SEEN, DUE):
         keys = s.get(name)
         if isinstance(keys, list) and any(k in SPLIT for k in keys):
@@ -156,6 +179,10 @@ def tool_on(app, tool):
 
 
 def kind_on(app, kind):
+    """Whether overlay `kind` may show. The callouts' banner also tells you that you entered a dungeon
+    low on supplies: it is there for Bag and supplies too."""
+    if kind == "callouts":
+        return on(app, "alerts") or on(app, "bag")
     return kind not in _KIND or on(app, _KIND[kind])
 
 
@@ -220,10 +247,19 @@ def used(key, settings, data_dir=None):
             return f"you watch {watched} buffs" if watched != 1 else "you watch 1 buff"
         if any(any_on(k) for k in ("list_enabled", "bar_enabled", "target_enabled", "party_enabled")):
             return "on now"
+    elif key == "clock":
+        if any_on("clock_enabled"):
+            return "new"
+    elif key == "bag":
+        if any_on("bag_enabled") or any_on("bag_sound") or any(c.get("supplies") for c in chars):
+            return "on now"
+    elif key == "recap":
+        if any_on("recap_enabled"):
+            return "on now"
     elif key == "alerts":
         if g("callouts_on", True) and any(r.get("on") for r in g("callouts") or () if isinstance(r, dict)):
             return "callouts are on"
-        if any_on("recap_enabled") or any_on("down_banner") or any_on("down_sound"):
+        if any_on("down_banner") or any_on("down_sound"):
             return "on now"
     elif key == "bazaar":
         wished = len(g("wishlist") or ())
@@ -296,7 +332,7 @@ def choose(settings, keys, known=()):
     seen = [k for k in KEYS if k in set(settings.get(SEEN) or ()) | set(known)]
     new = [k for k in keys if k not in before]
     due = [k for k in KEYS if k in set(settings.get(DUE) or ()) | set(new) and k in keys and k not in seen]
-    settings.update({ON: keys, CHOSEN: True, SEEN: seen, DUE: due})
+    settings.update({ON: keys, CHOSEN: True, SEEN: seen, DUE: due, KNOWN: list(LATER)})
     log.info("plugins on: %s (guides due: %s)", ", ".join(keys) or "none", ", ".join(due) or "none")
     return new
 
@@ -313,7 +349,7 @@ def guide_done(settings, keys):
 # whatsnew.SPOTS names, or "tool:<tool>", "ovtab:<tab>", "tab:<top tab>"
 GUIDES = {
     "combat": [
-        (("overlays", "buffs"), ("ovtab:buffs",), "Pick your buffs",
+        (("overlays", "buffs"), ("ovtab:buffs",), "Choose your buffs",
          "Use the Buffs tab to choose which buffs to track on your character and demon. The in-game list shows "
          "their remaining time, turns orange when a buff is running low, and flashes red with a chime when it is "
          "about to expire."),
@@ -322,11 +358,27 @@ GUIDES = {
          "their appearance. To change an overlay’s size, use the ⚙ button beside it in the game. Unlock the "
          "overlays to drag them in-game."),
     ],
+    "bag": [
+        (("overlays", "bag"), ("bag",), "Bag Space",
+         "Displays a badge showing your remaining inventory slots. It turns orange and plays a chime at 5 free slots "
+         "or fewer, then flashes red when your inventory is full."),
+        (("overlays", "bag"), ("supplies",), "Supplies",
+         "Track essential supplies and set a minimum quantity for each. An in-game badge lists items below their "
+         "target quantity, a chime plays when supplies run low, and a warning appears if you enter a dungeon without "
+         "enough."),
+    ],
+    "clock": [
+        (("overlays", "clock"), ("clock",), "Game Clock",
+         "Shows the in-game time, the moon phase, and the server time on the game’s compass. Choose one of "
+         "three styles here."),
+    ],
     "alerts": [
         (("callouts",), ("tool:callouts",), "Callouts",
          "Play a sound and show a banner when an enemy starts a dangerous cast or a tracked enemy appears. "
          "Configure the casts and enemies here, then select Test to preview an alert."),
-        (("overlays", "general"), ("recap",), "Death recap",
+    ],
+    "recap": [
+        (("overlays", "recap"), ("recap_tab",), "Death Recap",
          ("Review the damage you took in the 5 seconds before death, including the attacker, skill, and your HP "
           "after each hit.")),
     ],
@@ -349,17 +401,17 @@ GUIDES = {
          "Save your equipped gear as a set and re-equip it with one click from the in-game Gear Sets bar. Items "
          "can be taken from your inventory and depository boxes."),
         (("fixer",), ("tool:fixer",), "UI Fixer",
-         "SMT tends to break the item depositories' names and colors. Use the fixer to quickly restore the names "
-         "and colors."),
+         "A game client crash can reset the names and colours of your depository boxes. Use the UI Fixer to "
+         "restore them."),
     ],
     "lookup": [
         (("lookup",), ("lookup",), "Item Lookup",
          "Search items by name, ID, stat line, or location. View all three slots and the item’s drop source, or "
          "select an item to see which tickets contain it."),
-        (("lookup",), ("lookup_game",), "Over the game",
+        (("lookup",), ("lookup_game",), "In-game panel",
          "Press Ctrl+I to open Item Lookup over the game (turn on Enable hotkeys for CLEAR-B in the Hotkeys tab "
          "first). Hover over an item in a bazaar stall or the Analyze window to view its slots."),
-        (("lookup",), ("lookup_si",), "Your gear and others'",
+        (("lookup",), ("lookup_si",), "Your gear and other players’ gear",
          "Show My Current Gear lists every equipped item and the source of each slot. You can also save your own "
          "or other people's gear sets by analyzing them, and load them here."),
     ],
@@ -378,9 +430,10 @@ GUIDES = {
           "sessions.")),
     ],
     "teleport": [
-        (("teleport",), ("tool:teleport",), "Teleporter",
-         "Place saved destinations on an in-game hotbar. Double-click a destination to warp there using an "
-         "Ariadne’s Thread or the Ariadne skill. Organize destinations into separate bars."),
+        (("teleport",), ("teleport_window",), "Teleporter",
+         "Use your Ariadne’s Thread or Ariadne skill in the game to open every destination in one large "
+         "window. Select a destination to warp there. Choose one of three styles here, and select ★ on a "
+         "destination to add it to your favourites."),
     ],
     "mixing": [
         (("mixing",), ("tool:mixing",), "Auto Mixing",
@@ -399,7 +452,7 @@ GUIDES = {
          "the Hotkeys tab first)."),
     ],
     "digitalize": [
-        (("overlays", "general"), ("digi",), "Digitalize info",
+        (("overlays", "general"), ("digi",), "Digitalize Info",
          "Hover over a demon in the game’s Digitalize window to see its family, your Digitalize level, and the "
          "expected duration."),
     ],

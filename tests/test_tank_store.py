@@ -68,8 +68,8 @@ class Lines(unittest.TestCase):
     def test_summary(self):
         self.assertEqual(self.TS.summary(3, []), "Stored 3 stacks")
         self.assertEqual(self.TS.summary(1, []), "Stored 1 stack")
-        self.assertEqual(self.TS.summary(0, []), "Nothing stored")
-        self.assertEqual(self.TS.summary(2, ["Diamond"]), "Stored 2 stacks; skipped Diamond (full?)")
+        self.assertEqual(self.TS.summary(0, []), "Nothing was stored")
+        self.assertEqual(self.TS.summary(2, ["Diamond"]), "Stored 2 stacks. Skipped Diamond (tank full?)")
 
 
 class Bag:
@@ -275,7 +275,7 @@ class StoreLoop(unittest.TestCase):
         with self.assertRaises(self.S.Stop) as stopped:
             self.run_store({0: (DIAMOND, 3)}, [DIAMOND], fail_every=1, bag_unreadable=0.2)
         self.assertNotIsInstance(stopped.exception, self.TS.Cancelled)
-        self.assertIn("can't be read", str(stopped.exception))
+        self.assertIn("could not be read", str(stopped.exception))
         self.assertLess(time.monotonic() - started, 2)
 
     def test_nothing_to_store(self):

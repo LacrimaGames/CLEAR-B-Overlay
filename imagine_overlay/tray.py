@@ -154,7 +154,8 @@ class Tray:
     def _menu(self):
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING, OPEN, L.tr(f"Open {self.tooltip}"))
-        user32.AppendMenuW(menu, MF_STRING, OVERLAYS, L.tr("Hide the overlays" if self.overlays_on else "Show the overlays"))
+        overlays = "Hide Overlays" if self.overlays_on else "Show in-game overlays"
+        user32.AppendMenuW(menu, MF_STRING, OVERLAYS, L.tr(overlays))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, QUIT, L.tr("Quit"))
         point = W.POINT()

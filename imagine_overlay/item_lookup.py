@@ -14,7 +14,7 @@ A line saying who or when for the lines under it ("Partner's", "While Digitalize
 small heading. Search a name, an item number or a line, in one slot or all.
 
 Where it shows: Tools, Item Lookup (LookupPage); over the game (LookupPanel, its hotkey Ctrl+I,
-with quick settings by its gear); and a label by an item you point at in your bag, a box, the
+with quick settings by its gear); and a label by an item you hover over in your bag, a box, the
 Material Tank or another player's bazaar stall (HoverSlots): an item's slots, a ticket's choices
 and set bonuses, or an upgrade's base item. All of it reads only: it never clicks or presses anything.
 """
@@ -339,7 +339,7 @@ class Data:
         return Fused(number, own, name, slots, where, worn, tarot or 0, soul or 0, slot_name)
 
     def pointed(self, number, si=None, slot_name=None):
-        """What to show for an item number pointed at: ("item", Item), ("ticket", number),
+        """What to show for an item number hovered over: ("item", Item), ("ticket", number),
         ("base", Item, the upgrade's name), ("si", Fused) (`si`: (S2 from, S3 from[, tarot, soul
         stone]) as read from its record, and it is SI'd), ("piece", Fused) (not SI'd, but with a
         tarot or soul stone; or `slot_name` given: a worn piece, shown whatever it is), or None."""
@@ -534,7 +534,7 @@ SI_NOTE = {("S2",): "SI’d: S2 inherited from another item", ("S3",): "SI’d: 
 def draw_fused(parent, fused, f, wrap=380, bg=T.CARD, card=False, pointed=False, columns=False):
     """An SI'd piece: its name, number and kind, and its three slots as they are, each saying which
     piece it comes from. `card`: smaller, with where it is (the list of every SI'd piece);
-    `pointed`: marked as the one pointed at. `columns`: S1 on the left, S2 and S3 on the right;
+    `pointed`: marked as the one hovered over. `columns`: S1 on the left, S2 and S3 on the right;
     returns the two columns then."""
     head = tk.Frame(parent, bg=bg)
     head.pack(fill="x")
@@ -548,7 +548,7 @@ def draw_fused(parent, fused, f, wrap=380, bg=T.CARD, card=False, pointed=False,
         tk.Label(parent, text=small, bg=bg, fg=T.FAINT, font=f["small"], wraplength=wrap,
                  justify="left").pack(anchor="w")
     if pointed:
-        tk.Label(parent, text="the one you pointed at", bg=bg, fg=T.ACCENT_HI, font=f["small"]).pack(anchor="w")
+        tk.Label(parent, text="the one you hovered over", bg=bg, fg=T.ACCENT_HI, font=f["small"]).pack(anchor="w")
     elif not card and fused.fused_slots():
         tk.Label(parent, text=SI_NOTE.get(tuple(fused.fused_slots()), ""), bg=bg, fg=T.ACCENT_HI,
                  font=f["small"]).pack(anchor="w", pady=(2, 0))
@@ -602,7 +602,7 @@ def draw_enchants(parent, piece, f, wrap=380, bg=T.CARD, card=False):
         if found and found.get("e"):
             _lines_into(box, _tagged(found["e"]), f, wrap, bg)
         else:
-            tk.Label(box, text="(its effects aren't known)", bg=bg, fg=T.FAINT,
+            tk.Label(box, text="(effects unknown)", bg=bg, fg=T.FAINT,
                      font=f["small"]).pack(anchor="w", padx=(4, 0))
 
 
@@ -616,7 +616,7 @@ HEADLINE_FONT = (T.FONT_TITLE[0], 17)
 
 
 def draw_fused_list(parent, pieces, f, wrap=500, bg=T.CARD, who="", note="", pointed=None, title="SI'd items",
-                    about=SI_LIST_ABOUT, empty="No SI'd piece found.", headline=""):
+                    about=SI_LIST_ABOUT, empty="No SI’d items found.", headline=""):
     """Every SI'd piece (`pieces`: [Fused]), two cards to a row; `pointed` (a Fused's key) first and
     framed. `note`: what isn't in the list (boxes not opened). `headline`: big, on top ("Showing
     Hero's gear set"). The holder's `title_row` is the row with the title and the count."""
@@ -639,7 +639,7 @@ def draw_fused_list(parent, pieces, f, wrap=500, bg=T.CARD, who="", note="", poi
     if not pieces:
         tk.Label(holder, text=empty, bg=bg, fg=T.MUTED, font=f["text"]).pack(anchor="w")
         return holder
-    pieces = sorted(pieces, key=lambda p: p.key != pointed)          # (the one pointed at first)
+    pieces = sorted(pieces, key=lambda p: p.key != pointed)          # (the one hovered over first)
     grid = tk.Frame(holder, bg=bg)
     grid.pack(fill="x")
     grid.columnconfigure(0, weight=1, uniform="p")
@@ -730,7 +730,7 @@ def read_fused(app, client, box_names=()):
     out, notes = [], []
     bag = pointed_for(app, client).bag()
     if bag is None:
-        notes.append("Your bag couldn't be read.")
+        notes.append("Your inventory could not be read.")
     for slot in sorted(bag or {}):
         p = bag[slot]
         fused = d.fused(p.item, p.stats, p.special, "Bag", p.worn, tarot=p.tarot, soul=p.soul)
@@ -795,7 +795,7 @@ def draw_ticket(parent, number, f, wrap=380, bg=T.CARD, on_item=None, sets=False
     ticket = d.tickets.get(number) or {}
     tk.Label(parent, text=d.ticket_name(number), bg=bg, fg=T.TEXT, font=f["head"], anchor="w", justify="left",
              wraplength=wrap).pack(anchor="w")
-    tk.Label(parent, text="Pick one of these:" if len(ticket.get("c", ())) > 1 else "Gives:", bg=bg, fg=T.FAINT,
+    tk.Label(parent, text="Choose one of these:" if len(ticket.get("c", ())) > 1 else "Gives:", bg=bg, fg=T.FAINT,
              font=f["small"]).pack(anchor="w", pady=(0, 4))
     choices = list(ticket.get("c", ()))
     cols = _two_columns(parent, bg) if columns else None
@@ -896,7 +896,7 @@ def draw_ticket_full(parent, number, f, wrap=500, bg=T.CARD, on_item=None, from_
                          justify="left").pack(anchor="w", padx=(8, 0))
     if not choices:
         return holder
-    tk.Label(holder, text="Pick one of these:" if len(choices) > 1 else "Gives:", bg=bg, fg=T.FAINT,
+    tk.Label(holder, text="Choose one of these:" if len(choices) > 1 else "Gives:", bg=bg, fg=T.FAINT,
              font=f["small"]).pack(anchor="w", pady=(10, 2))
     if len(choices) > 1:
         def pick(i):
@@ -986,7 +986,7 @@ class LookupView:
             on_field(self.field)
         self.field.bind("<Return>", lambda e: self._pick_row(0))
         self.text.trace_add("write", lambda *_: self._typed())
-        self.count = tk.Label(f, text="Type a name, an ID, or a line such as Limit Break Damage.", bg=T.CARD,
+        self.count = tk.Label(f, text="Search by name, ID, or stat, such as Limit Break Damage.", bg=T.CARD,
                               fg=T.FAINT, font=self.f["small"], anchor="w")
         self.count.pack(fill="x", pady=(4, 2))
         style = f"Lookup{self.f['text'].cget('size')}.Treeview"
@@ -1008,7 +1008,7 @@ class LookupView:
         self.details = details
         self.pick_slot(None)
         if self.data is None:
-            self.count.configure(text="Reading the items...")
+            self.count.configure(text="Loading items…")
             self.frame.after(2500, start_loading)      # (the app starts it 2 s after its own start: not
             self.frame.after(100, self._wait)           # during it; this only if that hasn't happened)
 
@@ -1091,7 +1091,7 @@ class LookupView:
         for i, (item, line) in enumerate(self.found):
             self.tree.insert("", "end", iid=str(i), values=(item.name, item.number, line))
         if not text.strip() and not self.piece:
-            self.count.configure(text="Type a name, an ID, or a line such as Limit Break Damage.")
+            self.count.configure(text="Search by name, ID, or stat, such as Limit Break Damage.")
         else:
             where = " · ".join(x for x in (self.slot if text.strip() else None, self.piece) if x)
             self.count.configure(text=(f"{total:,} items" if total != 1 else
@@ -1149,8 +1149,8 @@ class LookupPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         # left: the switches over the game, then the search; right: Picked item (a piece, a ticket,
         # every SI'd piece, an analysed or saved player's gear)
-        game = app._section(left, "Over the game", "For every character. Its width, text size and results: "
-                                                   "the ⚙ on the panel over the game.")
+        game = app._section(left, "In-game panel", "Applies to all characters. Use ⚙ on the in-game panel to "
+                                                   "change its width, text size, and number of results.")
         body = app._section(left, "Item Lookup", "Browse items obtained from tickets and vouchers, as well as "
                                                  "gear dropped in dungeons. Each item includes all three slots: "
                                                  "S1 (set and set bonus), S2 (stats), and S3 (effects), plus its "
@@ -1172,16 +1172,16 @@ class LookupPage:
             tick.grid(row=row, column=0, sticky="w", pady=2)
             self.ticks[key] = (tick, var)
         game.columnconfigure(0, weight=1)
-        picked = app._section(right, "Picked item", "Select an item or ticket to view its details here.")
+        picked = app._section(right, "Selected item", "Select an item or ticket to view its details here.")
         self.picked = picked.master                 # (a ticket opened from the game scrolls to it)
         picked.columnconfigure(0, weight=1)
         bar = tk.Frame(picked, bg=T.CARD)          # (saved gear sets: picked, then loaded; your own gear)
         bar.grid(row=2, column=0, sticky="ew", pady=(0, 8))          # (under the card's subtitle)
         self.saved_box = ttk.Combobox(bar, state="readonly", width=26)
         self.saved_box.pack(side="left")
-        self.load_button = ttk.Button(bar, text="Load saved gear set", command=self._pick_saved)
+        self.load_button = ttk.Button(bar, text="Load Saved Gear Set", command=self._pick_saved)
         self.load_button.pack(side="left", padx=(6, 0))
-        self.si_button = ttk.Button(bar, text="Show my current gear", style="Accent.TButton",
+        self.si_button = ttk.Button(bar, text="Show My Current Gear", style="Accent.TButton",
                                     command=lambda: self.show_mine())
         self.si_button.pack(side="right")
         self._refresh_saved()
@@ -1209,10 +1209,12 @@ class LookupPage:
         d = self.view.data
         if d is None or not d.source.get("sheet"):
             return
-        snow = (f"the {d.source['snow']} (saved {d.source.get('snow_taken', '')}; the more up to date: its "
-                "slots first), and " if d.source.get("snow") else "")
-        self.note.configure(text=f"From the community spreadsheets {snow}DataTickets (taken "
-                                 f"{d.source.get('taken', '')}), extracted from the game files.")
+        snow, saved, taken = (d.source.get(k, "") for k in ("snow", "snow_taken", "taken"))
+        self.note.configure(text=(f"Data comes from two community spreadsheets: the {snow} (saved {saved}) and "
+                                  f"DataTickets (taken {taken}, extracted from the game files). If they differ, the "
+                                  "first one is used.") if snow else
+                            f"Data comes from the community spreadsheet DataTickets (taken {taken}, extracted from "
+                            "the game files).")
         self.note.bind("<Button-1>", lambda e: __import__("webbrowser").open(d.source["sheet"]))
 
     def open_ticket(self, number):
@@ -1228,7 +1230,7 @@ class LookupPage:
     def show_fused(self, client=None, pointed=None):
         """(its button; the label on hover, Ctrl+O) Every SI'd piece of a character in Picked
         item: `client`'s (from the game), else the character picked in the app's; `pointed` (the
-        Fused pointed at in the game) first and framed."""
+        Fused hovered over in the game) first and framed."""
         if self.view.data is None:
             self.view.data = data()
             if self.view.data is None:
@@ -1241,8 +1243,9 @@ class LookupPage:
         self.view.clear_details()
         f, wrap = self.view.f, max(self.view.wrap, 500)
         if client is None:
-            tk.Label(self.view.details, text=f"{who or 'The character picked'} is not logged in. Log in with it "
-                                             "(or select a character that is) to list SI'd items.", bg=T.CARD, fg=T.MUTED, font=f["text"],
+            tk.Label(self.view.details, text=f"{who or 'The character picked'} is not logged in. Log in with this "
+                                             "character, or select a character that is logged in.", bg=T.CARD,
+                     fg=T.MUTED, font=f["text"],
                      wraplength=wrap, justify="left").pack(anchor="w")
         else:
             names = app.char_settings(client.name).get("depository_boxes") or () if client.name else ()
@@ -1266,22 +1269,24 @@ class LookupPage:
         self.view.clear_details()
         f, wrap = self.view.f, max(self.view.wrap, 500)
         if client is None:
-            tk.Label(self.view.details, text=f"{who or 'The character picked'} is not logged in. Log in with it "
-                                             "(or select a character that is) to show its gear.", bg=T.CARD, fg=T.MUTED, font=f["text"],
+            tk.Label(self.view.details, text=f"{who or 'The character picked'} is not logged in. Log in with this "
+                                             "character, or select a character that is logged in.", bg=T.CARD,
+                     fg=T.MUTED, font=f["text"],
                      wraplength=wrap, justify="left").pack(anchor="w")
             self._scroll_to_picked()
             return
         from .hover_prices import pointed_for
         bag = pointed_for(app, client).bag()
-        draw_fused_list(self.view.details, worn_pieces(bag), f, wrap, title="Worn now", who=client.name or "",
+        draw_fused_list(self.view.details, worn_pieces(bag), f, wrap, title="Currently equipped", who=client.name or "",
                         about="Shows every equipped item, the source item for each slot (SI’d items are "
                               "highlighted in purple), and each item’s tarot and soul stone.", headline=showing(client.name or "your"),
-                        empty="Your bag couldn't be read: try again in a moment." if bag is None else "Nothing worn.")
+                        empty="Your inventory could not be read. Try again in a moment." if bag is None else "No gear "
+                                                                                                      "equipped.")
         self._scroll_to_picked()
 
     def show_analyzed(self, client, number=None):
         """(the label on the Analyze window, Ctrl+O there) Every piece of the player analysed in
-        `client`'s game, in Picked item; the one pointed at (item `number`) first and framed."""
+        `client`'s game, in Picked item; the one hovered over (item `number`) first and framed."""
         if self.view.data is None:
             self.view.data = data()
             if self.view.data is None:
@@ -1306,13 +1311,16 @@ class LookupPage:
         from .problems import card
         self.asked = card(self.app, headline, items=[("", text)], buttons=(("Cancel", None, False), (yes, do, True)))
 
-    SAVED_HINT = "Saved gear sets..."
+    SAVED_HINT = "Saved gear sets…"
 
     def _refresh_saved(self):
         from .analyze import saved
         players = saved()
         self.saved_names = [p["name"] for p in players]
-        self.saved_box.configure(values=[f"{p['name']} · {_when(p.get('at'))}" for p in players] or ["(none saved yet)"])
+        self.saved_box.configure(values=[f"{p['name']} · {_when(p.get('at'))}" for p in players] or ["(no "
+                                                                                                     "saved "
+                                                                                                     "gear "
+                                                                                                     "sets)"])
         self.saved_box.set(self.SAVED_HINT)
 
     def _pick_saved(self):
@@ -1350,13 +1358,14 @@ class LookupPage:
         def save():
             name = " ".join(entry.get().split())
             if not name:
-                said.configure(text="Type or pick their name first.", fg=T.PINK)
+                said.configure(text="Enter or select a name first.", fg=T.PINK)
                 return
             old = next((p for p in saved() if p["name"] == name), None)
             if old is None:
                 write(name)
                 return
-            self._ask(f"Replace {name}?", f"Saved {_when(old.get('at'))}. Saving replaces it with what they wear now.",
+            self._ask(f"Replace {name}?", f"Saved {_when(old.get('at'))}. Saving again replaces it with this "
+                      "player’s current gear.",
                       "Replace", lambda: write(name))
         self.save_button = ttk.Button(row, text="Save", style="Accent.TButton", command=save)
         self.save_button.pack(side="left")
@@ -1389,7 +1398,7 @@ class LookupPage:
             tk.Label(self.view.details, text=f"{name}'s saved gear set deleted.", bg=T.CARD, fg=T.FAINT,
                      font=f["small"]).pack(anchor="w")
         self.remove_button = ttk.Button(row, text="Delete Saved Gear Set", command=lambda: self._ask(
-            f"Delete {name}'s saved gear set?", f"Saved {_when(player.get('at'))}. It can't be brought back.",
+            f"Delete {name}'s saved gear set?", f"Saved {_when(player.get('at'))}. This cannot be undone.",
             "Delete", remove))
         self.remove_button.pack(side="left")
         self._scroll_to_picked()
@@ -1540,7 +1549,7 @@ class LookupPanel(_game_panel()):
 
 
 class HoverSlots(_game_panel()):
-    """A label by the item you point at in another player's bazaar stall, the game's Analyze window
+    """A label by the item you hover over in another player's bazaar stall, the game's Analyze window
     (another player's gear: analyze.py) and, with lookup_point_own, your bag, a box and the Material
     Tank: its three slots (and where it drops); a ticket's choices and each set's bonus; an upgrade
     the data hasn't ("+1"), its base item's slots, marked so. Nothing for what the lookup doesn't
@@ -1595,11 +1604,12 @@ class HoverSlots(_game_panel()):
 
     def _build(self):
         """Only a label: the mouse goes through it, and it never takes the keyboard."""
-        from .winutil import overlay_style
+        from .winutil import not_closable, overlay_style
         from . import popups
         top = tk.Toplevel(self.app.root, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         top.title(self.title)
         top.overrideredirect(True)
+        not_closable(top)
         top.attributes("-topmost", True)
         top.withdraw()
         self.top = top
@@ -1869,14 +1879,14 @@ class HoverSlots(_game_panel()):
 
     IN_STALL = ("Bazaar stall data is shown as listed in the spreadsheets. SI, tarot, and soul stone details "
                 "cannot be read here.")
-    BUTTONS = {"ticket": "Open in app and show all gear pieces", "si": "Show ALL SI'd items in the app",
-               "analyzed": "Show ALL their pieces in the app"}
-    UNSURE = {"searching": ("Reading their gear...", "Locating the analyzed player’s gear in game memory. The "
+    BUTTONS = {"ticket": "Show All Gear in the App", "si": "Show All SI’d Items in the App",
+               "analyzed": "Show All Set Pieces in the App"}
+    UNSURE = {"searching": ("Reading gear…", "Locating the analyzed player’s gear in game memory. The "
                                                      "initial scan may take a few seconds."),
-              "missing": ("Can't find the players' gear", "Could not locate the player-gear data in game memory. "
+              "missing": ("Could not find this player’s gear", "Could not locate the player-gear data in game memory. "
                                                           "A game update may have changed its structure. Report "
                                                           "this to Lacrima on Discord (.lacrima)."),
-              "unsure": ("Can't tell whose gear this is", "The app identifies players by their SI’d items "
+              "unsure": ("Could not identify this player", "The app identifies players by their SI’d items "
                                                           "(marked with a purple + in this window). If the "
                                                           "player has no SI’d items, or shares the same SI’d "
                                                           "items as another analyzed player, no gear is shown "
@@ -1928,7 +1938,7 @@ class HoverSlots(_game_panel()):
             self.button = ttk.Button(self.body, text=self.BUTTONS[target[0]], style="Accent.TButton",
                                      command=lambda t=target: self._open(t))
             self.button.pack(fill="x")
-            tk.Label(self.body, text="or press Ctrl+O while pointing at it", bg=T.CARD, fg=T.FAINT,
+            tk.Label(self.body, text="or press Ctrl+O while hovering", bg=T.CARD, fg=T.FAINT,
                      font=self.f["small"]).pack(pady=(4, 0))
         return cols
 

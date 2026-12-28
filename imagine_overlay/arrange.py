@@ -84,7 +84,7 @@ def pieces_of(overlay):
     the game's own windows)."""
     s = overlay.settings()
     app = getattr(overlay, "app", None)
-    out = [(LIST, "Buff list", overlay)] if s.get("list_enabled", True) and PG.on(app, "combat") else []
+    out = [(LIST, "Buff List", overlay)] if s.get("list_enabled", True) and PG.on(app, "combat") else []
     for part in overlay.floating:
         if not part.enabled() or not PG.kind_on(app, getattr(part, "kind", "")):
             continue               # (its plugin off: plugins.py)
@@ -149,7 +149,7 @@ class Arranger:
         T.label(head, f"Arrange {name}'s overlays", bg=T.BG, font=T.FONT_HEAD).pack(side="left")
         ttk.Button(head, text="Cancel", style="Small.TButton", command=self.close).pack(side="right")
         ttk.Button(head, text="Save", style="Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
-        ttk.Button(head, text="Usual places", style="Small.TButton",
+        ttk.Button(head, text="Reset Positions", style="Small.TButton",
                    command=self.usual_places).pack(side="right", padx=(0, 6))
         cw, ch = self.size
         about = (f"Drag the overlays into position on the game window ({cw} × {ch}), then select Save."
@@ -253,7 +253,7 @@ class Arranger:
 
     def save(self):
         s = self.overlay.settings()
-        for p in self.pieces:                    # (a teleport group keeps its place in its group)
+        for p in self.pieces:
             if p.key != LIST and hasattr(p.part, "keep_position"):
                 p.part.keep_position(offset_of(p.key, p.part, p.x, p.y, p.w, p.h, self.size))
         s.update({k: v for k, v in self.offsets().items() if k in s})

@@ -89,7 +89,7 @@ class ChooseBuffs(unittest.TestCase):
     def test_only_the_buff_overlays_have_it(self):
         from imagine_overlay.buffs import overlay as OV
         self.assertEqual(set(OV.BUFF_KINDS), {"list", "bar", "target", "party", "focus"})
-        for kind in ("run", "recap", "bag", "supplies", "quests", "guide", "teleport", "gear_sets", "callouts"):
+        for kind in ("run", "recap", "bag", "supplies", "quests", "guide", "teleport_window", "gear_sets", "callouts"):
             self.assertNotIn(kind, OV.BUFF_KINDS)
 
 

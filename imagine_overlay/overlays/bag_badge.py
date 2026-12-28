@@ -4,7 +4,7 @@ contents (Reads.inventory) once a second, and its size from the inventory window
 that is open (kept for when it's closed; BAG_SLOTS until first seen)."""
 import time
 
-from .. import plugins as PG, world
+from .. import i18n as L, plugins as PG, world
 from ..buffs import sounds
 from .floating import COLORS, GEAR, Floating
 
@@ -86,7 +86,7 @@ class BagBadge(Floating):
 
     def size(self):
         font = self._font()
-        text = self._text()
+        text = L.tr(self._text())            # (as it is drawn: other languages need more room)
         return font.measure(text) + 2 * PAD + GEAR + 8, max(font.metrics("linespace") + 2 * PAD, self.first_line)
 
     def _text(self):

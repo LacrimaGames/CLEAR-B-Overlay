@@ -139,7 +139,7 @@ def merge_same_names(table):
         group.sort(key=lambda s: (s.sort, s.id))
         about = list(dict.fromkeys(s.description for s in group if s.description))
         description = about[0] if len(about) == 1 else \
-            f"Any of the game's {len(ids)} versions of {name}." + (f" {about[0]}" if about else "")
+            f"Tracks all {len(ids)} versions of {name} in the game." + (f" {about[0]}" if about else "")
         bid = MERGE_BASE + min(ids)
         BUNDLES[bid] = Bundle(name, (tuple(s.id for s in group),), description)
         MERGED.update({sid: bid for sid in ids})

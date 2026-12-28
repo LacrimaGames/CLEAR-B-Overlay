@@ -34,10 +34,10 @@ class CalloutsPage:
         ticks = tk.Frame(body, bg=T.CARD)
         ticks.grid(row=2, column=0, sticky="w", pady=(2, 6))
         self.v_on = tk.BooleanVar(value=bool(app.settings.get("callouts_on", True)))
-        ttk.Checkbutton(ticks, text="Callouts on", style="Card.TCheckbutton", variable=self.v_on,
+        ttk.Checkbutton(ticks, text="Enable callouts", style="Card.TCheckbutton", variable=self.v_on,
                         command=self._toggle).pack(side="left")
         self.v_sounds = tk.BooleanVar(value=bool(app.settings.get("callout_sounds", True)))
-        ttk.Checkbutton(ticks, text="Their sounds (even while the app's sounds are muted)", style="Card.TCheckbutton",
+        ttk.Checkbutton(ticks, text="Play callout sounds even when the app is muted", style="Card.TCheckbutton",
                         variable=self.v_sounds, command=self._toggle).pack(side="left", padx=(16, 0))
         box = tk.Frame(body, bg=T.CARD)
         box.grid(row=3, column=0, sticky="ew")
@@ -52,12 +52,13 @@ class CalloutsPage:
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._pick())
         buttons = tk.Frame(body, bg=T.CARD)
         buttons.grid(row=4, column=0, sticky="w", pady=(8, 0))
-        for text, command, style in (("New callout", self.new, "Accent.TButton"), ("Remove", self.remove, "Small.TButton"),
+        for text, command, style in (("New Callout", self.new, "Accent.TButton"), ("Remove", self.remove,
+                                                                                   "Small.TButton"),
                                      ("Test", self.test, "Small.TButton")):
             ttk.Button(buttons, text=text, style=style, command=command).pack(side="left", padx=(0, 6))
         body.columnconfigure(0, weight=1)
 
-        body = app._section(left, "The callout picked",
+        body = app._section(left, "Selected callout",
                             "Cast: enter the skill ID (see Seen Lately) or the name shown on the cast bar. Cast "
                             "By: restrict the callout to a specific enemy, or leave blank for any enemy. Range: "
                             "the banner indicates whether you are within range. Enemy: enter the full enemy "
@@ -76,7 +77,7 @@ class CalloutsPage:
                 ("Only in", self._place_row(form)),
                 ("Range", ttk.Entry(form, textvariable=self.v["range"], width=8)),
                 ("Banner text", ttk.Entry(form, textvariable=self.v["label"], width=26)),
-                ("Under it", ttk.Entry(form, textvariable=self.v["note"], width=26)),
+                ("Second line", ttk.Entry(form, textvariable=self.v["note"], width=26)),
                 ("Sound", ttk.Combobox(form, textvariable=self.v["sound"], values=list(CO.SOUNDS.values()),
                                        state="readonly", width=22)),
                 ("Banner colour", ttk.Combobox(form, textvariable=self.v["color"],
@@ -86,12 +87,12 @@ class CalloutsPage:
             widget.grid(row=i, column=1, sticky="ew", pady=2)
         file_row = tk.Frame(form, bg=T.CARD)
         file_row.grid(row=len(rows), column=1, sticky="ew", pady=2)
-        T.label(form, "Your own sound").grid(row=len(rows), column=0, sticky="w", pady=2, padx=(0, 10))
+        T.label(form, "Custom sound").grid(row=len(rows), column=0, sticky="w", pady=2, padx=(0, 10))
         ttk.Entry(file_row, textvariable=self.v["file"], width=18).pack(side="left", fill="x", expand=True)
-        ttk.Button(file_row, text="Choose…", style="Small.TButton", command=self._choose_file).pack(side="left",
+        ttk.Button(file_row, text="Browse…", style="Small.TButton", command=self._choose_file).pack(side="left",
                                                                                                 padx=(6, 0))
         form.columnconfigure(1, weight=1)
-        ttk.Checkbutton(body, text="On", style="Card.TCheckbutton", variable=self.v_rule_on).grid(
+        ttk.Checkbutton(body, text="Enable this callout", style="Card.TCheckbutton", variable=self.v_rule_on).grid(
             row=3, column=0, sticky="w", pady=(6, 0))
         buttons = tk.Frame(body, bg=T.CARD)
         buttons.grid(row=4, column=0, sticky="w", pady=(8, 0))
@@ -102,7 +103,7 @@ class CalloutsPage:
 
         from . import tool_previews as TP
         self.preview = TP.CalloutPreview(app, right)
-        body = app._section(left, "Seen lately",
+        body = app._section(left, "Seen Lately",
                             "Shows casts started by nearby enemies while this page is open or a callout is active "
                             "in your location, with the most recent first (flying enemies are excluded). Select a "
                             "cast and choose Make a Callout.")
@@ -115,7 +116,7 @@ class CalloutsPage:
             self.seen.heading(col, text=text, anchor="w")
             self.seen.column(col, width=width, stretch=stretch)
         self.seen.pack(fill="x")
-        ttk.Button(body, text="Make a callout", style="Small.TButton", command=self.from_seen).grid(
+        ttk.Button(body, text="Make a Callout", style="Small.TButton", command=self.from_seen).grid(
             row=3, column=0, sticky="w", pady=(8, 0))
         body.columnconfigure(0, weight=1)
         self.show_rules()
@@ -128,7 +129,7 @@ class CalloutsPage:
         """Only in: Anywhere, a dungeon from the list, or a zone's name typed in; and the button that
         fills in where the character is now."""
         row = self.place_row = tk.Frame(form, bg=T.CARD)
-        ttk.Button(row, text="Where I am now", style="Small.TButton", command=self.place_now).pack(side="right",
+        ttk.Button(row, text="Where I Am Now", style="Small.TButton", command=self.place_now).pack(side="right",
                                                                                                    padx=(6, 0))
         ttk.Combobox(row, textvariable=self.v["where"], values=[CO.ANYWHERE, *ZN.PICK], width=18).pack(
             side="left", fill="x", expand=True)
@@ -236,7 +237,7 @@ class CalloutsPage:
         rules = self.rules()
         if self.picked is None or self.picked >= len(rules):
             if len(rules) >= CO.MOST_RULES:
-                self.status.configure(text=f"At most {CO.MOST_RULES} callouts.")
+                self.status.configure(text=f"You can create up to {CO.MOST_RULES} callouts. Remove one first.")
                 return
             rules.append(rule)
             self.picked = len(rules) - 1
@@ -273,7 +274,7 @@ class CalloutsPage:
         """The callout in the form, as it would come: its sound, and its banner over the game."""
         rule = self._form_rule()
         if rule is None:
-            self.status.configure(text="Fill in What first.")
+            self.status.configure(text="Fill in the What field first.")
             return
         now = time.monotonic()
         expected = CO.KNOWN_CAST.get(int(rule["what"])) if rule["what"].isdigit() else None

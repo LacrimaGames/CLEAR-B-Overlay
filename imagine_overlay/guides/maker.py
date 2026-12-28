@@ -85,7 +85,7 @@ class BossBlock:
         T.label(top, "Name", bg=T.CARD_HI, fg=T.MUTED).pack(side="left")
         self.v_name = tk.StringVar(value=boss.get("name", ""))
         entry(top, self.v_name, 28).pack(side="left", padx=(6, 0))
-        ttk.Button(top, text="Remove boss", style="Small.TButton", command=self.remove).pack(side="right")
+        ttk.Button(top, text="Remove Boss", style="Small.TButton", command=self.remove).pack(side="right")
         T.label(self.frame, "Weak to", bg=T.CARD_HI, fg=T.MUTED).pack(anchor="w", pady=(6, 0))
         grid = tk.Frame(self.frame, bg=T.CARD_HI)
         grid.pack(anchor="w")
@@ -151,8 +151,8 @@ class GuideMaker:
         self.status.pack(fill="x", pady=(8, 0))
         bottom = tk.Frame(body, bg=T.CARD)
         bottom.pack(fill="x", pady=(8, 0))
-        ttk.Button(bottom, text="Show the pop-up", style="Small.TButton", command=self.show_popup).pack(side="left")
-        ttk.Button(bottom, text="Export guide file", style="Small.TButton", command=self.export).pack(
+        ttk.Button(bottom, text="Preview Guide", style="Small.TButton", command=self.show_popup).pack(side="left")
+        ttk.Button(bottom, text="Export Guide File", style="Small.TButton", command=self.export).pack(
             side="left", padx=(6, 0))
         ttk.Button(bottom, text="Cancel", style="Ghost.TButton", command=self.close).pack(side="right")
         ttk.Button(bottom, text="Save", style="Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
@@ -179,23 +179,24 @@ class GuideMaker:
         self.floor_list.bind("<<ListboxSelect>>", lambda e: self.pick_floor())
         row = tk.Frame(side, bg=T.CARD)
         row.pack(fill="x", pady=(6, 0))
-        ttk.Button(row, text="+ Add floor", style="Small.TButton", command=self.add_floor).pack(side="left")
+        ttk.Button(row, text="+ Add Floor", style="Small.TButton", command=self.add_floor).pack(side="left")
         ttk.Button(row, text="Remove", style="Small.TButton", command=self.remove_floor).pack(side="left", padx=(4, 0))
         row = tk.Frame(side, bg=T.CARD)
         row.pack(fill="x", pady=(4, 0))
         ttk.Button(row, text="▲", width=3, style="Small.TButton", command=lambda: self.move_floor(-1)).pack(side="left")
         ttk.Button(row, text="▼", width=3, style="Small.TButton", command=lambda: self.move_floor(1)).pack(
             side="left", padx=(4, 0))
-        T.label(side, "This floor's name", fg=T.MUTED).pack(anchor="w", pady=(10, 0))
+        T.label(side, "Floor name", fg=T.MUTED).pack(anchor="w", pady=(10, 0))
         self.v_floor_name = tk.StringVar()
         name = entry(side, self.v_floor_name, 24)
         name.pack(anchor="w", pady=(2, 0))
         name.bind("<KeyRelease>", lambda e: self.rename_floor())
-        ttk.Button(side, text="The floor I'm on", style="Small.TButton", command=self.floor_here).pack(
+        ttk.Button(side, text="The Floor I’m On", style="Small.TButton", command=self.floor_here).pack(
             anchor="w", pady=(10, 0))
         self.zones_note = T.label(side, "", fg=T.FAINT, font=T.FONT_SMALL, wraplength=170, justify="left")
         self.zones_note.pack(anchor="w", pady=(4, 0))
-        self.clear_zones = ttk.Button(side, text="Forget its rooms", style="Small.TButton", command=self.forget_zones)
+        self.clear_zones = ttk.Button(side, text="Clear Detected Rooms", style="Small.TButton",
+                                      command=self.forget_zones)
 
     def fill_floors(self):
         self.floor_list.delete(0, "end")
@@ -272,8 +273,8 @@ class GuideMaker:
         if dungeon and not self.v_dungeon.get().strip():
             self.v_dungeon.set(dungeon)
         self.show_zones()
-        self.say(f"This floor is where {client.name} is now" + (f": {name}." if name else
-                 " (its name shows the next time; the room is kept either way)."), T.GREEN)
+        self.say(f"This floor is now linked to {client.name}’s location" + (f": {name}." if name else
+                 ". Its name will appear the next time you enter."), T.GREEN)
 
     def forget_zones(self):
         self.guide["floors"][self.cur]["zones"] = []
@@ -308,7 +309,7 @@ class GuideMaker:
             frame = tk.Frame(inner, bg=T.CARD)
             return frame
 
-        self.route_part = part(self.v_route_on, "There's a route to follow on this floor")
+        self.route_part = part(self.v_route_on, "This floor has a route")
         T.label(self.route_part, "Paste your route steps. Supported formats include 1., 1), A), a., Step 1:, and "
                                  "-. Unnumbered lines are appended to the step above.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
                 justify="left").pack(anchor="w")
@@ -320,10 +321,10 @@ class GuideMaker:
         self.steps_note.pack(anchor="w", pady=(2, 0))
         self.route_after = self.route_part     # (where the map part goes: after this one)
 
-        self.map_part = part(self.v_map_on, "Map picture")
+        self.map_part = part(self.v_map_on, "This floor has a map")
         row = tk.Frame(self.map_part, bg=T.CARD)
         row.pack(anchor="w")
-        for text, command in (("Add image", self.add_image), ("Screenshot", self.screenshot), ("Paste", self.paste),
+        for text, command in (("Add Image", self.add_image), ("Screenshot", self.screenshot), ("Paste", self.paste),
                               ("Remove", self.remove_map)):
             ttk.Button(row, text=text, style="Small.TButton", command=command).pack(side="left", padx=(0, 6))
         self.map_canvas = tk.Canvas(self.map_part, width=PREVIEW_W, height=60, bg=T.CARD_HI, highlightthickness=0,
@@ -335,13 +336,13 @@ class GuideMaker:
                                "remove the last marker.", fg=T.FAINT, font=T.FONT_SMALL, wraplength=520,
                 justify="left").pack(anchor="w", pady=(2, 0))
 
-        self.boss_part = part(self.v_boss_on, "Boss on this floor")
+        self.boss_part = part(self.v_boss_on, "This floor has a boss")
         self.boss_box = tk.Frame(self.boss_part, bg=T.CARD)
         self.boss_box.pack(fill="x")
-        ttk.Button(self.boss_part, text="+ Another boss", style="Small.TButton", command=self.add_boss).pack(
+        ttk.Button(self.boss_part, text="+ Add Boss", style="Small.TButton", command=self.add_boss).pack(
             anchor="w", pady=(6, 0))
 
-        self.loot_part = part(self.v_loot_on, "Loot table")
+        self.loot_part = part(self.v_loot_on, "This floor has a loot table")
         T.label(self.loot_part, "Separate entries with semicolons (;).", fg=T.FAINT, font=T.FONT_SMALL).pack(anchor="w")
         self.loot = text_box(self.loot_part, 3)
         self.loot.pack(fill="x", pady=(2, 0))
@@ -426,7 +427,7 @@ class GuideMaker:
 
     def add_boss(self):
         if len(self.bosses) >= D.MOST_BOSSES:
-            self.say(f"A floor has {D.MOST_BOSSES} bosses at most.")
+            self.say(f"A floor can contain up to {D.MOST_BOSSES} bosses.")
             return
         self.bosses.append(BossBlock(self, self.boss_box, {}))
         self.fit()
@@ -444,7 +445,7 @@ class GuideMaker:
         self.draw_map()
         self.show_parts()
         m = self.guide["floors"][self.cur]["map"]
-        self.say(f"Map set ({m['w']} x {m['h']}). Click on it to put the steps' numbers on it.", T.GREEN)
+        self.say(f"Map added ({m['w']} × {m['h']}). Select a spot on the map to place the step numbers.", T.GREEN)
 
     def add_image(self):
         path = filedialog.askopenfilename(parent=self.win, title="A map picture",
@@ -577,7 +578,7 @@ class GuideMaker:
     def show_popup(self):
         guide = self.built()
         if guide is None:
-            self.say("Give the guide its dungeon first.", T.RED)
+            self.say("Enter the name of the dungeon first.", T.RED)
             return
         client = self.client()
         if client is None or getattr(client, "buffs", None) is None:
@@ -589,7 +590,7 @@ class GuideMaker:
     def export(self):
         guide = self.built()
         if guide is None:
-            self.say("Give the guide its dungeon first.", T.RED)
+            self.say("Enter the name of the dungeon first.", T.RED)
             return
         path = filedialog.asksaveasfilename(parent=self.win, title="Save the guide as a file",
                                             initialfile=D.file_name(guide["dungeon"]), defaultextension=".json",
@@ -599,7 +600,7 @@ class GuideMaker:
         try:
             D.export(guide, path)
         except OSError as e:
-            self.say(f"Couldn't save it: {e}", T.RED)
+            self.say(f"Could not save the guide: {e}", T.RED)
             return
         self.say(f"Saved as {os.path.basename(path)}. Share this file with others; they can load it using Import.",
                  T.GREEN)
@@ -614,7 +615,7 @@ class GuideMaker:
                 D.delete(self.old_dungeon)          # (renamed: the old one goes)
             D.save(guide)
         except (OSError, ValueError) as e:
-            self.say(f"Couldn't save it: {e}", T.RED)
+            self.say(f"Could not save the guide: {e}", T.RED)
             return
         self.app.reload_guides()
         self.page.refresh()

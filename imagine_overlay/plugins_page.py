@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import i18n as L, plugins as PG, theme as T, whatsnew as WN
+from .winutil import work_area
 
 log = logging.getLogger("plugins")
 
@@ -40,9 +41,9 @@ class PluginsPage:
         inner.pack(fill="x")
         self.bar_text = T.label(inner, "", bg=T.ACCENT_SOFT, font=T.FONT_BOLD, wraplength=520, justify="left")
         self.bar_text.pack(side="left")
-        self.apply_button = ttk.Button(inner, text="Apply now", style="Accent.TButton", command=self.apply)
+        self.apply_button = ttk.Button(inner, text="Apply Now", style="Accent.TButton", command=self.apply)
         self.apply_button.pack(side="right")
-        ttk.Button(inner, text="Undo all", style="Ghost.TButton", command=self.undo_all).pack(side="right", padx=(0, 8))
+        ttk.Button(inner, text="Undo All", style="Ghost.TButton", command=self.undo_all).pack(side="right", padx=(0, 8))
 
         outer, content = T.scrolled(self.frame)
         outer.pack(fill="both", expand=True)
@@ -50,10 +51,9 @@ class PluginsPage:
         body = tk.Frame(head, bg=T.CARD, padx=16, pady=12)
         body.pack(fill="x")
         T.label(body, "Plugins", font=T.FONT_HEAD).pack(anchor="w")
-        T.paragraph(body, "Turn on what you use. A plugin that's off has no tab, reads nothing from the game "
-                          "and takes no hotkeys. Its settings, buffs, rotations, demon pictures and saved sets "
-                          "are kept, ready for when you turn it on again. The app will restart once the "
-                          "selection has been confirmed (Apply now).").pack(fill="x", pady=(2, 0))
+        T.paragraph(body, "Turn on the features you use. A disabled plugin has no tab, reads nothing from the "
+                          "game, and uses no hotkeys. Its settings and saved data are kept for when you turn "
+                          "it on again. Select Apply Now to confirm your selection. The app will then restart.").pack(fill="x", pady=(2, 0))
         core = tk.Frame(body, bg=T.CARD)
         core.pack(fill="x", pady=(8, 0))
         T.label(core, "Always on:", fg=T.FAINT, font=T.FONT_SMALL).pack(side="left")
@@ -98,7 +98,7 @@ class PluginsPage:
         foot.pack(fill="x", side="bottom")
         button = ttk.Button(foot, text="", command=lambda k=p.key: self.toggle(k))
         button.pack(side="left")
-        guide = T.label(foot, "Show its guide", fg=T.ACCENT_HI, font=T.FONT_SMALL, cursor="hand2")
+        guide = T.label(foot, "Show Guide", fg=T.ACCENT_HI, font=T.FONT_SMALL, cursor="hand2")
         guide.bind("<Button-1>", lambda e, k=p.key: self.app._plugin_guides([k], remember=False))
         self.cards[p.key] = {"frame": c, "pill": pill, "button": button, "guide": guide}
         return c
@@ -119,7 +119,7 @@ class PluginsPage:
             w["frame"].configure(highlightbackground=T.ACCENT)
         else:
             text, color = ("On", T.GREEN) if now else ("Off", T.FAINT)
-            w["button"].configure(text="Turn off" if now else "Turn on",
+            w["button"].configure(text="Turn Off" if now else "Turn On",
                                   style="Small.TButton" if now else "Accent.TButton")
             w["frame"].configure(highlightbackground=T.BORDER)
         w["pill"].configure(text=text, fg=color, highlightbackground=color)
@@ -140,7 +140,7 @@ class PluginsPage:
             return
         n = len(changes)
         # (each piece translated on its own: put together, no translation would match the whole)
-        self.bar_text.configure(text=L.tr(f"{n} changes waiting: " if n > 1 else f"{n} change waiting: ")
+        self.bar_text.configure(text=L.tr(f"{n} pending changes: " if n > 1 else f"{n} pending change: ")
                                 + ", ".join(f"{L.tr(name)} {L.tr(state)}" for name, state in changes)
                                 + L.tr(".  The app will restart once the selection has been confirmed."))
         if not self.bar.winfo_ismapped():
@@ -172,6 +172,8 @@ class FirstStart:
     ([keys ticked], [keys the player is known to use: their guides aren't shown])."""
 
     WIDTH = 580
+    TITLE_BAR = 40           # what Windows adds around it: the title bar and the borders
+    ROWS_LEAST = 120         # the plugins' list is never lower than this
 
     def __init__(self, app, returning):
         self.app, self.returning = app, returning
@@ -191,18 +193,37 @@ class FirstStart:
         T.label(head, "◆", fg=T.ACCENT_HI, font=(T.FONT_TITLE[0], 20)).pack(side="left", anchor="n", padx=(0, 10))
         titles = tk.Frame(head, bg=T.CARD)
         titles.pack(side="left", fill="x", expand=True)
-        T.label(titles, "Choose what CLEAR-B runs", font=T.FONT_TITLE).pack(anchor="w")
-        T.label(titles, "Asked once, after this update" if returning else "Asked once, at the first start",
+        T.label(titles, "Choose your plugins", font=T.FONT_TITLE).pack(anchor="w")
+        T.label(titles,
+                "This window is shown once after this update" if returning else "This window is shown once, at the "
+                                                                          "first start",
                 fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w")
         text = ("CLEAR-B now loads only the plugins you select, reducing its resource usage. Your currently used "
                 "plugins are already selected. Your settings, buffs, rotations, demon pictures, and saved sets "
                 "are preserved regardless of what you choose here." if returning else
                 "CLEAR-B loads only the plugins you select to keep resource usage low. Select the features you "
                 "want to use; a short guide for each enabled plugin appears when the app opens.")
-        T.label(win, text, fg=T.MUTED, wraplength=self.WIDTH - 40, justify="left").pack(anchor="w", padx=20,
-                                                                                        pady=(12, 8))
-        rows = tk.Frame(win, bg=T.CARD)
-        rows.pack(fill="x", padx=20)
+        about = T.label(win, text, fg=T.MUTED, wraplength=self.WIDTH - 40, justify="left")
+        about.pack(anchor="w", padx=20, pady=(12, 8))
+        T.label(win, ("You can change this selection at any time on the Plugins tab. A short guide appears when "
+                      "you enable a plugin."),
+                fg=T.FAINT, font=T.FONT_SMALL, wraplength=self.WIDTH - 40, justify="left").pack(
+            anchor="w", padx=20, pady=(12, 0))
+        foot = tk.Frame(win, bg=T.CARD)
+        foot.pack(fill="x", padx=20, pady=(12, 16))
+        ttk.Button(foot, text="Start with Selected Plugins", style="Accent.TButton",
+                   command=self.chosen).pack(side="right")
+        ttk.Button(foot, text="Keep Everything On" if returning else "Turn Everything On", style="TButton",
+                   command=self.everything).pack(side="right", padx=(0, 8))
+        # The plugins, between them: as tall as the screen has room for beside the rest, and scrolling
+        # when that's too little (a small laptop's), so the buttons are always on the screen.
+        win.update_idletasks()
+        left, top, across, down = work_area(win)
+        room = down - self.TITLE_BAR - win.winfo_reqheight()
+        self.list, rows = T.scrolled(win, bg=T.CARD, max_height=max(self.ROWS_LEAST, room))
+        self.list.pack(fill="x", padx=20, after=about)
+        foot.lift()                                          # (Tab: the plugins first, then the buttons)
+        tk.Frame(rows, bg=T.CARD, width=self.WIDTH - 40, height=1).pack()      # (as wide as the text above)
         self.vars = {}
         for p, ticked, why in self.rows:
             r = tk.Frame(rows, bg=T.CARD)
@@ -213,21 +234,14 @@ class FirstStart:
             if not returning:
                 T.label(rows, p.what, fg=T.FAINT, font=T.FONT_SMALL, wraplength=self.WIDTH - 70,
                         justify="left").pack(anchor="w", padx=(24, 0))
-        T.label(win, ("You can change this selection at any time on the Plugins tab. A short guide appears when "
-                      "you enable a plugin."),
-                fg=T.FAINT, font=T.FONT_SMALL, wraplength=self.WIDTH - 40, justify="left").pack(
-            anchor="w", padx=20, pady=(12, 0))
-        foot = tk.Frame(win, bg=T.CARD)
-        foot.pack(fill="x", padx=20, pady=(12, 16))
-        ttk.Button(foot, text="Start with these", style="Accent.TButton", command=self.chosen).pack(side="right")
-        ttk.Button(foot, text="Keep everything on" if returning else "Turn everything on", style="TButton",
-                   command=self.everything).pack(side="right", padx=(0, 8))
         win.protocol("WM_DELETE_WINDOW", self.chosen)        # (closed: the ticks as they are)
         win.bind("<Return>", lambda e: self.chosen())
         win.update_idletasks()
+        self.list.fit()
+        win.update_idletasks()
         w, h = max(self.WIDTH, win.winfo_reqwidth()), win.winfo_reqheight()
-        x = (win.winfo_screenwidth() - w) // 2
-        y = max(0, (win.winfo_screenheight() - h) // 3)
+        x = left + (across - w) // 2
+        y = top + max(0, (down - self.TITLE_BAR - h) // 3)
         win.geometry(f"{w}x{h}+{x}+{y}")
         win.lift()
         win.focus_force()
@@ -273,7 +287,7 @@ class PluginTour(WN.Tour):
         self.next_button.pack(side="right")
         self.skip_one = ttk.Button(self.buttons, text="Skip", style="Ghost.TButton", command=self.skip_plugin)
         self.skip_one.pack(side="right", padx=(0, 6))
-        self.skip_every = ttk.Button(self.buttons, text="Skip all", style="Ghost.TButton", command=self.skip)
+        self.skip_every = ttk.Button(self.buttons, text="Skip All", style="Ghost.TButton", command=self.skip)
         if len(self.keys) > 1:
             self.skip_every.pack(side="left")
         self.card.bind("<Escape>", lambda e: self.skip())

@@ -1,4 +1,4 @@
-"""Your own pictures for the teleport hotbar's places (Teleport tab: Add image, Take screenshot).
+"""Your own pictures for the teleporter's places (Teleporter tab: Add image, Screenshot).
 
 A picture is made square (its middle) and 96 pixels (places.ICON_SIZE), and kept as a PNG in
 %LOCALAPPDATA%\\CLEAR-B Overlay\\places, for all characters; it wins over the picture the app

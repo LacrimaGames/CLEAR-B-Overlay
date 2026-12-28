@@ -1,12 +1,12 @@
 """Prices on hover (reading only; the prices are Bazaar Checker's copy: prices.py).
 
 - Another player's bazaar stall (the window with Buy, Preview, View Inventory, Details, Report
-  Violation, Close): a panel on the stall's left shows the listing you point at: what this stall
+  Violation, Close): a panel on the stall's left shows the listing you hover over: what this stall
   asks (green: cheaper than the median, red: dearer), the median, the cheapest elsewhere and
   where, how many sold, and a link to it on the site. Its own price is read from
   the stall's price label; the listing's name gives the item (names known to be unique only).
-- Your bag (the depository's Inventory too), an Item Depository box, the Material Tank: pointing
-  at an item shows a small label beside the window's top: the item's median price (or the
+- Your bag (the depository's Inventory too), an Item Depository box, the Material Tank: hovering
+  over an item shows a small label beside the window's top: the item's median price (or the
   cheapest on sale), and what your whole stack is worth.
 
 Nothing here clicks or types: where the pointer is comes from Windows (GetCursorPos), what is
@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from . import bazaar as BZ, popups, prices as PR, theme as T
 from .gear import _known_names
 from .tank import CELL_CLASS as TANK_CELL_CLASS, GamePanel, GameWindow, Tank
-from .winutil import client_origin_and_size, overlay_style
+from .winutil import client_origin_and_size, not_closable, overlay_style
 
 log = logging.getLogger("hover prices")
 
@@ -278,7 +278,7 @@ market_of = PR.shared
 # ---------------------------------------------------------------- another player's stall
 
 class StallPrices(GamePanel):
-    """Beside another player's bazaar stall (on its left): the listing pointed at.
+    """Beside another player's bazaar stall (on its left): the listing hovered over.
     "Find stall with best price" shows the item's prices and the map of the cheapest other stall
     in the panel (Bazaar Checker's own: bazaar.PriceCheck's details and map)."""
 
@@ -329,7 +329,7 @@ class StallPrices(GamePanel):
 
     def build(self, body):
         self.body = body
-        self.summary = tk.Frame(body, bg=T.CARD)        # the listing pointed at
+        self.summary = tk.Frame(body, bg=T.CARD)        # the listing hovered over
         self.summary.pack(fill="x")
         self.head = T.label(self.summary, "Stall prices", font=T.FONT_HEAD, wraplength=230, justify="left")
         self.head.pack(anchor="w")
@@ -337,9 +337,9 @@ class StallPrices(GamePanel):
         self.rows.pack(fill="x", pady=(4, 0))
         self.note = T.label(self.summary, "", fg=T.MUTED, font=T.FONT_SMALL, wraplength=230, justify="left")
         self.note.pack(anchor="w", pady=(4, 0))
-        self.find_best = ttk.Button(self.summary, text="Find stall with best price", style="Accent.TButton",
+        self.find_best = ttk.Button(self.summary, text="Find Cheapest Stall", style="Accent.TButton",
                                     command=self._open_best)
-        self.link = T.label(self.summary, "Check on new-moon-bazaars.link", fg=T.ACCENT_HI, font=T.FONT_SMALL,
+        self.link = T.label(self.summary, "Open on new-moon-bazaars.link", fg=T.ACCENT_HI, font=T.FONT_SMALL,
                             cursor="hand2")
         self.link.bind("<Button-1>", lambda e: self._site())
         self.details = tk.Frame(body, bg=T.CARD)        # Find stall with best price: the item's prices
@@ -370,12 +370,12 @@ class StallPrices(GamePanel):
         self.link.pack_forget()
         if p is None:
             self.head.configure(text="Stall prices")
-            self.note.configure(text="Point at an item in this stall for its prices.")
+            self.note.configure(text="Hover over an item in this stall to see its prices.")
             return
         self.head.configure(text=p.name)
         ip = self.market.item(p.item) if p.item is not None else None
         tag, kind = compare(p.asked, ip, self.owner, self.here)
-        self._row(0, "This stall asks", f"{p.asked:,}" if p.asked else "?",
+        self._row(0, "Price in this stall", f"{p.asked:,}" if p.asked else "?",
                   TAG_COLORS["bad"][1] if kind == "bad" else TAG_COLORS["good"][1] if kind == "good" else T.TEXT)
         lines = []
         if ip is not None:
@@ -393,19 +393,19 @@ class StallPrices(GamePanel):
                 more = f"  ·  {len(elsewhere)} on sale elsewhere" if len(elsewhere) > 1 else ""
                 lines.append(f"{self.best.zone}, stall {self.best.stall}{more}")
                 if not cheaper:
-                    lines.append("No other stall has it cheaper.")
+                    lines.append("No other stall has a lower price.")
             else:
-                self._row(2, "Elsewhere", "none on sale", T.MUTED)
+                self._row(2, "Elsewhere", "no listings", T.MUTED)
             if ip.sales is not None:
                 sold = f"{ip.sales.count} sold  ·  {ip.sales.last7} in the last 7 days"
                 lines.append(sold if median or recent else sold + " (too few for a median)")
         elif p.item is None:
-            lines.append("This name is shared by several items: its prices can't be told.")
+            lines.append("Several items share this name, so its prices cannot be shown.")
         else:
             lines.append("No data for this item." if self.market.ready() else self.market.status()[0])
         old = self.market.oldest()
         if old is not None:
-            lines.append(f"prices read {PR.ago(old)} ago")
+            lines.append(f"prices updated {PR.ago(old)} ago")
         self.note.configure(text="\n".join(lines))
         if cheaper_elsewhere(self.best, p.asked):         # (else this stall's is the best price)
             self.find_best.pack(anchor="w", fill="x", pady=(8, 0))
@@ -479,7 +479,7 @@ class StallPrices(GamePanel):
 
 @dataclass
 class Spot:
-    rect: tuple                 # the cell pointed at (x, y, w, h) in the game's interface
+    rect: tuple                 # the cell hovered over (x, y, w, h) in the game's interface
     item: int
     count: int | None
     window: tuple = None        # the window it is in (the label goes beside its top)
@@ -665,7 +665,7 @@ def pointed_for(app, client):
 
 
 class HoverPrice(GamePanel):
-    """A small label by the item pointed at in your bag, a box or the Material Tank."""
+    """A small label by the item hovered over in your bag, a box or the Material Tank."""
 
     title = "CLEAR-B Overlay: item price"
     setting = "hover_prices"
@@ -683,6 +683,7 @@ class HoverPrice(GamePanel):
         top = tk.Toplevel(self.app.root, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         top.title(self.title)
         top.overrideredirect(True)
+        not_closable(top)
         top.attributes("-topmost", True)
         top.withdraw()
         self.top = top

@@ -1,4 +1,4 @@
-"""Supplies running low (Overlays, General, Supplies): items you never want to run out of (repair
+"""Supplies running low (Overlays, Bag and supplies): items you never want to run out of (repair
 kits, revival items, MAG...), each with how many you want to carry. While one is under that, a
 badge over the game lists what's short ("Repair Kit 3 / 10"), a chime plays when one gets low,
 and entering a dungeon with too few shows a banner for a few seconds (the callouts' own).
@@ -134,7 +134,7 @@ class SupplyBadge(Floating):
     def paint(self, c, w, h):
         head, f, b = self._fonts()
         c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["low"], width=2)
-        self.text(c, PAD, self.first_line / 2 + 1, "Supplies low", COLORS["low"], head, anchor="w")
+        self.text(c, PAD, self.first_line / 2 + 1, "Supplies running low", COLORS["low"], head, anchor="w")
         y = self.first_line + ROW / 2
         for e, n in self.short:
             image = None
@@ -154,7 +154,7 @@ class SupplyBadge(Floating):
 
 
 class SuppliesCard:
-    """Overlays, General: the shown character's supplies, with a search box to add one."""
+    """Overlays, Bag and supplies: the shown character's supplies, with a search box to add one."""
 
     def __init__(self, app, parent):
         self.app = app
@@ -284,11 +284,12 @@ class SuppliesCard:
             w.destroy()
         supplies = (s or {}).get("supplies") or []
         if not supplies:
-            T.label(self.rows, "Nothing yet: add repair kits, revival items, MAG...", fg=T.MUTED).grid(
+            T.label(self.rows, "No supplies yet. Add items such as Repair Kits, revival items, or MAG.",
+                    fg=T.MUTED).grid(
                 row=0, column=0, sticky="w")
             return
         have = self._have()
-        for col, t in enumerate(("ITEM", "IN YOUR BAG", "WARN UNDER", "")):
+        for col, t in enumerate(("ITEM", "IN INVENTORY", "WARN BELOW", "")):
             T.label(self.rows, t, fg=T.FAINT, font=T.FONT_LABEL).grid(row=0, column=col, sticky="w",
                                                                     padx=(0 if col == 0 else 12, 0))
         self.rows.columnconfigure(0, weight=1)

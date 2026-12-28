@@ -97,7 +97,7 @@ class ClassPicker:
     def apply(self):
         classes = [k for k, v in self.picked.items() if v.get()]
         if not classes:
-            messagebox.showinfo(f"Classes of {self.name}", "Tick at least one class.", parent=self.top)
+            messagebox.showinfo(f"Classes of {self.name}", "Select at least one class.", parent=self.top)
             return
         demon = [k for k, v in self.demon.items() if v.get() and k in classes]
         P.apply_classes(self.settings, classes, demon)
@@ -105,8 +105,8 @@ class ClassPicker:
 
     def skip(self):
         if self.required:                  # no class yet: it must be picked
-            messagebox.showinfo(f"Classes of {self.name}", f"Pick at least one class for {self.name}, then "
-                                "Apply.", parent=self.top)
+            messagebox.showinfo(f"Classes of {self.name}", f"Select at least one class for {self.name}, then "
+                                                           "select Apply.", parent=self.top)
             return
         self._close()
 

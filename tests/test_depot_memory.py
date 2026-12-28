@@ -183,7 +183,7 @@ class RunFromWhatWasSeen(unittest.TestCase):
         self.assertNotIn("swap", [s[0] for s in steps])
         self.assertIn(("take", 0, 5), steps)                       # the other still taken out
         why = dict((p.item, w) for p, w in report)
-        self.assertIn("not in box B any more", why[RING])
+        self.assertIn("no longer in box B", why[RING])
         self.assertIsNone(why[BELT])
 
 
@@ -248,7 +248,7 @@ class Setup(unittest.TestCase):
     def test_a_box_that_doesnt_open_is_said_and_the_rest_go_on(self):
         d = FakeDepository([False] * 10, stuck={4})
         count, failed = E.setup(d, d.loaded)
-        self.assertEqual((count, failed), (9, [(4, "it didn't open")]))
+        self.assertEqual((count, failed), (9, [(4, "it did not open")]))
         self.assertIn(("open", 9), d.steps)
 
     def test_a_refusal_stops_the_rest(self):
@@ -272,7 +272,7 @@ class Setup(unittest.TestCase):
     def test_the_depository_not_opened(self):
         d = FakeDepository([False] * 10, open_=False)
         said = []
-        self.assertEqual(E.setup(d, d.loaded, said.append), (0, [(None, "the item depository wasn't opened")]))
+        self.assertEqual(E.setup(d, d.loaded, said.append), (0, [(None, "the Item Depository was not opened")]))
         self.assertEqual((said[0].kind, said[0].title), (E.NEEDS, "Open the Item Depository"))
         self.assertIn("Remote Item Depository skill", said[0].detail)
         self.assertEqual(d.steps, [])

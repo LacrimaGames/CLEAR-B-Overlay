@@ -1,4 +1,4 @@
-"""Why an action can't be used yet: its button is greyed out, and pointing at it says what to do
+"""Why an action can't be used yet: its button is greyed out, and hovering over it says what to do
 (theme.guard in the app, the overlays' headers over the game). Reasons are short sentences
 without a full stop; None means ready.
 
@@ -55,7 +55,7 @@ def kits(app, client, settings, durability_items):
         return None                  # (can't tell: the run itself says)
     if not any(counts.get(i, 0) for i in KITS.kit_order(settings.get("kits_use_hyper", False))):
         hyper = any(counts.get(i, 0) for i in KITS.HYPER_KITS)
-        return ("Only Hyper repair tools in your inventory: tick 'Use Hyper Repair Tools when all other kits have "
-                "run out' (Tools, Repair)"
-                if hyper else "No repair kits in your inventory")
+        return ("You only have Hyper Repair Tools. Enable “Use Hyper Repair Tools when all other kits have run "
+                "out” under Tools → Repair."
+                if hyper else "No Repair Kits in your inventory")
     return None

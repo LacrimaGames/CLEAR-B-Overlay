@@ -286,7 +286,7 @@ class TurningThePage(unittest.TestCase):
         t.g.reads.find_control = lambda n: {7: self.w.WIN, 8: 4000}.get(n)       # (and no hotbar elsewhere)
         with self.assertRaises(self.C.Stop) as e:
             t.warp(("Home III", "Home Point"), skill_key="5", page=3)
-        self.assertIn("page number", str(e.exception))
+        self.assertIn("could not read the skill hotbar page", str(e.exception))
         self.assertEqual((h.clicks, self.keys), ([], []))
 
     def test_turned_back_when_the_warp_stops(self):

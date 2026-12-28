@@ -63,7 +63,7 @@ CLOSE_WAIT = 90.0               # seconds for the user to close the item deposit
 # as a double click on some PCs, as the teleporter's): a swap takes off what's worn in a slot, so
 # nothing is taken out of a box while that's so (nothing you wear goes into a box with nothing put
 # on instead).
-NOT_PUT_ON = "the game didn't put it on"
+NOT_PUT_ON = "the game did not equip it"
 IGNORED_AFTER = 2               # put-ons in a row the game didn't do: its double clicks don't reach it
 CLICKS_IGNORED = ("Could not remove the item: the game did not receive the double-click, so your gear was not "
                   "changed. Check the Windows double-click speed (Mouse settings) and any software that controls "
@@ -486,20 +486,20 @@ def plan(pieces, worn, bag, boxes=None, posted=()):
             else:
                 target = False
             if target is False:
-                out.append(Planned(gear_slot, item, instance, MISSING, note="no free slot in your bag"))
+                out.append(Planned(gear_slot, item, instance, MISSING, note="no free inventory slot"))
             else:
                 found = next((tuple(v or (0, 0)) for s_, it, _, *v in boxes[where[0]] if s_ == where[1]), (0, 0))
                 out.append(Planned(gear_slot, item, instance, BOX, bag_slot=target, box=where[0], box_slot=where[1],
                                    note=other, variant=found))
             continue
         if any(it == item for _, it, _ in posted):
-            out.append(Planned(gear_slot, item, instance, POSTED, note="in your bazaar: take it out first"))
+            out.append(Planned(gear_slot, item, instance, POSTED, note="listed in your bazaar. Remove it first"))
             continue
         if not boxes or not any(boxes):
             note = ("Not found in your inventory or bazaar. If the item is in a depository box, open that box "
                     "once. If it is still missing, open the Bazaar Post as well.")
         else:
-            note = "not in your bag, depository or bazaar"
+            note = "not found in your inventory, depository, or bazaar"
         out.append(Planned(gear_slot, item, instance, MISSING, note=note))
     return out
 
@@ -596,7 +596,7 @@ def setup(inp, loaded, progress=lambda text: None, stop=lambda: False):
         if stop():
             return sum(loaded() or ()), [(None, "cancelled")]
         if not _depository_open(inp):
-            return sum(loaded() or ()), [(None, "the item depository wasn't opened")]
+            return sum(loaded() or ()), [(None, "the Item Depository was not opened")]
     first = loaded()
     if first is None:
         return 0, [(None, "can't tell which boxes the game has")]
@@ -616,7 +616,7 @@ def setup(inp, loaded, progress=lambda text: None, stop=lambda: False):
             inp.open_box_at(i)
             if not _wait(lambda: stop() or bool((loaded() or [False] * len(first))[i]), SETUP_OPEN_WAIT) \
                     or not (loaded() or [False] * len(first))[i]:
-                failed.append((i, "cancelled" if stop() else "it didn't open"))
+                failed.append((i, "cancelled" if stop() else "it did not open"))
         except Stop as e:
             failed.append((i, str(e)))
             log.warning("depository setup: box %s: %s", i + 1, e)
@@ -700,7 +700,8 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
     def inventory_ready():
         """The conversation over and the inventory open: None, or why not."""
         if not wait(lambda: not g.in_conversation(), seconds=CLOSE_WAIT, every=0.25):
-            return "still talking to the NPC (it's in your bag: Equip set again)"
+            return ("a conversation with an NPC is still open. The item is in your inventory: end the conversation, "
+                    "then equip the set again")
         try:
             open_inventory()
         except Stop as e:
@@ -711,7 +712,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         """Piece `p` in bag slot `slot` double-clicked on; Stop (NOT_PUT_ON: the game didn't)."""
         piece = _fresh(bag_read).get(slot)
         if piece is None or piece.item != p.item:
-            raise Stop("it isn't in the bag slot it should be in")
+            raise Stop("it is no longer in the expected inventory slot")
         if piece.worn:
             return                   # (on already, by the game's E: a double click would take it off)
 
@@ -756,7 +757,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         if in_boxes and ready and not _depository_open(inp):
             p, slot = ready.pop(0)
             name = _known_names().get(str(p.item), f"item {p.item}")
-            progress(Status(RUNNING, "Putting on a piece first", name, 1, steps, 0, 0))
+            progress(Status(RUNNING, "Equipping one item first", name, 1, steps, 0, 0))
             why = inventory_ready()
             try:
                 if why:
@@ -778,12 +779,12 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
         if in_boxes:
             # 1. the item depository open
             if not _depository_open(inp):
-                progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + " Equipping goes on by itself once its list "
-                                                                    "is open."))
+                progress(Status(NEEDS, OPEN_DEPOSITORY, OPEN_HOW + " Equipping will continue automatically once "
+                                                                    "the list is open."))
                 log.info("quick equip: waiting for the item depository to open")
                 if not wait(lambda: _depository_open(inp), seconds=CLOSE_WAIT, every=0.25):
                     for p in in_boxes:
-                        done[id(p)] = "the item depository wasn't opened"
+                        done[id(p)] = "the Item Depository was not opened"
                     in_boxes = []
             if in_boxes:
                 try:
@@ -844,7 +845,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                             done[id(p)] = halted
                             continue
                 name = _known_names().get(str(p.item), f"item {p.item}")
-                progress(Status(RUNNING, f"Taking out pieces · {k + 1} of {len(order)}",
+                progress(Status(RUNNING, f"Withdrawing items · {k + 1} of {len(order)}",
                                 f"{name} from {box_names[p.box]}", 2, steps, k + 1, len(order)))
                 for attempt in range(MOVED_TRIES):
                     try:
@@ -855,8 +856,8 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                             if contents is not None:
                                 slot_now = relocate(p, contents, taken)
                                 if slot_now is None:
-                                    raise Stop(f"not in box {box_names[p.box]} any more (moved since you last "
-                                               "opened it)")
+                                    raise Stop(f"no longer in box {box_names[p.box]}. It may have been moved since "
+                                               "you last opened the box")
                                 if slot_now != p.box_slot:
                                     log.info("quick equip: %s is in slot %s of box %s now (planned: %s)", name,
                                              slot_now, p.box, p.box_slot)
@@ -866,7 +867,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                         if p.bag_slot is not None:          # swapped with what's worn in its gear slot
                             inp.swap_in(p.box, box_names[p.box], p.box_slot, p.bag_slot, p.item)
                             if not wait(lambda: (bag_read().get(p.bag_slot) or Piece(0, 0, 0)).item == p.item):
-                                raise Stop("it didn't come into the bag")
+                                raise Stop("it was not moved into your inventory")
                             slot = p.bag_slot
                         else:                               # nothing worn there: double-clicked out
                             inp.take_out(p.box, box_names[p.box], p.box_slot, p.item)
@@ -877,7 +878,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
                             new = []
                             wait(lambda: new.extend(arrived()) or new)
                             if not new:
-                                raise Stop("it didn't come into the bag")
+                                raise Stop("it was not moved into your inventory")
                             slot = new[0]
                         log.info("quick equip: %s taken out of box %s into bag slot %s", name, p.box, slot)
                         ready.append((p, slot))
@@ -911,12 +912,13 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             except Stop as e:
                 log.warning("quick equip: the item depository can't be closed: %s", e)
             if not closed:
-                progress(Status(NEEDS, "Close the Item Depository", "The pieces go on by themselves once it's "
-                                                                     "closed."))
+                progress(Status(NEEDS, "Close the Item Depository", "Your gear is equipped automatically once "
+                                                                    "it is closed."))
                 closed = wait(lambda: not _depository_open(inp), seconds=CLOSE_WAIT, every=0.25)
             if not closed:
                 for p, _ in ready:
-                    done[id(p)] = "the item depository stayed open (it's in your bag: Equip set again once it's closed)"
+                    done[id(p)] = ("the Item Depository is still open. The item is in your inventory: close "
+                                       "the Item Depository, then equip the set again")
                 ready = []
         # 5. the conversation over, the inventory open
         if ready:
@@ -934,7 +936,7 @@ def run(g, inp, planned, worn_read, bag_read, box_names, progress=lambda text: N
             if missed >= IGNORED_AFTER:
                 done[id(p)] = STILL_IN_BAG
                 continue
-            progress(Status(RUNNING, f"Putting them on · {n + 1} of {len(ready)}", name, steps, steps, n + 1,
+            progress(Status(RUNNING, f"Equipping · {n + 1} of {len(ready)}", name, steps, steps, n + 1,
                             len(ready)))
             try:
                 try:

@@ -112,7 +112,7 @@ class FocusFrame(TargetFrame):
         if self.unit is not None and self.far_since is not None:      # out of reach: greyed
             c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline="", stipple="gray50")
             _, _, _, normal, _ = self._dims()
-            self.text(c, w // 2, h // 2, "out of reach", COLORS["head"], normal)
+            self.text(c, w // 2, h // 2, "out of range", COLORS["head"], normal)
 
     def head_name(self):
         return "FOCUS"

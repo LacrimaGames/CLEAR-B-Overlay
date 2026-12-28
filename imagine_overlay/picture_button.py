@@ -12,10 +12,10 @@ import tkinter.font as tkfont
 from . import portrait as PT
 from .overlays import floating as F
 from .store_button import GAP, HEIGHT, PAD
-from .winutil import client_origin_and_size, in_front, overlay_style
+from .winutil import client_origin_and_size, in_front, not_closable, overlay_style
 
-LABEL = "Take picture"
-TAKING = "Taking the picture…"
+LABEL = "Take Picture"
+TAKING = "Taking picture…"
 
 
 def spot(window, gui_h):
@@ -47,6 +47,7 @@ class PictureButton:
         self.top = tk.Toplevel(app.root)
         self.top.title("CLEAR-B Overlay: Take picture")
         self.top.overrideredirect(True)
+        not_closable(self.top)
         self.top.attributes("-topmost", True)
         self.top.configure(bg=F.COLORS["bg"])
         self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=F.COLORS["bg"])

@@ -19,7 +19,7 @@ from tkinter import ttk
 from . import popups, ready as R, safety as S, tank_store as TS, theme as T
 from .repair import bot as RB
 from .overlays import floating as F
-from .winutil import client_origin_and_size, stay_on_top, force_foreground, in_front, overlay_style
+from .winutil import client_origin_and_size, stay_on_top, force_foreground, in_front, not_closable, overlay_style
 
 log = logging.getLogger("tank_store")
 
@@ -96,6 +96,7 @@ class StoreButton:
         self.top = tk.Toplevel(app.root)
         self.top.title("CLEAR-B Overlay: Store in Tank")
         self.top.overrideredirect(True)
+        not_closable(self.top)
         self.top.attributes("-topmost", True)
         self.top.configure(bg=F.COLORS["bg"])
         self.canvas = tk.Canvas(self.top, bd=0, highlightthickness=0, bg=F.COLORS["bg"])
@@ -173,7 +174,7 @@ class StoreButton:
         return self.fonts[key]
 
     def draw(self):
-        """In the overlays' look: their background and border (the accent while pointed at), their
+        """In the overlays' look: their background and border (the accent while hovered over), their
         text; greyed out (faint text) while a run is under way, or with nothing to store."""
         c, (w, h) = self.canvas, self.size
         c.delete("all")
@@ -345,7 +346,7 @@ class StoreButton:
                 send(("done", why[0], why[1]))
             else:
                 log.exception("%s: Store in tank crashed", self.client.label())
-                send(("done", "Stopped, see overlay.log", f"{type(e).__name__}: {e}"))
+                send(("done", "Stopped. See overlay.log for details.", f"{type(e).__name__}: {e}"))
 
     def _drain(self):
         while not self.events.empty():
@@ -404,9 +405,9 @@ class StoreList:
         head = tk.Frame(win, bg=T.CARD)
         head.pack(fill="x", padx=14, pady=(12, 6))
         T.label(head, "Store in Material Tank", font=T.FONT_HEAD).pack(side="left")
-        ttk.Button(head, text="Deselect all", style="Small.TButton", command=lambda: self.set_all(False)).pack(
+        ttk.Button(head, text="Deselect All", style="Small.TButton", command=lambda: self.set_all(False)).pack(
             side="right")
-        ttk.Button(head, text="Select all", style="Small.TButton", command=lambda: self.set_all(True)).pack(
+        ttk.Button(head, text="Select All", style="Small.TButton", command=lambda: self.set_all(True)).pack(
             side="right", padx=(12, 6))
         rows = tk.Frame(win, bg=T.CARD)
         rows.pack(fill="x", padx=14)

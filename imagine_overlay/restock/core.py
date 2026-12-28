@@ -244,7 +244,7 @@ class Restocker:
             if r:
                 return r
             time.sleep(POLL)
-        raise Stop(f"timed out waiting for {what}")
+        raise Stop(f"the game did not respond in time (waiting for {what})")
 
     def _open_amount(self, inp, picked):
         """The amount window for `picked`: open already, else the Buy list's Buy button pressed. A
@@ -354,7 +354,7 @@ class Restocker:
         after = self.bag()
         t_came = time.monotonic()
         if count_of(after, picked.item) != had + n:
-            raise Stop(f"{count_of(after, picked.item) - had:,} arrived, not {n:,}: stopping")
+            raise Stop(f"{count_of(after, picked.item) - had:,} arrived instead of {n:,}")
         try:                                  # (the Macca a moment after the items)
             self.until(lambda: self.wallet() != wallet, "the Macca to go down", MACCA_WAIT)
         except Stop:
@@ -383,8 +383,8 @@ class Restocker:
                     break
                 fit = room(bag, picked.item, self.size, keep, stack, tops_up)
                 if fit <= 0:
-                    why = (f"your bag is full (keeping {keep} slots free)" if keep != 1 else
-                           f"your bag is full (keeping {keep} slot free)")
+                    why = (f"your inventory is full ({keep} slots kept free)" if keep != 1 else
+                           f"your inventory is full ({keep} slot kept free)")
                     break
                 n = min(fit, S.RESTOCK_MOST, picked.most or S.RESTOCK_MOST, self.wallet() // picked.unit)
                 if n <= 0:

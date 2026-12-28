@@ -37,6 +37,77 @@ class Typing(unittest.TestCase):
         self.assertEqual(released, [1])
 
 
+class TheGameInFrontAgain(unittest.TestCase):
+    """Reported: a warp sometimes waited until the mouse was moved. The teleport window has the front
+    while the pointer is on it; it hid, and only the pointer leaving gave the front back to the game."""
+
+    def setUp(self):
+        self.held, self.ours, self.wine, self.forced, self.later = False, False, False, [], []
+        for name, f in (("mouse_button_down", lambda: self.held), ("app_in_front", lambda: self.ours),
+                        ("wine_mode", lambda: self.wine), ("force_foreground", self.forced.append)):
+            self.addCleanup(setattr, OV, name, getattr(OV, name))
+            setattr(OV, name, f)
+
+    def overlay(self):
+        o, released = overlay(typing_shown=False)
+        o.client.name, o.client.label = "Hero", lambda: "Hero"
+        o.top.after = lambda ms, f: self.later.append(f)
+        o.hand_back = lambda looks: OV.BuffOverlay.hand_back(o, looks)
+        o.give_back_focus = lambda: OV.BuffOverlay.give_back_focus(o)
+        o.mixing, o._hide = lambda: True, lambda: None
+        return o, released
+
+    def test_at_once_after_the_click(self):
+        o, released = self.overlay()
+        OV.BuffOverlay.hand_back(o)
+        self.assertEqual((released, self.later, self.forced), ([1], [], []))
+
+    def test_never_while_the_mouse_button_is_held(self):
+        # (the game would take the rest of the click for its own)
+        o, released = self.overlay()
+        self.held = True
+        OV.BuffOverlay.hand_back(o)
+        self.later.pop()()
+        self.assertEqual(released, [])
+        self.held = False
+        self.later.pop()()
+        self.assertEqual((released, self.later), ([1], []))
+
+    def test_it_stops_looking_after_a_while(self):
+        o, released = self.overlay()
+        self.held = True
+        OV.BuffOverlay.hand_back(o)
+        n = 0
+        while self.later:
+            self.later.pop()()
+            n += 1
+        self.assertEqual((n, released), (OV.HAND_BACK_LOOKS, []))
+
+    def test_from_another_window_of_ours_too(self):
+        o, _ = self.overlay()
+        self.ours = True                                  # (Windows went on to the app's own window)
+        OV.BuffOverlay.hand_back(o)
+        self.assertEqual(self.forced, [5])
+
+    def test_not_in_wine_mode(self):
+        o, released = self.overlay()
+        self.wine = self.ours = True
+        OV.BuffOverlay.hand_back(o)
+        self.assertEqual((released, self.forced), ([], []))
+
+    def test_the_regular_check_runs_during_a_warp(self):
+        o, released = self.overlay()
+        self.held = True
+        OV.BuffOverlay.tick(o)
+        self.assertEqual(released, [])
+        self.held = False
+        OV.BuffOverlay.tick(o)
+        self.assertEqual(released, [1])
+        o.focused = None                                  # (nothing of ours in front: left alone)
+        OV.BuffOverlay.tick(o)
+        self.assertEqual(released, [1])
+
+
 class AnotherProgram(unittest.TestCase):
     """Reported: the overlays stayed over Microsoft Edge (opened by Open on website, or switched
     to while typing in a search box): "focused" was never let go of."""

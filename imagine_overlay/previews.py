@@ -6,8 +6,9 @@ state: a buff running, one running low (orange), one about to end (red, blinking
 is a reminder and one off that isn't (so each "that are off" setting shows its difference), and
 one without a timer. The shown character's watched buffs are used, topped up with examples
 where it watches fewer (from the Enhancement class's lists), on a copy of its settings that is
-never saved. Also a target with affinities and a cast, and two party members with demons.
-Timers run, so the blinking and the cast bar move as in the game; pointing at an icon shows
+never saved. Also a target with affinities and a cast, two party members with demons, a bag filling
+up, supplies running low and a death.
+Timers run, so the blinking and the cast bar move as in the game; hovering over an icon shows
 its tooltip. Nothing is read from the game, and nothing is learned from these numbers.
 """
 import copy
@@ -20,6 +21,8 @@ from .buffs.overlay import BuffOverlay, arrange, short_levels, shown_watch
 from .buffs import presets as P
 from .buffs.presets import BUNDLES
 from .overlays.floating import COLORS
+from . import death_recap as DR, game_clock as GC
+from .overlays import bag_badge as BB, clock as CL
 from .overlays.tooltip import Tooltip, describe, enabled as tooltips_on, hit_at
 from .party_list import Row as GameRow
 from .world import Unit
@@ -30,12 +33,15 @@ EXAMPLES = 8                       # watched entries a preview tops up to: one o
 # The made-up states, by place in a watched list: running, running low (orange), about to end
 # (red), off (a reminder), no timer, running, off (not a reminder), short (for the bar).
 REMINDER_AT, NOT_REMINDER_AT = 3, 6
-KINDS = ("list", "bar", "target", "party")
+KINDS = ("list", "bar", "target", "party", "bag", "recap")
+# Supplies running low, for a character with none listed: (item, name, wanted, in the bag)
+SUPPLIES = ((339, "Repair Kit", 10, 3), (101, "Balm of Life", 20, 12), (105, "Revival Orb", 5, 1))
 # The made-up target's affinities: reflects Ice, weak to Fire and Expel.
 AFFINITIES = (AF.Affinity(7, 0, 1002), AF.Affinity(6, -50, 0), AF.Affinity(11, -25, 0))
 OFF = {"list": "The Buff List is disabled. Enable My List of Buffs to show it.", "bar": "The Rotation Bar is disabled.",
        "target": "The Target overlay is disabled.", "party": ("The Party overlay is disabled. Enable Party Overlay to "
-                                                         "show it.")}
+                                                         "show it."),
+       "recap": "The Death Recap is disabled."}
 EMPTY = {"list": "No buffs are being tracked. Select buffs under Overlays → Buffs → Choose Buffs.",
          "bar": "No buffs are assigned to the Rotation Bar. Short-duration buffs and buffs assigned to the bar "
                 "under Where in Choose Buffs will appear here.",
@@ -93,6 +99,19 @@ def made_up_times(watch, s, elapsed=0.0, critical=None):
     return effects, left
 
 
+class _At:
+    """Canvas `c`, with everything drawn `y` lower: several overlays on one preview."""
+
+    def __init__(self, c, y):
+        self.c, self.y = c, y
+
+    def __getattr__(self, name):
+        real = getattr(self.c, name)
+        if not name.startswith("create_"):
+            return real
+        return lambda *xy, **kw: real(*(v + self.y if i % 2 else v for i, v in enumerate(xy)), **kw)
+
+
 class Previews:
     """One made-up client's overlays, drawn into the Overlays tab's preview canvases."""
 
@@ -140,7 +159,7 @@ class Previews:
 
     def hover(self, kind, x, y):
         """The tooltip of what is under (x, y) in preview `kind`, or none."""
-        if self.overlay is None or not tooltips_on(self.app):
+        if self.overlay is None or kind in ("clock", "bag", "recap") or not tooltips_on(self.app):
             return self.unhover()
         hits = self.overlay.hits if kind == "list" else \
             {"bar": self.overlay.bar, "target": self.overlay.target, "party": self.overlay.party}[kind].hits
@@ -232,13 +251,21 @@ class Previews:
         c.finish()
 
     def draw(self, kind, c):
-        """Draw overlay `kind` ("list", "bar", "target", "party") into canvas `c`."""
+        """Draw overlay `kind` (KINDS, "clock") into canvas `c`."""
         c.delete("mock")
         if not self.app.current:
-            return self._say(c, "Pick a character on the left.")
+            return self._say(c, "Select a character on the left.")
+        if kind == "clock":
+            return self._clocks(c)
         ov = self._overlay()
         self.shown_settings = s = self.settings_for(kind)
         ov.unlocked = False
+        if kind == "bag":
+            return self._badges(c, ov, s)
+        if kind == "recap":
+            self.client.death_recorder = types.SimpleNamespace(recap=self._death())
+            self._fit(s, "recap_width", "recap_text", getattr(c, "room", int)())
+            return ov.recap.render(c) if ov.recap.enabled() else self._say(c, OFF[kind])
         self._fill(ov, s, time.monotonic() - self.started, kind)
         frame = {"bar": ov.bar, "target": ov.target, "party": ov.party}.get(kind)
         if kind == "list":
@@ -255,6 +282,120 @@ class Previews:
         frame.render(c)
         if kind == "party" and frame.beside():
             self._game_rows(c, frame)
+
+    @staticmethod
+    def _fit(s, width, text, room):
+        """In settings `s` (a preview's copy), an overlay wider than the `room` its card has: as wide as
+        that, its text smaller to match."""
+        if 100 < room < s[width]:
+            s[text] = min(s[text], max(7, round(s[text] * room / s[width])))
+            s[width] = room
+
+    # ---- the bag space badge in its three states, and the supplies' badge
+
+    def _badges(self, c, ov, s):
+        size = s.get("bag_size") or BB.BAG_SLOTS
+        warn = min(s["bag_warn"], size - 1)
+        states = [("Enough space", max(warn + 1, size // 3))] + ([("Almost full", warn)] if warn else []) + \
+            [("Full", 0)]
+        c.delete("all")
+        y, right = 0, 160
+
+        def line(text, color="faint"):
+            nonlocal y
+            c.create_text(0, y + 8, text=text, anchor="w", fill=COLORS[color], font=("Segoe UI", 9))
+            y += 20
+
+        def badge(part):
+            nonlocal y, right
+            w, h = part.size()
+            at = _At(c, y)
+            part.paint(at, w, h)
+            part.paint_buttons(at, w)
+            y, right = y + h + 12, max(right, w)
+        if s["bag_enabled"]:
+            for text, free in states:
+                ov.bag.used = size - free
+                line(text)
+                badge(ov.bag)
+        else:
+            line("The Bag Space badge is turned off.", "low")
+        if s["supplies_badge"]:
+            line("Supplies running low")
+            mine = [(e, e["want"] // 3) for e in s["supplies"] if e.get("want")][:4]
+            ov.supplies.short = mine or [({"item": item, "name": name, "want": want}, n)
+                                         for item, name, want, n in SUPPLIES]
+            badge(ov.supplies)
+        else:
+            line("The supplies badge is disabled.", "low")
+        c.configure(width=max(right, 220) + 2, height=y)
+        c.finish()
+
+    @staticmethod
+    def _death():
+        """A made-up death (death_recap.Recap)."""
+        at = time.monotonic()
+        lines = [DR.Line(at - 4.6, "hit", 812, 2414, "Titania", "Bufudyne", "Ice"),
+                 DR.Line(at - 3.1, "heal", 640, 3054),
+                 DR.Line(at - 1.8, "hit", 1105, 1949, "Baphomet", "Mudoon", "Death"),
+                 DR.Line(at, "hit", 2380, 0, "Baphomet", "Megidolaon", "Almighty")]
+        return DR.Recap(at, lines, 3226, 640.0)
+
+    # ---- the clock's three looks, each on a stand-in for the game's compass
+
+    COMPASS, CLOCK_GAP = (156, 112), 14       # a stand-in's size (the game's is 156 x 175), and between two
+
+    def clock_at(self, x, y):
+        """The style at (x, y) of the clock's preview, or None."""
+        for style, (left, top, right, bottom) in self.__dict__.get("clock_spots", {}).items():
+            if left <= x < right and top <= y < bottom:
+                return style
+        return None
+
+    def _clocks(self, c):
+        s = self.settings_for("clock")
+        now, font = GC.expected(), self._overlay().bar.font
+        w, h = self.COMPASS
+        sizes = {style: CL.size_of(style, s["clock_text"], w, font) for style in CL.STYLES}
+        wide = max(w, *(cw for style, (cw, _) in sizes.items() if style != "title"))
+        cell_w, y, self.clock_spots = wide + 16, 1, {}
+        c.delete("all")
+        for style in CL.STYLES:                    # (one under the other)
+            x, (cw, ch) = 1, sizes[style]
+            bottom = y + 10 + h + (0 if style == "title" else CL.GAP + ch) + 10
+            on = s["clock_enabled"] and s["clock_style"] == style
+            c.create_rectangle(x, y, x + cell_w, bottom, outline=COLORS["ok"] if on else COLORS["border"],
+                               width=2 if on else 1)
+            self.clock_spots[style] = (x, y, x + cell_w, bottom)
+            left, top = x + 8 + wide - w, y + 10
+            self._compass(c, left, top, now)
+            if style == "title":
+                CL.draw(c, style, now, cw, ch, s["clock_text"], font, left + CL.TITLE[0], top + CL.TITLE[1])
+            else:
+                CL.draw(c, style, now, cw, ch, s["clock_text"], font, x + 8 + wide - cw, top + h + CL.GAP)
+            y = bottom + self.CLOCK_GAP
+        right = max(r for _, _, r, _ in self.clock_spots.values())
+        low = max(b for *_, b in self.clock_spots.values())
+        if not s["clock_enabled"]:
+            c.create_text(0, low + 14, text="The clock is disabled.", anchor="w", fill=COLORS["low"],
+                          font=("Segoe UI", 9))
+            low += 24
+        c.configure(width=right + 2, height=low + 2)
+        c.finish()
+
+    def _compass(self, c, x, y, now):
+        """A stand-in for the game's compass window: its title bar, and a round map."""
+        w, h = self.COMPASS
+        c.create_rectangle(x, y, x + w, y + h, fill="#22282c", outline="")
+        c.create_rectangle(x, y, x + w, y + 17, fill="#1c4562", outline="")
+        c.create_text(x + 8, y + 9, text=GC.short_phase(now.phase).upper() + " MOON", anchor="w", fill="#dff4f4",
+                      font=("Segoe UI", 8))
+        c.create_text(x + 122, y + 9, text=now.game_time(), fill="#dff4f4", font=("Segoe UI", 8))
+        c.create_rectangle(x + 142, y + 3, x + 153, y + 14, fill="#12405f", outline="#c9d6dd")
+        cx, cy, r = x + w / 2, y + 17 + (h - 17) / 2, (h - 17) / 2 - 5
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#31424a", outline="#a9b8bd", width=2)
+        c.create_polygon(cx, cy - 7, cx + 5, cy + 6, cx, cy + 3, cx - 5, cy + 6, fill="#5fd08a", outline="")
+        c.create_text(cx, cy - r + 9, text="N", fill="#dff4f4", font=("Segoe UI", 7, "bold"))
 
     def _game_rows(self, c, frame):
         """Stand-ins for the game's own party list rows, under the strips (and Focus on HP)."""

@@ -109,9 +109,9 @@ def latest():
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
-        raise UpdateError(f"GitHub answered {e.code}") from None
+        raise UpdateError(f"GitHub returned error {e.code}") from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise UpdateError(f"can't reach GitHub: {e}") from None
+        raise UpdateError(f"could not reach GitHub: {e}") from None
     tag = str(data.get("tag_name", ""))
     if version_key(tag) is None:
         return None
@@ -219,7 +219,7 @@ def download(release, progress=None):
         m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
         expected = m.group(1).lower() if m else None
     if not expected:
-        raise UpdateError("this release publishes no checksum, so it can't be verified")
+        raise UpdateError("this release has no checksum, so the download could not be verified")
     folder = tempfile.mkdtemp(prefix=TEMP_PREFIX)
     path = os.path.join(folder, "update.zip")
     sha, done = hashlib.sha256(), 0
@@ -233,7 +233,7 @@ def download(release, progress=None):
             if progress:
                 progress(done, release.asset_size)
     if sha.hexdigest() != expected:
-        raise UpdateError("the download doesn't match its checksum; not installing it")
+        raise UpdateError("the download is damaged and was not installed")
     return path
 
 
@@ -267,7 +267,7 @@ def install(zip_path):
     staged = _extract(zip_path, os.path.join(os.path.dirname(zip_path), "new"))
     exe = os.path.join(app_dir, os.path.basename(sys.executable))
     if not os.path.isfile(os.path.join(staged, os.path.basename(sys.executable))):
-        raise UpdateError("the download doesn't contain the program")
+        raise UpdateError("the download does not contain the app")
     q = lambda p: '"' + p.replace("%", "%%") + '"'
     script = os.path.join(os.path.dirname(zip_path), "update.cmd")
     with open(script, "w", encoding="utf-8") as f:

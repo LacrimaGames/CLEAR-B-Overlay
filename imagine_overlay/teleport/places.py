@@ -1,4 +1,4 @@
-"""The Ariadne's Thread destinations: the game's list, and the hotbar's pictures of them.
+"""The Ariadne's Thread destinations: the game's list, and the pictures of them.
 
 The list in the game (its "Choose Destination" window) is grouped: a group heading (Home III,
 Dungeons, Shibuya Field, ...) and the places under it. A place is known by its group and its

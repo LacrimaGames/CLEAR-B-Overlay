@@ -1,4 +1,4 @@
-"""Make the teleport hotbar's area icons (assets/places/*.png, 96 x 96) from full-size pictures.
+"""Make the teleporter's area icons (assets/places/*.png, 96 x 96) from full-size pictures.
 
     py -3.14 tools/make_place_icons.py <folder with the full-size .png pictures>
 

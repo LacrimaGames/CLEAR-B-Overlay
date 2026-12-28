@@ -27,10 +27,10 @@ So the bundle's Game and Input are never used directly. They are handed out only
                 Item Mix. A stack is never clicked
                 while Split can be used (something is selected): clicking the selected item
                 again uses it.
-  TeleportGame  the teleport hotbar's Game: reading, plus two actions: open the inventory, and
+  TeleportGame  the teleporter's Game: reading, plus two actions: open the inventory, and
                 double-click (use) an inventory slot, and only a slot that holds an Ariadne's
                 Thread (THREAD_ITEMS).
-  TeleportInput the teleport hotbar's mouse and keyboard: single left clicks on a control inside
+  TeleportInput the teleporter's mouse and keyboard: single left clicks on a control inside
                 the shown Choose Destination window (a row, its scroll bar, its Cancel | Warp
                 buttons; a double click on a row), Yes in the warp question that follows, only when it names the place
                 picked, a click at a point only on that window's scroll bar, and one key: the
@@ -891,6 +891,7 @@ def _press_vk(vk):
         time.sleep(0.05)
 TELEPORT_GAME_READS = GAME_READS | {"inventory_slots", "open_inventory"}
 MOST_NOTCHES = 40                      # wheel turns in one go (3 rows each in the game)
+MOST_ARROW_CLICKS = 8                  # quick clicks in one go on an arrow of the list's scroll bar
 WHEEL_GAP = 0.03                       # seconds between turns (12 ms lost some)
 
 
@@ -915,7 +916,7 @@ def _wheel_turn(down):
 
 
 class TeleportGame(ReadOnlyGame):
-    """The teleport hotbar's Game: reading, opening the inventory, and using an Ariadne's Thread."""
+    """The Teleporter's Game: reading, opening the inventory, and using an Ariadne's Thread."""
 
     def __getattr__(self, name):
         _check_name(name, TELEPORT_GAME_READS, "Game (teleporting)")
@@ -932,7 +933,7 @@ class TeleportGame(ReadOnlyGame):
 
 
 def teleport_input(g, notify=None):
-    """The teleport hotbar's mouse and keyboard for the TeleportGame `g`, the game in front."""
+    """The Teleporter's mouse and keyboard for the TeleportGame `g`, the game in front."""
     if not isinstance(g, TeleportGame):
         raise Forbidden("teleporting's input needs teleporting's Game")
     game = object.__getattribute__(g, "_game")
@@ -944,8 +945,9 @@ def teleport_input(g, notify=None):
 
 
 class TeleportInput:
-    """The bundle's Input, for the teleport hotbar: single left clicks inside the shown Choose
-    Destination window (a row, its scroll bar, its Warp button), Yes in the warp question when it
+    """The bundle's Input, for the Teleporter: single left clicks inside the shown Choose
+    Destination window (a row, its scroll bar, its Warp button; a double click on a row, a few
+    quick ones on its scroll bar's two arrows), Yes in the warp question when it
     names the place picked, the skill hotbar's ▲ and ▼ (to its Ariadne page), and pressing the
     one skill-bar key the player said the Ariadne skill is on. No drags, no held buttons, nothing
     in the inventory window."""
@@ -987,6 +989,24 @@ class TeleportInput:
         if not _is(self._gui, row, WARP_ROW_CLASS):
             raise Forbidden("double clicks are only allowed on a row of the destination list")
         return self._inp.click_burst(row, 2, what=what)
+
+    def click_scroll_arrow(self, arrow, times, what, window):
+        """A few quick clicks on the ▲ or ▼ of the shown Choose Destination window's scroll bar (a
+        row each)."""
+        self._check(arrow, window)
+        level, bars = [window], []
+        for _ in range(2):
+            level = [k for o in level for k in (self._g.reads.children(o) or ())]
+            bars += [k for k in level if _is(self._gui, k, WARP_SCROLL_CLASS)]
+        if len(bars) != 1:
+            raise Forbidden("the destination list's scroll bar was not found: not clicking")
+        at = lambda o: self._gui.geometry(o)[0]
+        parts = sorted(self._g.reads.children(bars[0]) or (), key=lambda o: at(o)[1])
+        if len(parts) != 3 or arrow not in (parts[0], parts[-1]) or at(arrow)[3] >= at(parts[1])[3]:
+            raise Forbidden("quick clicks are only allowed on the two arrows of the list's scroll bar")
+        if not 0 < times <= MOST_ARROW_CLICKS:
+            raise Forbidden(f"{times} quick clicks at once are not allowed")
+        return self._inp.click_burst(arrow, times, what=what)
 
     def click_point(self, x, y, control, what, window):
         """One left click at (x, y) on the window's scroll bar (to page it)."""
@@ -1054,9 +1074,11 @@ class TeleportInput:
 
     def wheel(self, row, notches, window):
         """Turn the mouse wheel `notches` times (down if positive) over `row`, a row of the shown
-        Choose Destination window: the pointer is put on the row first (unless the game already
-        reports it over the list), and every turn waits for the game to report it there still,
-        so a moved mouse stops the turns. Turns come WHEEL_GAP apart: faster, the game drops some."""
+        Choose Destination window: the pointer is put on the row first, and every turn waits for the
+        game to report it there still, so a moved mouse stops the turns. (Put there even when it is over
+        the list already: a click in our teleport window, which lay over the list, leaves it there without
+        the game having seen it come, and the game then ignores the wheel; 2026-12-28.) Turns come
+        WHEEL_GAP apart: faster, the game drops some."""
         self._check(row, window)
         if not _is(self._gui, row, WARP_ROW_CLASS):
             raise Forbidden("the wheel only turns over a row of the destination list")
@@ -1084,14 +1106,22 @@ class TeleportInput:
             except Exception as e:
                 return f"can't tell: {e}"
 
+        def noticed():
+            """Whether the game says the pointer is on something in the list."""
+            hovered = self._gui.hovered()
+            return bool(hovered) and _within(self._g, window, hovered)
+
         for attempt in range(2):                 # put the pointer there, once more if needed
-            if over_list():
-                break
             logging.getLogger("teleport").info("wheel: placing the pointer (%s)", where())
             self._inp.hover_control(row, what="the destination list")
             end = time.monotonic() + 0.6
             while not over_list() and time.monotonic() < end:
                 time.sleep(0.02)
+            if over_list():
+                break
+        end = time.monotonic() + 0.3             # (some clients never say so: turned all the same)
+        while not noticed() and time.monotonic() < end:
+            time.sleep(0.02)
         for _ in range(abs(notches)):
             if not over_list():
                 logging.getLogger("teleport").warning("wheel: not over the list: %s", where())

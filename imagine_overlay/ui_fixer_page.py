@@ -27,7 +27,7 @@ class UiFixerPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         from . import tool_previews as TP
         self.preview = TP.FixerPreview(app, right)
-        body = app._section(inner, "Item Depository names and colors",
+        body = app._section(inner, "Item Depository names and colours",
                             "A game client crash can reset the names and window colours of your depository "
                             "boxes. Enter them here once (Box 1 is the top row in the Item Depository List), or "
                             "open the list and select Read From Game. After a reset, open the Item Depository "
@@ -62,9 +62,9 @@ class UiFixerPage:
             self.swatches.append(swatch)
         buttons = tk.Frame(body, bg=T.CARD)
         buttons.grid(row=3, column=0, sticky="w", pady=(10, 0))
-        self.read_button = ttk.Button(buttons, text="Read from the game", style="Small.TButton", command=self.read)
+        self.read_button = ttk.Button(buttons, text="Read From Game", style="Small.TButton", command=self.read)
         self.read_button.pack(side="left", padx=(0, 6))
-        self.fix_button = ttk.Button(buttons, text="Fix names and colors", style="Accent.TButton", command=self.fix)
+        self.fix_button = ttk.Button(buttons, text="Fix Names and Colours", style="Accent.TButton", command=self.fix)
         self.fix_button.pack(side="left")
         self.status = T.paragraph(body, "", fg=T.MUTED)
         self.status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
@@ -101,7 +101,8 @@ class UiFixerPage:
             if any(texts):
                 color = UF.clean_color(texts) if all(t.isdigit() for t in texts) else None
                 if color is None:
-                    wrong.append(f"Box {i + 1}: R, G and B are each 0 to 255 (or all empty)")
+                    wrong.append(f"Box {i + 1}: enter R, G, and B values from 0 to 255, or leave all three "
+                                 "empty")
             why = UF.name_problem(name) if name else None
             if why:
                 wrong.append(f"Box {i + 1}: {why}")
@@ -140,7 +141,7 @@ class UiFixerPage:
                     self.q.put(("read", UF.read_game(S.FixerReader(g))))
             except Exception as e:
                 log.exception("UI Fixer: reading failed")
-                self.q.put(("said", (f"Couldn't read the game: {e}", True)))
+                self.q.put(("said", (f"Could not read the game: {e}", True)))
         self.say("Reading…")
         threading.Thread(target=work, name="ui fixer read", daemon=True).start()
 
@@ -212,7 +213,7 @@ class UiFixerPage:
                     self.say(note[:1].upper() + note[1:] + ".", T.GREEN)
                 elif kind == "done":
                     client, self.running = self.running, None
-                    self.fix_button.configure(text="Fix names and colors")
+                    self.fix_button.configure(text="Fix Names and Colours")
                     text, failed = UF.summary(data)
                     self.say(text, T.RED if failed else T.GREEN)
                     # (what went wrong and how to fix it, over the game: each box's reason, and the

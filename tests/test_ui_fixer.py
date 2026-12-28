@@ -94,7 +94,7 @@ class Fix(unittest.TestCase):
         self.assertEqual(game.calls.count("Save"), 2)
         self.assertEqual(game.calls.count("close box"), 3)       # (box 2 too: opened, read, closed unsaved)
         self.assertNotIn(("open", 3), game.calls)                # (rows without a name: skipped)
-        self.assertEqual(UF.summary(report), ("Fixed 2 boxes, 1 already right.", False))
+        self.assertEqual(UF.summary(report), ("Fixed 2 boxes. 1 already correct.", False))
 
     def test_a_right_name_without_a_color_isnt_even_opened(self):
         game = FakeFixer(boxes("Gear"))

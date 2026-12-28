@@ -3,8 +3,8 @@
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, a target frame that shows what your target is casting, party frames and your
 gear's durability over the game; a Dungeon Guide when you enter a dungeon, a Quest Tracker,
-Digitalize info, callouts for dangerous casts and a focus target, a death recap; a dashboard for each of your
-characters, with its demon; a Repair All button, Auto mixing, a teleport hotbar, bazaar prices with a
+Digitalize Info, callouts for dangerous casts and a focus target, a death recap; a dashboard for each of your
+characters, with its demon; a Repair All button, Auto mixing, a teleport window, bazaar prices with a
 wishlist, a Run Log, a Fusion Helper and an Item Lookup. One window for all your open clients.
 
 <img src="docs/images/app-dashboard.png" width="700" alt="The app on its Dashboard tab">
@@ -20,12 +20,12 @@ The [guide](GUIDE.md) explains every setting in detail.
   [death recap and bag space](#death-recap-and-bag-space)
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
-- [Teleport hotbar](#teleport-hotbar)
+- [Teleport Window](#teleport-window)
 - [Material Tank and Gear Swapper](#material-tank-and-gear-swapper)
 - [Bazaar](#bazaar): [Bazaar Checker](#bazaar), prices on hover, Wishlist
 - [Run Log, Fusion Helper and Item Lookup](#run-log-fusion-helper-and-item-lookup)
 - [Dungeon Guide and Quest Tracker](#dungeon-guide-and-quest-tracker)
-- [Digitalize info](#digitalize-info)
+- [Digitalize Info](#digitalize-info)
 - [Callouts and focus target](#callouts-and-focus-target)
 - [UI Fixer](#ui-fixer)
 - [Help in the app](#help-in-the-app)
@@ -37,15 +37,15 @@ The [guide](GUIDE.md) explains every setting in detail.
 
 Each character at a glance, on the first tab:
 
-- **The character**: its picture, name, level and classes. **Refresh picture** lets you pose
-  first: turn your character in the game's Information window, then press **Take picture**
-  under it. **Change classes** picks the character's classes again, for instance after
+- **The character**: its picture, name, level and classes. **Refresh Picture** lets you pose
+  first: turn your character in the game's Information window, then press **Take Picture**
+  under it. **Change Classes** picks the character's classes again, for instance after
   switching builds.
-- **Its demon**, moving: **Record demon** records your summoned demon from its Information
+- **Its demon**, moving: **Record Demon** records your summoned demon from its Information
   window (8 seconds, the smoothest loop kept) and plays it on the banner. **Demon layout**
   (Settings) arranges the two: *Beside you*, *Guardian*, *Close-up*, *On the right side*,
   *Back to back* or *Spirit*.
-- **Watched buffs**: the long buffs in the buff list on the left, the short ones on the rotation
+- **Tracked buffs**: the long buffs in the buff list on the left, the short ones on the rotation
   bar on the right.
 
 ## Buffs
@@ -54,13 +54,13 @@ Each character at a glance, on the first tab:
 
 The Buffs tab inside the Overlays tab (after General).
 
-- **Watched buffs** lists what the overlays watch for you, and for your partner.
+- **Tracked buffs** lists what the overlays watch for you, and for your partner.
   - *Bar* marks a buff on the rotation bar (*bar + list* on both).
   - *Reminder* marks one that stays on the list as *missing* while it is off.
-  - **Choose buffs** picks them: any buff, debuff or ailment the game has, for you, your
+  - **Choose Buffs** picks them: any buff, debuff or ailment the game has, for you, your
     partner, your party and your target. *Where* puts a buff on the rotation bar, in the list,
     or on both.
-- Your **classes** add their buffs by themselves. With Combat overlays on (Plugins), every
+- Your **classes** add their buffs by themselves. With Combat Overlays on (Plugins), every
   character picks at least one class the first time it shows up.
 - **Countdown sounds**: give a buff a sound of its own (the ♪ by it) and its last 5 seconds count
   down: once at 5, twice at 4, ... five times at 1.
@@ -79,21 +79,21 @@ while the game is in front. Each can be changed:
 | Ctrl+H | hide / show all overlays |
 | Ctrl+M | mute / unmute the app's sounds |
 | Ctrl+U | unlock / lock the overlays |
-| Ctrl+K | restore durability with Repair kits |
+| Ctrl+K | restore durability with Repair Kits |
 | Ctrl+F | HP Focus on / off |
 | Ctrl+T | focus target: your target / clear it |
 | Ctrl+R | start / stop a farming run (Run Log) |
 | Ctrl+J | show / hide the Fusion Helper over the game |
 | Ctrl+I | show / hide the Item Lookup over the game |
-| Ctrl+O | open the item you point at in the app's Item Lookup |
-| Ctrl+F1 to F12 | teleport to hotbar place 1 to 12 |
+| Ctrl+O | open the item you hover over in the app's Item Lookup |
+| Ctrl+F1 to F12 | teleport to your favourite 1 to 12 |
 | (none at first) | show / hide the app's window; equip gear set 1 to 8 |
 
 A plugin that is off has no hotkeys.
 
 ## Overlays
 
-<img src="docs/images/app-overlays.png" width="700" alt="The Overlays tab, Buff list, with its live preview">
+<img src="docs/images/app-overlays.png" width="700" alt="The Overlays tab, Buff List, with its live preview">
 
 The overlays are displayed over the game window while it is in front, and hide while you talk
 to an NPC, have a store open or trade. Your clicks go through them to the game. Each has a ⚙
@@ -106,20 +106,19 @@ overlay draws them in the game, changing as you change a setting. For each overl
 choose **what happens to inactive buffs**: Dimmed, Hide, or Reminders (only the ones ticked
 *Remind*).
 
-### Buff list
+### Buff List
 
 <img src="docs/images/overlay-buff-list.png" alt="The buff list">
 
 Your longer buffs with the game's own icons and the time left. The bar behind a buff drains as
-it runs out; it turns orange when the buff runs low and red, blinking, near the end: **Warning
-at and below** (5 minutes) and **Blinks at and below** (60 seconds), each with a colour picker
+it runs out; it turns orange when the buff runs low and red, blinking, near the end: **Show a warning at or below** (5 minutes) and **Blink at or below** (60 seconds), each with a colour picker
 for its colour, on every overlay. Buffs without a timer come last, under **TOGGLE BUFFS**, and
-*missing* (a reminder) is one that is off. **Enable toggle buffs display** adds your switch
+*missing* (a reminder) is one that is off. **Show toggle buffs** adds your switch
 skills that are on (Radiant Hands, Lord of Armor, bullet modes...) as icons at the end. A
 debuff has a red frame round its icon. The full duration of a buff is learned the first time
 it is put on while the app runs; until then the bar is a thin grey line.
 
-### Rotation bar
+### Rotation Bar
 
 <img src="docs/images/overlay-rotation-bar.png" alt="The rotation bar">
 
@@ -130,11 +129,11 @@ inside their rotation. Which buffs go here: the classes' rotation buffs, anythin
 no longer than the setting *Treat buffs lasting up to this many seconds as rotation buffs*, and whatever you
 move here in Choose buffs (*Where*: bar, list, or both).
 
-**Skill cooldowns**: pick skills (Rotation bar tab, **Add skills...**) and they show in a row of
+**Skill cooldowns**: pick skills (Rotation Bar tab, **Add Skills…**) and they show in a row of
 their own with the time until they're ready again, read straight from the game, so your cooldown
 reduction is already counted.
 
-### Target frame
+### Target Frame
 
 <img src="docs/images/overlay-target-frame.png" alt="The target frame">
 
@@ -142,7 +141,7 @@ Your target's name, HP and every effect on it, with the seconds left; hover an e
 what it does. With it: what the target reflects (red, ↩) or drains (purple, ♥), then its
 strongest weaknesses with the damage they take (green outline). Three **styles**: **Slim bar**
 (the default: name, affinities and HP % on one line over a wide HP bar), **Cast on top**, and
-**Minimal** (a red edge while a cast is aimed at you). **Show (de)buff names** lists the effects
+**Minimal** (a red edge while a cast is aimed at you). **Show buff and debuff names** lists the effects
 one per line.
 
 **Show your distance to the target**: *↔ 38* by its HP percent, green within a range you set and
@@ -154,7 +153,7 @@ at about 30 times a second, so even a short one shows from its start.
 
 <img src="docs/images/overlay-target-cast.png" alt="The target frame with an enemy casting Ice Breath at you">
 
-### Party frames
+### Party Frames
 
 <img src="docs/images/overlay-party-frames.png" alt="The party frames">
 
@@ -167,12 +166,17 @@ and MP bars. **Highlight debuffs on party members** adds every debuff they carry
 its own (on by default for the support classes). **Enable HP Focus** puts each member's HP in
 big numbers over their row in the game's list.
 
-### Death recap and bag space
+### Game Clock
 
-- **Death recap**: when you die, a box over the game says what hit you in your last 15
+The time in the game, the Moon and the server's time on the game's own compass: as a card under
+it with how long until the next Full Moon and New Moon, as a strip under it, or in its title bar.
+
+### Death Recap and bag space
+
+- **Death Recap**: when you die, a box over the game says what hit you in your last 5
   seconds: who and which skill (with its element), the damage, your HP after each hit, heals in
   green, and how far you were from what killed you. Only your own deaths.
-- **Bag space**: a small badge, *Bag 41 / 50  9 free*, orange with a chime when a few slots are
+- **Bag Space**: a small badge, *Bag 41 / 50  9 free*, orange with a chime when a few slots are
   left, red and blinking when the bag is full.
 - **Supplies running low**: pick the items you never want to run out of (repair kits, revival
   items...) and how many to carry; a badge lists what's short, and entering a dungeon with too
@@ -186,16 +190,16 @@ big numbers over their row in the game's list.
 
 <img src="docs/images/repair-all-button.png" alt="The Repair All button">
 
-- **Equipment durability** (**Enable Equipment Durability overlay**, Tools, Repair): an overlay line
+- **Equipment Durability** (**Enable the Equipment Durability overlay**, Tools, Repair): an overlay line
   like the game's own, *Equipment Durability (75%)*. Its + lists every item with a durability,
-  worst first, and **Restore durability with Repair kits** uses your kits right away. A piece
+  worst first, and **Restore durability with Repair Kits** uses your kits right away. A piece
   that gets low makes the line blink red, *Warning: Grid Top at 7 / 30*; when, you set in the
   Repair tool, by the piece's maximum (up to 15, 16-25, 26-40, 41+).
 - **Repair All**: a button next to *Repair* in any repair window, drawn like the game's own. It
   repairs every item the window offers, one by one, checks each payment, and stops once it has
-  spent **Stop once it has spent** (Macca). **Close the repair window afterwards** closes it
+  spent **Spending limit per run** (Macca). **Close the repair window when finished** closes it
   when done. **Repair only items that have reached their durability warning threshold** leaves the rest.
-- **Repair kits**: a failed repair point lowers an item's maximum durability, and repair kits
+- **Repair Kits**: a failed repair point lowers an item's maximum durability, and repair kits
   restore. After Repair All, once the repair window is closed, if you hold kits, a small
   window asks whether to use them now.
 
@@ -203,7 +207,7 @@ big numbers over their row in the game's list.
 
   **OK** opens the inventory and uses kits on the items that lost durability, until none is
   left, the kits run out, or the most per run is reached. Repair Kits come first; *Repair Tool
-  (Hyper)* only when ticked. The durability list's **Restore durability with Repair kits** starts
+  (Hyper)* only when ticked. The durability list's **Restore durability with Repair Kits** starts
   the same run whenever you like.
 
 ## Auto mixing
@@ -227,7 +231,7 @@ Item Mix), puts the two ingredients in, mixes, and starts again.
 
   <img src="docs/images/mixing-progress-bar.png" alt="The bar over the game while it mixes">
 
-- **+ Learn a recipe** adds one from a single test mix. It shows your inventory as the game
+- **+ Learn a Recipe** adds one from a single test mix. It shows your inventory as the game
   draws it: *1* and *2* are the slots to fill (green when they hold enough, red when not, with
   the items' own icons), *+* the free slot the new item lands in, and for the same item twice,
   *S* the slot the split stack goes to.
@@ -236,25 +240,26 @@ Item Mix), puts the two ingredients in, mixes, and starts again.
   | --- | --- |
   | <img src="docs/images/mixing-learn-different.png" width="330" alt="Learn a recipe with two different items"> | <img src="docs/images/mixing-learn-same.png" width="330" alt="Learn a recipe with the same item twice"> |
 
-## Teleport hotbar
+## Teleport Window
 
-<img src="docs/images/overlay-teleport-hotbar.png" alt="The teleport hotbar over the game">
+<img src="docs/images/overlay-teleport-window.png" width="700" alt="The teleport window over the game">
 
-Your favourite Ariadne's Thread destinations as buttons over the game. A click opens the Thread's
-destination list, scrolls to the place, double-clicks it and confirms, in about two seconds.
+Every Ariadne's Thread destination in one large window. It opens as soon as you use your Thread or
+the Ariadne skill; a click on a place finds it in the game's list, double-clicks it and confirms, in
+about two seconds.
 
-- **The Thread or the skill**: it uses an Ariadne's Thread from your inventory, or, if you have
-  the Ariadne skill (from Diaspora), presses the key you put it on: click **Set key** and press
-  it (remapped keys work). With no Thread, or
-  an expired one, it plays a "failed" sound and says so in the hotbar's header.
-- **Your own places**: the Teleporter (Tools tab) lists every destination by its group (Home III,
-  Dungeons, Shibuya Field...), so the three *Terminal*s don't get mixed up; add the ones you
-  want, in your order. Once a character has used the hotbar, the tab shows that character's own
-  list: how far you are in the story decides which places it has.
-- **Pictures** of the places people go to most; the others show their initials. Give any place
-  your own: **Add image** (a PNG or GIF) or **Screenshot** (Windows' screen snip opens: draw a
-  box around what you want). Hover a button for the place's name. Its ⚙ sets the picture size
-  and how many per row.
+- **Three styles**: the game's groups with big pictures, everything at once, or your favourites
+  first. With a search box, and a size to fit your game window.
+- **Favourites**: the **★** on a place keeps it; Ctrl+F1 to F12 warp to the first twelve without
+  opening anything yourself. For those, the app uses an Ariadne's Thread from your inventory, or, if
+  you have the Ariadne skill (from Diaspora), presses the key you put it on: click **Set Key** and
+  press it (remapped keys work). With no Thread, or an expired one, it plays a "failed" sound and a
+  popup says so.
+- **Your own list**: once a character has warped with the app, it shows that character's own
+  destinations: how far you are in the story decides which places it has.
+- **Pictures** of the places people go to most; the others show their initials. Give any favourite
+  your own: **Add Image** (a PNG or GIF) or **Screenshot** (Windows' screen snip opens: draw a
+  box around what you want).
 
 <img src="docs/images/app-teleport.png" width="700" alt="Tools, Teleporter">
 
@@ -278,9 +283,9 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
   |:---:|:---:|
   | An item's prices, and what's on sale now | Where a stall is, and the way there |
 - **Prices on hover**: beside another player's bazaar stall, the prices of the listing
-  you point at (what this stall asks, the median, the cheapest in another stall and where, with
-  **Find stall with best price** to see that stall on the map). In your bag, the depository or
-  the Material Tank, a small label beside the window: the median of the item you point at and
+  you hover over (what this stall asks, the median, the cheapest in another stall and where, with
+  **Find Cheapest Stall** to see that stall on the map). In your bag, the depository or
+  the Material Tank, a small label beside the window: the median of the item you hover over and
   what your stack is worth.
 - **Wishlist**: items you're looking for, each with the most you'd pay. When one goes on sale at
   that price or less, a popup over the game says where, with the stall on the map.
@@ -290,12 +295,12 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
 - **Run Log**: what each dungeon run or farming session brings in: the Macca, every drop at its
   usual bazaar price, the XP and the total per hour, in a small overlay while it runs, a summary
   when it ends, and a log with this week's totals.
-- **Fusion Helper** (Tools, Fusion): search a demon for every pair that fuses into it, your own
+- **Fusion Helper** (Tools): search a demon for every pair that fuses into it, your own
   pairs in green (from your COMP), or see what your demons make together; in the app, and over
   the game with Ctrl+J (once hotkeys are on). The rules come from MegaTen Player Tools (BABEL).
 - **Item Lookup**: every item a ticket or voucher gives and the gear the dungeons drop, with its
   three slots (S1 the set and its bonus, S2 the stats, S3 the effects) and where it drops; search a
-  stat in one slot or all, in the app, over the game with Ctrl+I (once hotkeys are on), or point at
+  stat in one slot or all, in the app, over the game with Ctrl+I (once hotkeys are on), or hover over
   an item or a ticket in a bazaar stall, another player's Analyze window or (once turned on) your
   bag and boxes, with the SIs, tarot and soul stone it has; save an analysed player's gear. From
   the community spreadsheets *SnowSheet: New Moon Gear Reference* (by Darkpawra) and
@@ -314,9 +319,9 @@ destination list, scrolls to the place, double-clicks it and confirms, in about 
 
 Both read only where you are and which quests you have; they never click anything.
 
-## Digitalize info
+## Digitalize Info
 
-Point at a demon in the game's DIGITALIZE SYSTEM window: a panel under it shows the demon's
+Hover over a demon in the game's DIGITALIZE SYSTEM window: a panel under it shows the demon's
 family, alignment and level, your level in its family, whether you can digitalize with it or
 what's missing, and how long it would last, with your assists, your gear's Digitalize Duration
 (read from what you wear) and your Beef Bowl.
@@ -329,7 +334,7 @@ what's missing, and how long it would last, with your assists, your gear's Digit
   It comes with Inside Abaddon's (Sol Niger, Black Sun, Alciel, Belphegor, Baphomet, Beelzebub
   and Mot appearing, Too close to Abaddon...), for there only; add your own from the casts it has
   seen, for one dungeon or anywhere.
-- **Focus target**: **Ctrl+T** (once hotkeys are on) keeps your target in a frame of its own, with
+- **Focus Target**: **Ctrl+T** (once hotkeys are on) keeps your target in a frame of its own, with
   its HP, effects and cast bar, while you target something else.
 
 Both only read the game.
@@ -337,13 +342,13 @@ Both only read the game.
 ## UI Fixer
 
 A client crash can reset your Item Depository boxes' names and window colors. Tools, UI Fixer
-keeps each box's name and R, G, B color; **Fix names and colors** puts them back (open the Item
+keeps each box's name and R, G, B color; **Fix Names and Colours** puts them back (open the Item
 Depository List first): each box is opened, its Settings window too, the name and color are
-changed where they differ, and saved. **Read from the game** fills the names in from the list.
+changed where they differ, and saved. **Read From Game** fills the names in from the list.
 
 ## Help in the app
 
-- **Every tool shows itself at work**: each tool's page has a preview of it, like the overlays'
+- **Every tool has a preview**: each tool's page has a preview of it, like the overlays'
   (the Item Lookup's shows what you pick instead).
 - **This is new:** after an update, the app walks you through what's new, pulsing each new setting
   where it is. It waits until a new character has picked its class.
@@ -356,20 +361,20 @@ changed where they differ, and saved. **Read from the game** fills the names in 
 
 <img src="docs/images/app-settings.png" width="700" alt="The Settings tab">
 
-- **Start minimized to tray** and **Check for updates at start**. Either way the app also looks
-  quietly every hour: when a newer version is out, **Check now** (under the version number)
-  pulses and reads *Update ready*.
+- **Start minimized to the system tray** and **Check for updates at startup**. Either way the app also looks
+  quietly every hour: when a newer version is out, **Check for Updates** (under the version number)
+  pulses and reads *Update Ready*.
 - **Dashboard theme**: nine looks for the Dashboard, most of them after the game's own places. The
   app's small windows (pickers, quick settings, questions, Learn a recipe...) follow it, and the
   overlays in the game can too (their warnings keep their colours).
-- **Colour-blind mode**: letter tags on every buff icon (some of the game's icons differ only in
+- **Enable colour-blind mode**: letter tags on every buff icon (some of the game's icons differ only in
   colour) and warning colours that stay apart for every kind of colour blindness.
-- **Open an issue**: a new issue on GitHub, its layout filled in.
-- **Create debug report**: when something is wrong, a short walk-through records it while you
+- **Report a Bug**: a new issue on GitHub, its layout filled in.
+- **Create Debug Report**: when something is wrong, a short walk-through records it while you
   make it happen, then saves a zip with your description on your Desktop, with no names in it.
   Report it on GitHub (a new issue opens with your description filled in; you attach the zip),
   or send it to Lacrima on Discord (*.lacrima*). Nothing is sent by the app.
-- **Send suggestions or feedback**: on GitHub, or to Lacrima on Discord.
+- **Send Feedback**: on GitHub, or to Lacrima on Discord.
 
 | Digitalize | Compendium |
 |---|---|
@@ -383,16 +388,16 @@ Also *Club Horai*, *Church of the Messiah*, *Gaian Temple* and *Protopia* (no pi
 
 ## Plugins
 
-Use only what you need: the Plugins tab turns each group of features on or off (Combat overlays,
-Combat alerts, Bazaar Checker, Gear Maintainer, Item Lookup, Dungeon Guide, Quest Tracker, Run
-Log, Teleporter, Auto Mixing, Material Tank, Fusion Helper, Digitalize info). One that's off has
+Use only what you need: the Plugins tab turns each group of features on or off (Combat Overlays,
+Bag and Supplies, Combat Alerts, Death Recap, Game Clock, Bazaar Checker, Gear Maintainer, Item Lookup, Dungeon Guide, Quest Tracker, Run
+Log, Teleporter, Auto Mixing, Material Tank, Fusion Helper, Digitalize Info). One that's off has
 no tab, no hotkeys and reads nothing from the game; its settings are kept for when you turn it on
 again. The Dashboard, Settings, Hotkeys, item protection, languages and updates are always on.
 
-- Your ticks wait for **Apply now**, which restarts the app; **Undo all** drops them.
+- Your ticks wait for **Apply Now**, which restarts the app; **Undo All** drops them.
 - The first start asks once, with what you already use ticked.
 - A plugin you turn on shows a short guide (after a new character has picked its class);
-  **Show its guide** on its card shows it again.
+  **Show Guide** on its card shows it again.
 
 ## Languages
 
@@ -440,7 +445,7 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
 - **The mouse.** Clicks go through the overlays to the game. Their gears and quick settings take
   the game's focus while the cursor is on them, so the game doesn't also see those clicks, and
   give it back when the cursor leaves.
-- **Repair All**, **Auto mixing**, the **teleport hotbar**, the **Gear Swapper**, **Store in Tank** and the
+- **Repair All**, **Auto mixing**, the **Teleporter**, the **Gear Swapper**, **Store in Tank** and the
   **UI Fixer** are the only things that act in the game: they click the game's own buttons with
   the real mouse, like you would, and stop if anything doesn't react as expected (moving
   the mouse while it works stops it too: it never clicks anything but the button it aims at). Using
@@ -451,7 +456,7 @@ Settings, learned buff durations, what enemy skills did to you, and the log are 
   start them from the durability list), and, for Auto
   mixing, clicks in the mix window, the PC menu, the Split window and the Taurine Drink vendor's
   windows, his Buy, and in the inventory only selecting a stack and pressing Split and Item Mix
-  (never Drop); for the teleport hotbar, using an Ariadne's Thread (no other item), clicks and
+  (never Drop); for the Teleporter, using an Ariadne's Thread (no other item), clicks and
   mouse-wheel turns in the Choose Destination window, Yes in the game's warp question only when it
   names the place picked, and the one key you set for the Ariadne skill; for the UI Fixer, a box's
   Settings button, its Settings window's name box, color sliders, Save and Close (never Reset or
@@ -511,7 +516,8 @@ Code layout:
 | `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames |
 | `imagine_overlay/repair/` | Repair All: the bot, its button, and repair kits |
 | `imagine_overlay/mixer/` | Auto mixing: the mixing itself, and its tab |
-| `imagine_overlay/teleport/` | the teleport hotbar: the destinations and their pictures, the warp, the hotbar and its tab |
+| `imagine_overlay/teleport/` | the Teleporter: the destinations and their pictures, the warp, the window and its tab |
+| `imagine_overlay/game_clock.py`, `overlays/clock.py` | the time in the game, the Moon and the server's time, on the game's compass |
 | `imagine_overlay/plugins.py`, `plugins_page.py` | the plugins, their guides, and the Plugins tab |
 | `imagine_overlay/item_lookup.py`, `analyze.py` | the Item Lookup, and reading another player's Analyze window |
 | `imagine_overlay/i18n.py`, `assets/lang/` | languages: the translation at display time, and the language files |
@@ -521,7 +527,7 @@ Code layout:
 | `imagine_overlay/tray.py`, `theme.py`, `winutil.py`, `storage.py` | shared pieces |
 | `assets/` | the logo and the icon made from it |
 | `tests/` | unit tests |
-| `tools/` | build, icon and shortcut scripts; `make_place_icons.py` makes the hotbar's pictures; `import_translations.py` and `deepl_files.py` for the language files |
+| `tools/` | build, icon and shortcut scripts; `make_place_icons.py` makes the places' pictures; `import_translations.py` and `deepl_files.py` for the language files |
 
 Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CHANGELOG.md).
 

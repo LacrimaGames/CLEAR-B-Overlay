@@ -141,7 +141,7 @@ class Checking(unittest.TestCase):
         m, _, _ = self.market([])
         m.data = data((300, 600, 840))
         text, old = m.status(NOW)
-        self.assertTrue(text.startswith("Prices read 14 min ago"))
+        self.assertTrue(text.startswith("Prices updated 14 min ago"))
         self.assertFalse(old)
         m.data = data((300, 600, 3000))
         self.assertTrue(m.status(NOW)[1])                           # over 40 minutes: old

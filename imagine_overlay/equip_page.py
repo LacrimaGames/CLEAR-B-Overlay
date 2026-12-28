@@ -20,12 +20,12 @@ log = logging.getLogger("equip")
 POLL_MS = 150
 READ_EVERY = 2.0
 READY_EVERY = 2.0                   # seconds a read for the greyed-out buttons is kept
-STATUS = {E.WORN: ("worn", T.GREEN), E.BAG: ("in your bag", T.MUTED), E.BOX: ("box: {box}", T.ACCENT_HI),
+STATUS = {E.WORN: ("worn", T.GREEN), E.BAG: ("in your inventory", T.MUTED), E.BOX: ("box: {box}", T.ACCENT_HI),
           E.POSTED: ("in your bazaar", T.PINK), E.MISSING: ("not found", T.RED)}
 
 
 SETUP = E.SETUP                     # running_set while the depository setup runs
-FINDING_DEPOSITORY = "Finding your depository in the game"
+FINDING_DEPOSITORY = "Reading your depository from the game…"
 
 
 def item_name(item):
@@ -38,8 +38,9 @@ def result(name, report):
     lines, failed = summary(report)
     tried = [p for p, why in report if p.status != E.WORN]
     if not failed:
-        return E.Status(E.DONE, f"{name} is on", lines[0], count=1, total=1)
-    return E.Status(E.FAILED, f"{name}: {len(failed)} of {len(tried) or len(failed)} pieces not put on",
+        return E.Status(E.DONE, f"{name} equipped", lines[0], count=1, total=1)
+    return E.Status(E.FAILED, f"{name}: {len(failed)} of {len(tried) or len(failed)} items could not be "
+                                  "equipped",
                     "\n".join(line.lstrip("✗ ") for line in lines[1:]))
 
 
@@ -48,9 +49,8 @@ def summary(report):
     on = [p for p, why in report if why is None and p.status == E.WORN]
     done = [p for p, why in report if why is None and p.status != E.WORN]
     failed = [(p, why) for p, why in report if why]
-    first = (f"Equipped {len(done)}" if done else "Nothing equipped" if failed else "Nothing needed equipping") + \
-        ((f" · {len(on)} was on already" if len(on) == 1 else
-          f" · {len(on)} were on already") if on else "") + "."
+    first = (f"Equipped {len(done)}" if done else "No items were equipped" if failed else "Nothing to equip") + \
+        (f" · {len(on)} already equipped" if on else "") + "."
     by_why = {}                              # (pieces with the same reason: one line, the reason once)
     for p, why in failed:
         by_why.setdefault(why, []).append(item_name(p.item))
@@ -89,14 +89,14 @@ class GearPage:
         # (the gear sets bar's own ⚙ switches it off, and then isn't there to switch it on again:
         # reported. Here it can always be switched on, for the picked character)
         self.v_bar = tk.BooleanVar(value=True)
-        ttk.Checkbutton(body, text="Show the gear sets bar over the game", style="Card.TCheckbutton",
+        ttk.Checkbutton(body, text="Show the gear sets bar in-game", style="Card.TCheckbutton",
                         variable=self.v_bar, command=self.save_bar).grid(row=2, column=0, columnspan=4,
                                                                           sticky="w", pady=3)
         names = tk.Frame(body, bg=T.CARD)
         names.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(6, 4))
         self.v_name = tk.StringVar()
         ttk.Entry(names, textvariable=self.v_name, width=18).pack(side="left", fill="x", expand=True)
-        save = ttk.Button(names, text="Save current gear", style="Accent.TButton", command=self.save_current)
+        save = ttk.Button(names, text="Save Current Gear", style="Accent.TButton", command=self.save_current)
         save.pack(side="left", padx=(6, 0))
         T.guard(save, lambda: self.why_not_save(self.client()))
         self.sets_box = tk.Frame(body, bg=T.CARD)
@@ -123,7 +123,7 @@ class GearPage:
         self.hint.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(8, 0))
         buttons = tk.Frame(self.detail, bg=T.CARD)
         buttons.grid(row=4, column=0, columnspan=4, sticky="e", pady=(8, 0))
-        self.equip_button = ttk.Button(buttons, text="Equip set", style="Accent.TButton", command=self.equip)
+        self.equip_button = ttk.Button(buttons, text="Equip Set", style="Accent.TButton", command=self.equip)
         self.equip_button.pack(side="right")
         T.guard(self.equip_button, lambda: self.why_not_equip(self.client(), self.current_set()))
         self.result = T.paragraph(self.detail, "", font=T.FONT_SMALL)
@@ -159,7 +159,7 @@ class GearPage:
         try:
             worn, bag, _, _ = self._read(client)
         except Exception as e:
-            return f"Can't read your gear: {e}"
+            return f"Could not read your gear: {e}"
         reader = self.worn.get(getattr(client, "pid", None))
         if worn is None and reader is not None and reader.none_found():
             worn = {}                     # (nothing worn to find the worn gear by)
@@ -171,16 +171,16 @@ class GearPage:
         sets = self.sets_of(client.name)
         if index is None:
             if len(sets) >= E.MOST_SETS:
-                return f"At most {E.MOST_SETS} sets: delete one first."
+                return f"You can save up to {E.MOST_SETS} sets. Delete one first."
             name = E.unique_name(name, sets) if name else E.next_set_name(sets)
             sets.append(E.set_from_worn(name, worn, bag, icon))
-            said = f"Saved {name}: {len(sets[-1]['pieces'])} pieces."
+            said = f"Saved {name}: {len(sets[-1]['pieces'])} items."
         else:
             if not 0 <= index < len(sets):
-                return "That set is gone."
+                return "That set no longer exists."
             old = sets[index]
             sets[index] = E.set_from_worn(old["name"], worn, bag, old.get("icon", icon))
-            said = f"{old['name']} now holds what you wear: {len(sets[index]['pieces'])} pieces."
+            said = f"{old['name']} was updated with your current gear: {len(sets[index]['pieces'])} items."
         self.app.save_settings()
         if client.name == self.app.current:
             self.planned, self.report, self.read_at = None, None, 0.0
@@ -223,28 +223,28 @@ class GearPage:
         if why:
             return why
         if s is None:
-            return "Pick a set first"
+            return "Select a set first"
         if self.running is not None and not bar:
-            return "A set is being put on: wait for it (or click it on the bar again to cancel)"
+            return "A gear set is being equipped. Wait for it to finish, or select it on the bar again to cancel"
         why = R.busy(self.app, "gear")
         if why:
             return why
         data = self.state_of(client)
         if data is None:
-            return "Can't read your gear right now"
+            return "Could not read your gear. Try again in a moment"
         worn = self._worn_now(client, data)
         if isinstance(worn, str):
             return worn
         _, bag, boxes, posted = data
         planned = E.plan(s["pieces"], worn, bag, boxes, posted)
         if planned and all(p.status == E.WORN for p in planned):
-            return "Already on"
+            return "Already equipped"
         boxes_known = bool(boxes) and any(boxes)
         if not boxes_known and any(p.status == E.MISSING for p in planned):
             return ("Open the Item Depository by speaking to its NPC or using the Remote Item Depository skill. "
                     "This lets the app locate items in your boxes.")
         if not any(p.status in (E.BAG, E.BOX) for p in planned):
-            return "None of its pieces can be had: they're posted in your bazaar or not found"
+            return "None of the items are available. They are listed in your bazaar or could not be found"
         if any(p.status == E.BOX for p in planned) and self.finding_depository(client):
             return FINDING_DEPOSITORY
         return None
@@ -262,7 +262,7 @@ class GearPage:
             return why
         data = self.state_of(client)
         if data is None:
-            return "Can't read your gear right now"
+            return "Could not read your gear. Try again in a moment"
         worn = self._worn_now(client, data)
         if isinstance(worn, str):
             return worn
@@ -312,10 +312,11 @@ class GearPage:
             w.destroy()
         sets = self.sets()
         if not sets:
-            T.label(self.sets_box, "No sets yet: put on a set of gear in the game, name it above and save it.",
+            T.label(self.sets_box, "No sets yet. Equip your gear in the game, enter a name above, and select "
+                                   "Save Current Gear.",
                     fg=T.FAINT, wraplength=260, justify="left").pack(anchor="w")
         for i, s in enumerate(sets):
-            row = T.label(self.sets_box, f"{s['name']}  ·  {len(s['pieces'])} pieces", anchor="w", cursor="hand2",
+            row = T.label(self.sets_box, f"{s['name']}  ·  {len(s['pieces'])} items", anchor="w", cursor="hand2",
                           bg=T.CARD_HI if i == self.picked else T.CARD, padx=8, pady=5)
             row.pack(fill="x", pady=1)
             row.bind("<Button-1>", lambda e, k=i: self.pick(k))
@@ -422,7 +423,7 @@ class GearPage:
         for w in self.rows.winfo_children():
             w.destroy()
         s = self.current_set()
-        self.title.configure(text=s["name"] if s else "No set picked")
+        self.title.configure(text=s["name"] if s else "No set selected")
         if s is None:
             self.hint.configure(text="")
             return
@@ -450,18 +451,18 @@ class GearPage:
     def _hint(self):
         if self.planned is None:
             client = self.client()
-            return ("Log in with this character to see where each piece is." if client is None else
-                    "Looking at your gear…")
+            return ("Log in with this character to see where each item is." if client is None else
+                    "Reading your gear…")
         boxed = [p for p in self.planned if p.status == E.BOX]
         cant = [p for p in self.planned if p.status in (E.POSTED, E.MISSING)]
         todo = [p for p in self.planned if p.status in (E.BAG, E.BOX)]
         parts = []
         if not todo:
-            parts.append("All of it is on already." if not cant else "Nothing here to put on.")
+            parts.append("Everything is already equipped." if not cant else "Nothing here to put on.")
         if boxed:
             parts.append(f"{len(boxed)} from the depository: keep it open (and its Item Depository List).")
         if cant:
-            parts.append(f"{len(cant)} can't be equipped: the rest will be.")
+            parts.append(f"{len(cant)} cannot be equipped. The rest will be.")
         if any(self.last_seen(self.client(), p.box) is not None for p in boxed):
             parts.append("Boxes that have not been opened during this game session show their contents from the "
                          "last time they were opened. Their current contents are read when you open them again.")
@@ -486,16 +487,16 @@ class GearPage:
             client, s = self.client(), self.current_set()
         say = notify or (lambda text, failed=False: self._say(text))
         if client is None or s is None:
-            return say("Log in with this character, and pick a set.", True)
+            return say("Log in with this character and select a set.", True)
         if self.running is not None:
-            return say("Already equipping", True)
+            return say("A gear set is already being equipped", True)
         why = R.busy(self.app, "gear")           # (every other tool that uses the mouse in a game)
         if why:
             return say(why, True)
         try:
             worn, bag, boxes, posted = self._read(client)
         except Exception as e:
-            return say(f"Can't read your gear: {e}", True)
+            return say(f"Could not read your gear: {e}", True)
         if worn is None and self.worn[client.pid].none_found():
             worn = {}                    # (nothing worn to find the list by: so nothing is worn)
             log.info("quick equip: no worn gear found: equipping as if nothing is worn")
@@ -504,14 +505,15 @@ class GearPage:
                        "a few seconds.", True)
         planned = E.plan(s["pieces"], worn, bag, boxes, posted)
         if self.finding_depository(client) and any(p.status == E.BOX for p in planned):
-            return say(FINDING_DEPOSITORY + ": try again in a few seconds.", True)
+            return say(FINDING_DEPOSITORY + " Try again in a few seconds.", True)
         post = getattr(getattr(client, "prices", None), "post", None)
         if not any(p.status in (E.BAG, E.BOX) for p in planned):
             if client.name == self.app.current and s is self.current_set():
                 self.planned = planned
                 self.show_set()
             cant = [p for p in planned if p.status in (E.POSTED, E.MISSING)]
-            return say(f"{s['name']}: {len(cant)} piece(s) can't be had" if cant else f"{s['name']} is on already",
+            return say(f"{s['name']}: {len(cant)} item(s) not available" if cant else f"{s['name']} is already "
+                                                                                      "equipped",
                        bool(cant))
         self.running = client
         self.stopping = stop = threading.Event()
@@ -591,7 +593,7 @@ class GearPage:
                     pass
             q.put(("done", report))
 
-        self._say("Equipping, hands off…")
+        self._say("Equipping… Do not move the mouse.")
         threading.Thread(target=work, name="quick equip", daemon=True).start()
 
     # ------------------------------------------------------------ the depository setup
@@ -608,7 +610,7 @@ class GearPage:
         """The gear sets bar's Setup: every box the game hasn't loaded opened once, in the
         background (equip.setup), so what's in it is remembered. `notify(text, failed)`."""
         if self.running is not None:
-            return notify("Already equipping", True)
+            return notify("A gear set is already being equipped", True)
         why = R.busy(self.app, "gear")
         if why:
             return notify(why, True)
@@ -620,7 +622,7 @@ class GearPage:
             if post is not None:
                 post.look_again()                # (starts the search)
             return notify(E.Status(E.WAITING, "Still finding your depository",
-                                   E.ITEM_HINT + " Then click Setup again.", picture=E.ITEM_PICTURE))
+                                   E.ITEM_HINT + " Then select Setup again.", picture=E.ITEM_PICTURE))
         self.running, self.running_set, self.notify = client, SETUP, notify
         self.stopping = stop = threading.Event()
         self.equip_button.state(["disabled"])
@@ -695,11 +697,11 @@ class GearPage:
             log.debug("depository setup: can't read the boxes: %s", e)
         count, failed = result
         if not failed:
-            status = E.Status(E.DONE, f"Snapshot done · {count} boxes", count=1, total=1)
+            status = E.Status(E.DONE, f"Depository scanned · {count} boxes", count=1, total=1)
         elif failed[0][0] is None:
             status = E.Status(E.FAILED, "Setup stopped", failed[0][1])
         else:
-            status = E.Status(E.FAILED, f"Setup: {count} of 10 boxes",
+            status = E.Status(E.FAILED, f"Setup incomplete: {count} of 10 boxes",
                               "\n".join(f"Box {box + 1}: {why}" for box, why in failed))
         self._say(status)
         if self.notify:
@@ -721,7 +723,7 @@ class GearPage:
         if feature == "gear":
             on = sum(1 for _, why in report if not why)
             title = name or "The set"
-            headline = f"{title}: {on} of {len(report)} pieces on" if on else f"{title} wasn't put on"
+            headline = f"{title}: {on} of {len(report)} items equipped" if on else f"{title} was not equipped"
         elif feature == "setup":
             stopped = any(x is None for x, _ in report)
             boxes = (f"{len(reasons)} boxes" if len(reasons) != 1 else

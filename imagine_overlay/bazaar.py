@@ -43,7 +43,7 @@ from .bundle import reads as RD
 from .gear import ANY_SIZE, SCAN_LOCK, _known_names, _regions
 from .storage import asset
 from .tank import GamePanel, GameWindow
-from .winutil import client_origin_and_size
+from .winutil import client_origin_and_size, not_closable
 
 log = logging.getLogger("bazaar")
 
@@ -157,7 +157,7 @@ def listing_rows(sections, text=""):
             rows.append(("note", empty))
         rows += [("item", item, name, count) for item, name, count in items or ()]
     if words and not rows:
-        rows.append(("note", "None of your items has that name"))
+        rows.append(("note", "No matching items found"))
     return rows
 
 
@@ -909,7 +909,7 @@ class PriceCheck(GamePanel):
         back = T.label(head, "← Back", fg=T.ACCENT_HI, cursor="hand2")
         back.pack(side="left")
         back.bind("<Button-1>", lambda e: self._back())
-        site = T.label(head, "Open on website ↗", fg=T.ACCENT_HI, cursor="hand2")
+        site = T.label(head, "Open on Website ↗", fg=T.ACCENT_HI, cursor="hand2")
         site.pack(side="right")
         site.bind("<Button-1>", lambda e: self._website(item, name))
         title = tk.Frame(d, bg=T.CARD)
@@ -922,13 +922,13 @@ class PriceCheck(GamePanel):
         if wishlist is not None:                 # (Add to wishlist, or: on it, at most ...; wishlist.py)
             wishlist.panel_row(self, d, item, name)
         if not self.market.ready():
-            T.label(d, "Getting the prices…", fg=T.MUTED).pack(anchor="w")
+            T.label(d, "Loading prices…", fg=T.MUTED).pack(anchor="w")
             self.detail_key = (item, None)
             return
         ip = self.market.item(item)
         self.detail_key = (item, id(self.market.data))
         if ip is None:
-            T.label(d, "No sales recorded and nothing on sale now.", fg=T.MUTED).pack(anchor="w")
+            T.label(d, "No sales recorded and no current listings.", fg=T.MUTED).pack(anchor="w")
             return
         sales = ip.sales
         recent = ip.recent_median()
@@ -953,7 +953,7 @@ class PriceCheck(GamePanel):
             T.label(d, line, fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(2, 0))
         cheapest = ip.cheapest()
         if cheapest is None:
-            T.label(d, "Nothing on sale now.", fg=T.MUTED).pack(anchor="w", pady=(8, 0))
+            T.label(d, "No current listings.", fg=T.MUTED).pack(anchor="w", pady=(8, 0))
             return
         T.label(d, "ON SALE NOW", fg=T.FAINT, font=T.FONT_LABEL).pack(anchor="w", pady=(10, 2))
         grid = tk.Frame(d, bg=T.CARD)
@@ -982,7 +982,7 @@ class PriceCheck(GamePanel):
                 pin.grid(row=r, column=3, sticky="e", padx=(6, 0))
                 pin.bind("<Button-1>", lambda e, at=l: self._show_map(at))
         if len(ip.listings) > MOST_LISTINGS:
-            T.label(d, f"… and {len(ip.listings) - MOST_LISTINGS} more: Open on website", fg=T.FAINT,
+            T.label(d, f"… and {len(ip.listings) - MOST_LISTINGS} more. Select Open on Website to see all.", fg=T.FAINT,
                     font=T.FONT_SMALL).pack(anchor="w", pady=(4, 0))
 
     # ------------------------------------------------------------ a stall's map
@@ -1092,7 +1092,7 @@ class PriceCheck(GamePanel):
         c.create_oval(tx - 11, ty - 11, tx + 11, ty + 11, outline=accent, width=2)
         c.create_oval(tx - 5, ty - 5, tx + 5, ty + 5, fill=accent, outline="")
         if not here:
-            elsewhere = "You're not in this zone" if me is not None else "Your position can't be read"
+            elsewhere = "You are not in this zone" if me is not None else "Your position could not be read"
             self.map_note.configure(text=f"{elsewhere}: stall located in {listing.zone}. Other stalls are shown "
                                          "in grey; highlighted stalls have current listings, and smaller markers "
                                          "indicate previously seen stalls.")
@@ -1113,7 +1113,7 @@ class PriceCheck(GamePanel):
             c.create_oval(mx - 5, my - 5, mx + 5, my + 5, fill=you, outline="")
         dx, dy = listing.position[0] - x, listing.position[1] - y
         far = math.hypot(dx, dy)
-        line = "You're there" if far < 150 else f"Approximately {far:,.0f} away, {PR.bearing(dx, dy)} from you"
+        line = "You have arrived" if far < 150 else f"Approximately {far:,.0f} away, {PR.bearing(dx, dy)} from you"
         self.map_note.configure(text=f"{line}. You are shown in pink; the arrow marks your last direction of "
                                      "travel. Other stalls are grey. Highlighted stalls have current listings, "
                                      "while smaller markers indicate previously seen stalls.")
@@ -1140,7 +1140,7 @@ class PriceCheck(GamePanel):
         if not text.strip():
             hint = HINT
         elif not found:
-            hint = "No item of that name can go in a bazaar."
+            hint = "No matching item can be listed in a bazaar."
         elif len(found) >= FOUND:
             hint = f"Showing the first {FOUND} results. Enter more of the item name to narrow the search."
         else:
@@ -1151,8 +1151,8 @@ class PriceCheck(GamePanel):
     def sections(self):
         """The Selling tab's lists: [(title, [(item, name, count)] or None while not known, what an
         empty one says)]."""
-        return [("In your bazaar", self.posted, "Nothing"),
-                ("In your inventory", self.carried, "Nothing that can go in a bazaar")]
+        return [("In your bazaar", self.posted, "No items listed"),
+                ("In your inventory", self.carried, "No items that can be listed in a bazaar")]
 
     def _filter_typed(self):
         """A key in the Selling tab's search box: filter once the typing pauses."""
@@ -1273,6 +1273,7 @@ class PanelButton:
         top = tk.Toplevel(app.root, bg=T.CARD)
         top.title("CLEAR-B Overlay: price check button")
         top.overrideredirect(True)
+        not_closable(top)
         top.attributes("-topmost", True)
         top.withdraw()
         self.canvas = tk.Canvas(top, width=self.SIZE, height=self.SIZE, bg=T.CARD, highlightthickness=1,
@@ -1409,7 +1410,7 @@ class DepositoryCheck(PriceCheck):
             log.debug("%s: the depository can't be read: %s", self.client.label(), e)
 
     def sections(self):
-        inventory = ("In your inventory", self.carried, "Nothing that can go in a bazaar")
+        inventory = ("In your inventory", self.carried, "No items that can be listed in a bazaar")
         if self.boxes is None:
             return [("In your depository", None, ""), inventory]
         filled = [(name, items, "") for name, items in self.boxes if items]
@@ -1420,7 +1421,7 @@ class DepositoryCheck(PriceCheck):
                                                "been opened. Still no results? Open your Bazaar Post once as "
                                                "well (the game reports depository contents together with your "
                                                "bazaar inventory), then try again.")] + [inventory]
-        return (filled or [("In your depository", [], "Nothing that can go in a bazaar")]) + [inventory]
+        return (filled or [("In your depository", [], "No items that can be listed in a bazaar")]) + [inventory]
 
     def _place(self):
         """On the right of the Item Depository List (it has no item tooltips; a box's window, which

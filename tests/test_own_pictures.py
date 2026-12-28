@@ -1,4 +1,4 @@
-"""Own pictures for the teleport hotbar's places (teleport/own_pictures.py)."""
+"""Own pictures for the teleporter's places (teleport/own_pictures.py)."""
 import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
 import shutil

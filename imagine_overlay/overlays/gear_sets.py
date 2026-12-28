@@ -21,7 +21,7 @@ STRIP_W = 276             # the bar's width at least (always: it keeps its width
 STRIP_PAD = 6
 PICTURE_GAP = 8           # between a status's picture (the ITEM button) and its words
 DETAIL_LINES = 3          # a failed run's reasons shown at most (all of them on hover)
-FINDING = "Finding your depository"
+FINDING = "Reading your depository"
 KIND_COLORS = {E.RUNNING: "ok", E.NEEDS: "low", E.WAITING: "head", E.DONE: "ready", E.FAILED: "glow"}
 KIND_MARKS = {E.NEEDS: "⚠ ", E.WAITING: "⟳ ", E.DONE: "✓ ", E.FAILED: "✗ "}
 
@@ -39,15 +39,14 @@ def wrap(text, font, width):
     if line:
         lines.append(line)
     return lines
-SETUP_TEXT = ("To use the Gear Swapper, the overlay needs to make a snapshot of your depository. For that, go to "
-              "your Item Depository and don't use the mouse while the app clicks through the boxes (it opens "
-              "each one once, and closes it again).")
+SETUP_TEXT = ("The Gear Swapper needs to scan your depository once. Go to your Item Depository and select "
+              "Setup. The app opens and closes each box once. Do not move the mouse while it runs.")
 
 
 class GearSetsBar(Floating):
     title = "CLEAR-B Overlay: gear sets"
     position_key = "gear_sets_position"
-    anchor = (0.5, 1.0)          # bottom centre, above the teleport hotbar
+    anchor = (0.5, 1.0)          # bottom centre
     default = (0, -440)
     kind = "gear_sets"
 
@@ -149,7 +148,8 @@ class GearSetsBar(Floating):
         if running:
             return None
         if any((self.why(s) or "").startswith(FINDING) for s in self.sets()):
-            return E.Status(E.WAITING, FINDING, "Sets with pieces in boxes unlock once it's found.\n" + E.ITEM_HINT,
+            return E.Status(E.WAITING, FINDING, "Sets with items in your boxes become available once this "
+                            "is done.\n" + E.ITEM_HINT,
                             right="a few seconds", picture=E.ITEM_PICTURE)
         return None
 
@@ -160,9 +160,9 @@ class GearSetsBar(Floating):
         if st.kind == E.RUNNING and running:
             if self.aside:
                 return self.aside, COLORS["low"]
-            return f"Hands off the mouse · click {target} to cancel", COLORS["faint"]
+            return f"Do not move the mouse · select {target} to cancel", COLORS["faint"]
         if st.kind == E.NEEDS and running:
-            return f"Click {target} to cancel", COLORS["faint"]
+            return f"Select {target} to cancel", COLORS["faint"]
         return None
 
     def picture(self, name):
@@ -196,9 +196,9 @@ class GearSetsBar(Floating):
             rows.append(("bar", st.count / st.total, COLORS[KIND_COLORS.get(st.kind, "ok")], 9))
         details = [line for part in st.detail.split("\n") if part for line in wrap(part, small, room)]
         if st.kind == E.FAILED and len(details) > DETAIL_LINES:
-            details = details[:DETAIL_LINES - 1] + ["Hover for the full list"]
+            details = details[:DETAIL_LINES - 1] + ["Hover to see the full list"]
         for line in details:
-            color = COLORS["faint"] if line == "Hover for the full list" else COLORS["text"]
+            color = COLORS["faint"] if line == "Hover to see the full list" else COLORS["text"]
             rows.append(("text", line, color, small, "", small.metrics("linespace")))
         hint = self._hint(st)
         if hint:
@@ -259,7 +259,7 @@ class GearSetsBar(Floating):
         if not self.pointer_on_me():
             return None
         if self.hover == "setup" and not self.running_here():
-            return "Gear Swapper setup", SETUP_TEXT, "Hands off the mouse while it runs"
+            return "Gear Swapper setup", SETUP_TEXT, "Do not move the mouse while it runs"
         if self.hover and self.hover.startswith("set:") and not self.running_here():
             sets = self.sets()
             i = int(self.hover.split(":")[1])
@@ -272,7 +272,7 @@ class GearSetsBar(Floating):
             return st.title, st.detail.replace("\n", "\n• ").join(("• ", "")), ""
         cut = getattr(self, "header_cut", None)
         if cut:
-            return "Gear sets", cut, ""
+            return "Gear Sets", cut, ""
         return None
 
     def why(self, s):
@@ -297,15 +297,15 @@ class GearSetsBar(Floating):
         status strip.)"""
         if self.hover == "setup":
             if self.running_here() == SETUP:
-                return "Click again to cancel the setup", COLORS["text"]
-            return "Setup: a snapshot of your depository", COLORS["text"]
+                return "Select again to cancel setup", COLORS["text"]
+            return "Setup: scan your depository", COLORS["text"]
         if self.hover and self.hover.startswith("set:"):
             sets = self.sets()
             i = int(self.hover.split(":")[1])
             if i < len(sets):
                 running = self.running_here()
                 if running == sets[i]["name"]:
-                    return "Click again to cancel", COLORS["text"]
+                    return "Select again to cancel", COLORS["text"]
                 why = None if running else self.why(sets[i])
                 if why:
                     return why, COLORS["faint"]
@@ -359,7 +359,7 @@ class GearSetsBar(Floating):
         running = self.running_here()
         if running == SETUP:
             page.cancel()
-            self.aside = "Cancelling the setup…"
+            self.aside = "Cancelling setup…"
             self.redraw()
         elif running is None:
             self.say(E.Status(E.RUNNING, "Setup", "Starting…"))

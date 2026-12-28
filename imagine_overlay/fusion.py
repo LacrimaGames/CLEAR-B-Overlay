@@ -281,13 +281,13 @@ class FusionView:
         self.frame = tk.Frame(parent, bg=T.CARD)
         f = self.frame
         if self.eng is None:
-            T.label(f, "The fusion data is missing: reinstall CLEAR-B Overlay.", fg=T.RED).pack(anchor="w")
+            T.label(f, "The fusion data is missing. Reinstall CLEAR-B Overlay.", fg=T.RED).pack(anchor="w")
             return
         modes = tk.Frame(f, bg=T.CARD)
         modes.pack(fill="x")
         self.mode = "find"
         self.mode_labels = {}
-        for key, text in (("find", "Find a demon's fusions"), ("mine", "What can I fuse?")):
+        for key, text in (("find", "Find a Demon’s Fusions"), ("mine", "What Can I Fuse?")):
             label = tk.Label(modes, text=text, bg=T.CARD, fg=T.MUTED, font=T.FONT_BOLD, padx=10, pady=3,
                              cursor="hand2")
             label.pack(side="left", padx=(0, 6))
@@ -312,7 +312,8 @@ class FusionView:
             filters.pack(fill="x", pady=(6, 0))
             ttk.Checkbutton(filters, text="Only pairs I can make now", style="Card.TCheckbutton",
                             variable=self.only_mine, command=self.redraw).pack(side="left")
-            ttk.Checkbutton(filters, text="Up to my level", style="Card.TCheckbutton", variable=self.up_to_level,
+            ttk.Checkbutton(filters, text="Only demons up to my level", style="Card.TCheckbutton",
+                            variable=self.up_to_level,
                             command=self.redraw).pack(side="left", padx=(14, 0))
         self.found_box = tk.Frame(f, bg=T.CARD_HI, highlightthickness=1, highlightbackground=T.BORDER)
         self.found = []
@@ -383,7 +384,7 @@ class FusionView:
         if self.mode == "mine":
             self._draw_mine(owned, client)
         elif self.target is None:
-            T.label(self.body, "Type a demon's name above.", fg=T.MUTED).pack(anchor="w")
+            T.label(self.body, "Enter a demon’s name above.", fg=T.MUTED).pack(anchor="w")
         else:
             self._draw_target(owned, client)
 
@@ -416,7 +417,7 @@ class FusionView:
                                                                          if mine else ""),
                 bg=T.CARD_HI, fg=T.GREEN if mine else T.MUTED, font=T.FONT_BOLD).pack(side="right")
         if mine:
-            T.label(self.body, "WITH YOUR DEMONS (THEIR LEVELS NOW)", fg=T.FAINT, font=T.FONT_LABEL).pack(
+            T.label(self.body, "WITH YOUR DEMONS AT THEIR CURRENT LEVELS", fg=T.FAINT, font=T.FONT_LABEL).pack(
                 anchor="w", pady=(8, 2))
             for a, la, b, lb, result, how in mine[:6]:
                 self._pair_row(a, b, "both", la, lb, how)
@@ -444,17 +445,17 @@ class FusionView:
         if self.only_mine.get():
             pairs = [(a, b) for a, b in pairs if kind_of(a, b) == "both"]
         pairs = sorted(pairs, key=lambda p: ({"both": 0, "one": 1, "none": 2}[kind_of(*p)], p[0].lvl + p[1].lvl))
-        T.label(self.body, "PAIRS (AT THEIR BASE LEVELS)" + (f" · UP TO LV {level}" if level else ""), fg=T.FAINT,
+        T.label(self.body, "ALL PAIRS AT THEIR BASE LEVELS" + (f" · UP TO LV {level}" if level else ""), fg=T.FAINT,
                 font=T.FONT_LABEL).pack(anchor="w", pady=(8, 2))
         if not pairs:
-            T.label(self.body, "No two demons make it" + (" (with these filters)." if
+            T.label(self.body, "No fusion pairs found" + (" with these filters." if
                                                           (level or self.only_mine.get()) else "."),
                     fg=T.MUTED).pack(anchor="w")
         for a, b in pairs[:SHOWN if not self.compact else 12]:
             self._pair_row(a, b, kind_of(a, b), have=have)
         rest = len(pairs) - (SHOWN if not self.compact else 12)
         if rest > 0:
-            T.label(self.body, f"... and {rest} more", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(4, 0))
+            T.label(self.body, f"… and {rest} more", fg=T.MUTED, font=T.FONT_SMALL).pack(anchor="w", pady=(4, 0))
         T.label(self.body, "Fusion results use BABEL’s comp_hack server data. Results may differ from IMAGINE in "
                            "some cases. “Your demons” refers to the demons currently in your COMP.", fg=T.FAINT, font=T.FONT_SMALL,
                 wraplength=380 if self.compact else 900, justify="left").pack(anchor="w", pady=(8, 0))
@@ -479,7 +480,8 @@ class FusionView:
                     fg=T.MUTED).pack(anchor="w")
             return
         if not owned:
-            T.label(self.body, "Your COMP's demons can't be read right now.", fg=T.MUTED).pack(anchor="w")
+            T.label(self.body, "The demons in your COMP could not be read. Try again in a moment.",
+                    fg=T.MUTED).pack(anchor="w")
             return
         names = ", ".join(f"{d.name} ({lv})" + (" (Mitama)" if d.mitama_fused else "") for d, lv in owned)
         T.label(self.body, f"YOUR COMP: {names}", fg=T.MUTED, font=T.FONT_SMALL,
@@ -490,7 +492,7 @@ class FusionView:
                     fg=T.FAINT, font=T.FONT_SMALL, wraplength=380 if self.compact else 900,
                     justify="left").pack(anchor="w")
         results = self.eng.yours(owned)
-        T.label(self.body, "WHAT THEY MAKE (THEIR LEVELS NOW), HIGHEST FIRST", fg=T.FAINT, font=T.FONT_LABEL).pack(
+        T.label(self.body, "RESULTS AT THEIR CURRENT LEVELS, HIGHEST FIRST", fg=T.FAINT, font=T.FONT_LABEL).pack(
             anchor="w", pady=(8, 2))
         if not results:
             T.label(self.body, "No fusion results are available for this pair.", fg=T.MUTED).pack(anchor="w")

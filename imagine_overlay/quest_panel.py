@@ -105,7 +105,7 @@ class QuestPanel(Panel):
                 for q, guide, _ in held:
                     items.append(("link", f"unhide:{q.id}", f"     {title_of(q, guide)}  ·  show"))
         if not shown:
-            items.append(("text", "No quests in progress." if not held else "Every quest is hidden.",
+            items.append(("text", "No quests in progress." if not held else "All quests are hidden.",
                           COLORS["faint"], 0, ""))
         rows = shown if self.show_all else shown[:MOST_ROWS]
         for q, guide, here in rows:
@@ -113,23 +113,24 @@ class QuestPanel(Panel):
             items.append(("row", q.id, title_of(q, guide), step_note(q, guide), opened, "here" if here else ""))
             if opened:
                 items += self.step_items(q, guide)
-                items.append(("link", f"hide:{q.id}", "     Hide this quest"))
+                items.append(("link", f"hide:{q.id}", "     Hide This Quest"))
                 items.append(("gap", 3))
             else:
                 nxt = next_text(q, guide)
                 if nxt:
                     items.append(("text", nxt, COLORS["faint"], INDENT, "small"))
         if len(shown) > MOST_ROWS:
-            items.append(("row", "more", "Fewer quests" if self.show_all else f"{len(shown) - MOST_ROWS} more quests",
+            items.append(("row", "more",
+                          "Show fewer quests" if self.show_all else f"Show {len(shown) - MOST_ROWS} more quests",
                           "", self.show_all, ""))
         return items
 
     def step_items(self, q, guide):
         if guide is None:
-            return [("text", "Not in BABEL's quest guide.", COLORS["faint"], INDENT, "small")]
+            return [("text", "This quest is not in BABEL’s quest guide.", COLORS["faint"], INDENT, "small")]
         step = MT.step_of(guide, q.step)
         if step is None:
-            return [("text", "The guide has no step for where you are in this quest.", COLORS["faint"], INDENT,
+            return [("text", "The guide has no information about your current step.", COLORS["faint"], INDENT,
                      "small")]
         items, text = [], COLORS["text"]
         collected = set()

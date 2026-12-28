@@ -199,8 +199,8 @@ class TheStripBesideIt(unittest.TestCase):
         c = tk.Canvas(self.root)
         pf._paint_beside(c, width, 300)
         texts = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
-        self.assertIn("too far away", texts)
-        self.assertIn("no party buffs watched", texts)
+        self.assertIn("out of range", texts)
+        self.assertIn("no party buffs selected", texts)
 
     def test_it_is_on_by_default(self):
         from imagine_overlay import app as A

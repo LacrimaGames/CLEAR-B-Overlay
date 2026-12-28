@@ -156,11 +156,11 @@ class Settings(unittest.TestCase):
 
 class Tours(unittest.TestCase):
     def test_steps_of_plugins_that_are_off_arent_counted(self):              # D11
-        step_on = ("9.0.0", ("tools",), ("recap",), "a", "b")
+        step_on = ("9.0.0", ("tools",), ("party_down",), "a", "b")
         with mock.patch.object(PG, "place_on", lambda app, where: True), \
                 mock.patch.object(PG, "on", lambda app, key: key != "alerts"):
-            self.assertFalse(WN.may_show(None, step_on))             # (the death recap: Alerts is off)
-            self.assertTrue(WN.may_show(None, ("9.0.0", ("tools",), ("supplies",), "a", "b")))
+            self.assertFalse(WN.may_show(None, step_on))             # (a party member down: Alerts is off)
+            self.assertTrue(WN.may_show(None, ("9.0.0", ("tools",), ("target_distance",), "a", "b")))
 
 
 class Restarts(unittest.TestCase):

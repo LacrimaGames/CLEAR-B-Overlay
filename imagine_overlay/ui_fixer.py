@@ -151,8 +151,8 @@ def summary(report):
         parts.append((f"Fixed {fixed} boxes" if fixed != 1 else
                       f"Fixed {fixed} box"))
     if right:
-        parts.append(f"{right} already right")
-    text = ", ".join(parts) or "Nothing fixed"
+        parts.append(f"{right} already correct")
+    text = ". ".join(parts) or "Nothing was changed"
     if failed:
         text += ". " + "; ".join(f"Box {i + 1}: {why}" for i, why in failed)
     if ended:
@@ -184,5 +184,5 @@ def merge_read(rows, names, shown):
             rows[hits[0]]["color"] = list(rgb)
             notes.append(f"box {hits[0] + 1}'s color read from its Settings window")
         else:
-            notes.append(f"the open Settings window ({name}) matches {len(hits)} boxes: its color wasn't taken")
+            notes.append(f"the open Settings window ({name}) matches {len(hits)} boxes, so its colour was not saved")
     return rows, "; ".join(notes)

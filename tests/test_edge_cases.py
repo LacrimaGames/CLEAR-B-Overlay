@@ -104,9 +104,9 @@ class DamagedSettings(TempDir):
 
     def test_positions_must_be_two_whole_numbers(self):
         s = self.load({"characters": {"Hero": {"buff_position": [1.5, 2], "bar_position": [1, 2, 3],
-                                               "teleport_position": [True, 4], "gear_position": [-30, 40]}}})
+                                               "teleport_window_position": [True, 4], "gear_position": [-30, 40]}}})
         c = s["characters"]["Hero"]
-        self.assertEqual((c["buff_position"], c["bar_position"], c["teleport_position"], c["gear_position"]),
+        self.assertEqual((c["buff_position"], c["bar_position"], c["teleport_window_position"], c["gear_position"]),
                          ([], [], [], [-30, 40]))
 
 

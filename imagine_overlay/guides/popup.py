@@ -257,7 +257,7 @@ class GuidePopup(Panel):
             items.append(("text", ("From BABEL’s database (public-server data; details may differ from the live "
                                    "game)."),
                           COLORS["faint"], 0, "small"))
-        items.append(("link", "never", "Don't show for this dungeon again"))
+        items.append(("link", "never", "Don’t Show for This Dungeon Again"))
         return items
 
     def guide_items(self):
@@ -335,7 +335,7 @@ class GuidePopup(Panel):
             if self.is_open("loot"):
                 items.append(("text", "  ·  ".join(floor["loot"]), text, INDENT, "small"))
         if not items or items == [("text", about, faint, 0, "small")]:
-            items.append(("text", "Nothing known for this dungeon yet.", faint, 0, ""))
+            items.append(("text", "No information is available for this dungeon yet.", faint, 0, ""))
         return items
 
     def drops_items(self):
@@ -353,8 +353,8 @@ class GuidePopup(Panel):
             items.append(("icons", cells, 2))
             items.append(("gap", 2))
         if not items:
-            items.append(("text", "No drops known for this dungeon.", COLORS["faint"], 0, ""))
-        items.append(("text", "The cursor on a picture shows its name.", COLORS["faint"], 0, "small"))
+            items.append(("text", "No drops are recorded for this dungeon.", COLORS["faint"], 0, ""))
+        items.append(("text", "Hover over a picture to see its name.", COLORS["faint"], 0, "small"))
         return items
 
     def routes_items(self):
@@ -371,7 +371,7 @@ class GuidePopup(Panel):
             if thumb is not None:
                 items.append(("image", thumb, [], 1, f"pic:{i}"))
             items.append(("gap", 2))
-        items.append(("text", "Click a picture to see it big.", COLORS["faint"], 0, "small"))
+        items.append(("text", "Select a picture to enlarge it.", COLORS["faint"], 0, "small"))
         return items
 
     def route_thumb(self, path, room):

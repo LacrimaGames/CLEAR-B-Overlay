@@ -96,7 +96,7 @@ class Rules(unittest.TestCase):
         a.dist[1] = 387.4
         self.assertEqual(a.distance_text(1), ("YOU · 387 away · SAFE", CO.SAFE))
         b = CO.Alert(CO.default_rules()[6], "Black Sun", "", 0.0, 4.4, 5.0, dist={1: 300.0})
-        self.assertEqual(b.distance_text(1)[0], "you: 300 away")      # (no range known: no verdict)
+        self.assertEqual(b.distance_text(1)[0], "You: 300 away")      # (no range known: no verdict)
 
     def test_clean_ranges(self):
         r = CO.clean_rule({"when": "near", "what": "Abaddon", "range": "abc"})
@@ -137,7 +137,7 @@ class Watching(unittest.TestCase):
         alerts = self.look(c, now=1.0)
         self.assertEqual([a.title for a in alerts], ["Sol Niger"])
         self.assertEqual(alerts[0].expected, 4.4)                # as seen in Abaddon, until learned
-        self.assertIn("Alciel casts it", alerts[0].line)
+        self.assertIn("Cast by Alciel", alerts[0].line)
         self.assertEqual(self.look(c, now=1.2), [])              # the same cast: once
         self.actions[5] = (5, 713, 5000, 9)
         self.assertEqual(self.look(c, now=5.0), [])

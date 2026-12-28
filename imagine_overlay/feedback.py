@@ -78,7 +78,7 @@ class FeedbackWindow:
     def __init__(self, app, opened=open_link):
         self.app, self.opened = app, opened
         self.top = tk.Toplevel(app.root, bg=T.BG)
-        self.top.title("Send suggestions or feedback")
+        self.top.title("Send Feedback")
         self.top.resizable(False, False)
         self.top.transient(app.root)
         self.top.protocol("WM_DELETE_WINDOW", self.close)        # the X
@@ -86,10 +86,10 @@ class FeedbackWindow:
         T.dark_title_bar(self.top)
         body = tk.Frame(self.top, bg=T.BG, padx=20, pady=16)
         body.pack(fill="both", expand=True)
-        T.label(body, "Do you have GitHub?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
-        T.paragraph(body, "With a GitHub account, post it on the project's GitHub page: a new issue opens "
-                          "with the layout filled in (everything there is public). Without one, write to "
-                          "Lacrima on Discord.", bg=T.BG).pack(fill="x", pady=(6, 14))
+        T.label(body, "Do you have a GitHub account?", bg=T.BG, font=T.FONT_TITLE).pack(anchor="w")
+        T.paragraph(body, "If you have a GitHub account, create an issue on the project’s GitHub page. The "
+                          "form is filled in for you, and everything you post is public. If you do not have an "
+                          "account, contact Lacrima on Discord.", bg=T.BG).pack(fill="x", pady=(6, 14))
         row = tk.Frame(body, bg=T.BG)
         row.pack(fill="x")
         ttk.Button(row, text="Report on GitHub", style="Accent.TButton", command=self.github).pack(side="left")

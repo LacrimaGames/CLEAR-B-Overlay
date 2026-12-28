@@ -199,7 +199,6 @@ class TheTime(unittest.TestCase):
         self.assertEqual(DG.time_lines(3, None, True, gear=15, maybe=[(2, "needs Class 9 Pursuit")])[:3],
                          [("Assists +3 min", "plain"), ("Gear +15%", "plain"),
                           ("Not counted: +2% (needs Class 9 Pursuit)", "faint")])
-        self.assertEqual(DG.time_lines(3, None, True, gear=15, typed=True)[1], ("Gear +15% (from Settings)", "plain"))
         self.assertEqual(DG.time_lines(3, None, True, maybe=[(2, "x")])[-1], ("⏱ 9 min", "time"))   # (not counted)
 
     def test_the_mode_and_alignment(self):
@@ -306,22 +305,7 @@ class ThePanel(unittest.TestCase):
         self.assertEqual(lines[-1], ("⏱ 18 min", "time"))                           # ((6 + 3) x 2: the bowl is on)
         self.assertEqual((x, y, w), (100 + 692, 50 + 3 + 104, 385))                # (static, the window's width)
 
-    def test_the_typed_gear_when_it_cant_be_read(self):
-        self.client.name = "Hero"
-        self.app.settings["characters"] = {"Hero": {"digi_gear": 10}}
-        with mock.patch.object(DG, "client_origin_and_size", return_value=(0, 0, 1280, 960)), \
-                mock.patch.object(DG, "load", return_value=DATA):
-            self.box.tick()
-        lines = self.shown[-1][3]
-        self.assertIn(("Gear +10% (from Settings)", "plain"), lines)
-        self.assertEqual(lines[-1], ("⏱ 18 min 54 s", "time"))
-        self.app.settings["characters"] = {"Hero": {"digi_gear": "10"}}            # (not a number: none)
-        self.box.tick()
-        self.assertEqual(self.shown[-1][3][-1], ("⏱ 18 min", "time"))
-
-    def test_the_gear_read_wins(self):
-        self.client.name = "Hero"
-        self.app.settings["characters"] = {"Hero": {"digi_gear": 99}}
+    def test_the_worn_gear_counts(self):
         self.box._read_gear = lambda: (15, [])
         with mock.patch.object(DG, "client_origin_and_size", return_value=(0, 0, 1280, 960)), \
                 mock.patch.object(DG, "load", return_value=DATA):
@@ -333,7 +317,7 @@ class ThePanel(unittest.TestCase):
     def test_the_gear_is_read_again_each_second(self):
         reads = []
         self.box._read_gear = lambda: reads.append(1) or (5, [])
-        self.assertEqual(self.box._gear(now=100.0), (5, False, []))
+        self.assertEqual(self.box._gear(now=100.0), (5, []))
         self.box._gear(now=100.5)
         self.assertEqual(len(reads), 1)
         self.box._gear(now=101.0)
@@ -342,7 +326,7 @@ class ThePanel(unittest.TestCase):
         def broken():
             raise OSError("gone")
         self.box._read_gear = broken
-        self.assertEqual(self.box._gear(now=102.0), (0, True, []))                  # (nothing typed either)
+        self.assertEqual(self.box._gear(now=102.0), (0, []))
 
     def test_hidden_off_an_icon_an_empty_slot_or_switched_off(self):
         self.client.reads.comp = lambda: {}
@@ -359,13 +343,8 @@ class ThePanel(unittest.TestCase):
     def test_on_by_default(self):
         self.assertTrue(A.GLOBAL_DEFAULTS["digi_info"])
 
-    def test_the_gear_field(self):
-        self.assertEqual(A.CHARACTER_DEFAULTS["digi_gear"], 0)
-        self.assertIn("digi_gear", A.NEW_CHARACTER_KEYS)                          # (a new character's gear differs)
-        self.assertEqual([A.percent(t, 7) for t in ("10", "10%", " +25 % ", "0", "-5", "9999", "ten", "")],
-                         [10, 10, 25, 0, 0, A.DIGI_GEAR_MOST, 7, 7])
-        self.assertEqual(A._checked({"digi_gear": 9999}, {"digi_gear": 0})["digi_gear"], A.DIGI_GEAR_MOST)
-        self.assertEqual(A._checked({"digi_gear": "10"}, {"digi_gear": 0})["digi_gear"], 0)
+    def test_no_gear_percentage_to_type_in(self):
+        self.assertNotIn("digi_gear", A.CHARACTER_DEFAULTS)
 
 
 class UpdateTool(unittest.TestCase):

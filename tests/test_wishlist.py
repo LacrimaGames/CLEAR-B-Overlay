@@ -223,11 +223,11 @@ class InAPanel(unittest.TestCase):
         w = WL.Wishlist(a)
         row = w.panel_row(types.SimpleNamespace(), root, 100, "Thing")
         texts = lambda: [c.cget("text") for c in row.winfo_children()]
-        self.assertIn("☆  Add to wishlist", texts())
+        self.assertIn("☆  Add to Wishlist", texts())
         row.winfo_children()[0].invoke()
         root.update()
         self.assertEqual(w.entry(100)["at_most"], None)
-        self.assertIn("★  On your wishlist", texts())
+        self.assertIn("★  On Your Wishlist", texts())
         field = [c for c in row.winfo_children() if c.winfo_class() == "TEntry"][0]
         field.insert(0, "1.2m")
         field.save()                                   # (Enter, or the box losing the keyboard)
