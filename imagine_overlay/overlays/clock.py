@@ -25,6 +25,31 @@ GAP = 2                      # pixels between the compass and what is under it
 FITS = 9                     # up to this text size the strip and the card are as wide as the compass
 
 
+# Its short names, as the translations list them: "Full" alone is said of an inventory there.
+MOON_WORDS = {"New": "New (Moon)", "Half": "Half (Moon)", "Full": "Full (Moon)"}
+
+
+def moon_word(phase):
+    """"New", "3/8", "Half" or "Full", in the app's language."""
+    name = GC.short_phase(phase)
+    listed = MOON_WORDS.get(name, name)
+    said = L.tr(listed)
+    return name if said == listed else said
+
+
+def next_full(when):
+    """The strip's "Full 19:05" or "Full now", in the app's language."""
+    return f"{moon_word(GC.FULL)} {L.tr(when)}"
+
+
+def word_font(font, word, size, room):
+    """The bold font for the Moon's `word`: `size` (points, or pixels below 0), or as much smaller as it takes
+    to fit `room` pixels (its words are longer in Spanish and Portuguese)."""
+    while abs(size) > 6 and font(size, True).measure(word) > room:
+        size += 1 if size < 0 else -1
+    return font(size, True)
+
+
 def moon(c, cx, cy, r, phase):
     """The Moon as it is in `phase`: waxing it is lit from the right, waning on the left."""
     c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=MOON_DARK, outline=MOON_EDGE)
@@ -51,8 +76,8 @@ def needs(style, text, font):
     bold, soft = font(text, True), font(text, False)
     line = bold.metrics("linespace")
     if style == "strip":
-        return round(line * 0.76) + bold.measure("Full 00:00") + font(max(7, text - 2), False).measure("SERVER") + \
-            bold.measure("00:00") + 28
+        full = max(bold.measure(next_full(when)) for when in ("00:00", "now"))
+        return round(line * 0.76) + full + font(max(7, text - 2), False).measure("SERVER") + bold.measure("00:00") + 28
     names = max(soft.measure(L.tr(t)) for t in ("Game", "Server", "Full Moon in", "New Moon in"))
     values = max(bold.measure(L.tr(t)) for t in ("0:00 h", "00 min", "now"))
     return moon_room(line) + names + values + 21
@@ -90,14 +115,15 @@ def draw(c, style, now, w, h, text, font, x=0, y=0):
         bold, small = font(px, True), font(-max(7, round(h * 0.5)), False)
         r = h * 0.34
         moon(c, x + 4 + r, mid, r, now.phase)
-        c.create_text(x + 7 + 2 * r, mid, text=GC.short_phase(now.phase), fill=TEXT, font=bold, anchor="w")
-        right = x + w - 3
+        right, word = x + w - 3, moon_word(now.phase)
         c.create_text(right, mid, text=now.server_time(), fill=SERVER, font=bold, anchor="e")
         right -= bold.measure("00:00") + 3
         c.create_text(right, mid, text="SERVER", fill=SOFT, font=small, anchor="e")
         right -= small.measure("SERVER") + 4
         c.create_line(right, y + 3, right, y + h - 3, fill=EDGE)
         c.create_text(right - 4, mid, text=now.game_time(), fill=TEXT, font=bold, anchor="e")
+        room = right - 4 - bold.measure("00:00") - 2 - (x + 7 + 2 * r)
+        c.create_text(x + 7 + 2 * r, mid, text=word, fill=TEXT, font=word_font(font, word, px, room), anchor="w")
         return
     text = fitting(style, text, w, font)
     bold, soft = font(text, True), font(text, False)
@@ -106,7 +132,7 @@ def draw(c, style, now, w, h, text, font, x=0, y=0):
         small = font(max(7, text - 2), False)
         r = line * 0.38
         moon(c, x + 5 + r, mid, r, now.phase)
-        c.create_text(x + 9 + 2 * r, mid, text=f"Full {now.when(GC.FULL)}", fill=TEXT, font=bold, anchor="w")
+        c.create_text(x + 9 + 2 * r, mid, text=next_full(now.when(GC.FULL)), fill=TEXT, font=bold, anchor="w")
         right = x + w - 5
         c.create_text(right, mid, text=now.server_time(), fill=SERVER, font=bold, anchor="e")
         right -= bold.measure("00:00") + 4
@@ -118,7 +144,8 @@ def draw(c, style, now, w, h, text, font, x=0, y=0):
     r = left / 2 - 0.5
     cx = x + 6 + left / 2
     moon(c, cx, y + 5 + 1.5 * line, r, now.phase)
-    c.create_text(cx, y + h - 5 - line / 2, text=GC.short_phase(now.phase), fill=TEXT, font=bold)
+    word = moon_word(now.phase)
+    c.create_text(cx, y + h - 5 - line / 2, text=word, fill=TEXT, font=word_font(font, word, text, left + 6))
     for i, (name, value, color) in enumerate((("Game", now.game_time(), TEXT), ("Server", now.server_time(), SERVER),
                                               (moon_line("Full Moon", now.phase == GC.FULL), now.until(GC.FULL), TEXT),
                                               (moon_line("New Moon", now.phase == GC.NEW), now.until(GC.NEW), TEXT))):

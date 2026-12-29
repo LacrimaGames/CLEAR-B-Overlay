@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from imagine_overlay import app as A, digitalize as DG, party_down as PD, runs as RU, zones as Z
+from imagine_overlay import app as A, digitalize as DG, party_down as PD, runs as RU, world, zones as Z
 from imagine_overlay.buffs import overlay as OV
 
 
@@ -48,26 +48,41 @@ class RunLogOutsideARun(unittest.TestCase):
         self.assertIsNotNone(r.run)
 
 
-class PartyDownWithoutFrames(unittest.TestCase):
-    def watch(self, **switches):
-        s = {"down_pulse": True, "down_banner": True, "down_sound": True}
-        s.update(switches)
-        ov = types.SimpleNamespace(settings=lambda: s, party=types.SimpleNamespace(enabled=lambda: False),
-                                   client=types.SimpleNamespace(label=lambda: "Hero"))
-        d = PD.PartyDown(ov)
-        d.feed = lambda members: self.fed.append(members)
-        self.fed = []
-        return d
+class PartyDownNeedsThePartyOverlay(unittest.TestCase):
+    """The party frames alone feed it: with "Enable the Party Overlay" off, no death is announced."""
 
-    def test_the_pulse_alone_reads_nothing(self):
-        with mock.patch("imagine_overlay.world.party", return_value=[]):
-            self.watch(down_banner=False, down_sound=False).tick()
-        self.assertEqual(self.fed, [])
+    def deaths(self, enabled):
+        """[(banner titles), (sounds)] after a party member died, with the Party Overlay on or off."""
+        from imagine_overlay.overlays import frames as FR
+        s = {"down_pulse": True, "down_banner": True, "down_sound": True, "party_enabled": enabled, "party_beside": False}
+        titles, played, reads = [], [], []
+        reads_zone = types.SimpleNamespace(zone=lambda: 10101)
+        ov = types.SimpleNamespace(settings=lambda: s, sounds_allowed=lambda: True,
+                                   client=types.SimpleNamespace(label=lambda: "Hero", reads=reads_zone),
+                                   callouts=types.SimpleNamespace(add=lambda a: titles.append(a.title)))
+        ov.party_down = PD.PartyDown(ov)
+        frame = FR.PartyFrames.__new__(FR.PartyFrames)
+        frame.overlay, frame.members, frame.rows, frame.settings = ov, [], [], lambda: s
+        dead = world.Unit(2, "Friend", hp=0, max_hp=100, record=0x200)
+        clock = [100.0]
+        with mock.patch.object(world, "party", side_effect=lambda c: reads.append(1) or [dead]), \
+                mock.patch.object(PD.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(PD.sounds, "play", lambda kind, *a, **k: played.append(kind)):
+            for _ in range(12):
+                frame.read()
+                clock[0] += 1.0
+        return titles, played, len(reads)
 
-    def test_the_banner_does(self):
-        with mock.patch("imagine_overlay.world.party", return_value=[]):
-            self.watch(down_sound=False).tick()
-        self.assertEqual(self.fed, [[]])
+    def test_off_announces_nothing_and_reads_nothing(self):
+        self.assertEqual(self.deaths(False), ([], [], 0))
+
+    def test_on_announces_once(self):
+        titles, played, reads = self.deaths(True)
+        self.assertEqual((titles, played), (["Friend is down"], ["down"]))
+        self.assertEqual(reads, 12)
+
+    def test_nothing_else_reads_the_party_for_it(self):
+        self.assertFalse(hasattr(PD.PartyDown, "tick"))
 
 
 class DigitalizeSearch(unittest.TestCase):
@@ -154,9 +169,18 @@ class WhileAllOverlaysAreHidden(unittest.TestCase):
         a.root.after = lambda ms, f: again.append(ms)
         a._enemies_tick = None
         a._callouts_look, a._recap_look = (lambda now: A.App._callouts_look(a, now)), (lambda now: A.App._recap_look(a, now))
+        a._rooms_look = lambda now: looked.append("rooms")
         A.App._enemies_tick(a)
-        self.assertEqual(looked, ["callouts", "recap"])
+        self.assertEqual(looked, ["callouts", "recap", "rooms"])
         self.assertEqual(again, [A.ENEMIES_MS])
+
+    def test_no_room_is_read_while_the_overlays_are_hidden(self):
+        for hidden in (True, False):
+            a, _ = self.app(hidden=hidden)
+            with mock.patch.object(A.ROOMS, "here") as here:
+                a.callouts.names_ready = lambda client: True
+                A.App._rooms_look(a, 0.0)
+            self.assertEqual(here.called, not hidden)
 
     def test_callouts_only_for_their_sounds(self):
         a, looked = self.app(hidden=True, callout_sounds=False)

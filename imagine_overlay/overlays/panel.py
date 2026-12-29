@@ -29,6 +29,10 @@ Kinds fill in build(): a list of items, laid out top to bottom:
   ("image", Tk image, marks, scale[, key]) a picture (a map), numbered marks on it; with a key,
                                            a click on it goes to clicked(key)
   ("link", key, text)                      faint text to click (pressed(key))
+  ("stepline", key, badge, text, tag, state)   a step to click: `badge` in a circle, its title, a tag on the
+                                           right; state "done", "now", "lit" (looked at) or None
+  ("card", key, text, note, lit)           a framed text to click, a note under it on the right
+  ("tokens", label, [(image, runs)], indent, state)   a label, and beside it pictures with their words
   ("gap", pixels)
 """
 import math
@@ -36,7 +40,7 @@ import re
 import time
 import tkinter as tk
 
-from .. import theme as T
+from .. import i18n as L, theme as T
 from ..winutil import client_origin_and_size
 from .floating import COLORS, HEAD_H, Floating
 
@@ -48,7 +52,10 @@ BAR = "#5fb0e0"
 MARK = "#c9a24a"
 STEP_BG, STEP_FG = "#2b2a55", "#c9c4ff"      # a step's number in its circle
 HOVER_BG = "#16212c"
-KV_LABELS = "Breaks if"                      # the label column is as wide as this
+NOW = "#f0a840"              # the step you are at
+LIT_BG, LIT = "#17405a", "#3f8fb0"           # the row, card or line that is chosen or going on: its ground, its edge
+OUT_OF_SIGHT = 600        # pixels above the window something still counts as in it, when scrolled (a long picture)
+KV_LABELS = "Warning"                      # the label column is as wide as this
 SCROLL_W = 8              # the scroll bar's width
 WHEEL_STEP = 40           # pixels a turn of the mouse wheel scrolls
 MOST_ROOM = 120           # it's never cut shorter than this
@@ -183,7 +190,8 @@ class Panel(Floating):
         return self.title.split(": ")[-1].upper()
 
     def head_buttons(self):
-        """[(name, symbol)] from the right (the ⚙ is drawn right of them all, paint_buttons)."""
+        """[(name, symbol)] from the right (the ⚙ is drawn right of them all, paint_buttons). A symbol is a
+        character, or a function that draws one: symbol(canvas, x, y, colour), in BUTTON pixels from (x, y)."""
         return [("unfold", "+") if self.folded else ("fold", "–")]
 
     def toggled(self, key):
@@ -205,34 +213,48 @@ class Panel(Floating):
         if self.folded:
             self.drawn, self.row_zones, self.tips, self.scroll_max = [], {}, {}, 0
             return self.folded_width, 0
-        w, t = self.width, self.text_size()
+        drawn, zones, tips = [], {}, {}
+        y = self.lay_tabs(drawn, zones, PAD // 2)
+        y = self.lay(self.build(), self.width, y, drawn, zones, tips) + PAD // 2
+        self.drawn, self.row_zones, h = self.cut(drawn, zones, self.width, y, self.room())
+        self.tips = tips
+        return self.width, h
+
+    def lay_tabs(self, drawn, zones, y):
+        """The tab strip, from `y` down (nothing without tabs): where what comes under it begins."""
+        tabs = self.tabs()
+        if not tabs:
+            return y
+        small = self.font(self.text_size() - 1)
+        shown, x, th = self.shown_tab(), PAD, small.metrics("linespace") + 6
+        for key, label in tabs:
+            tw = small.measure(L.tr(label)) + 18
+            drawn.append(("tab", key, x, y + 2, tw, th, label, key == shown, small))
+            zones["tab:" + key] = (x, y + 2, x + tw, y + 2 + th)
+            x += tw + 2
+        drawn.append(("rule", y + 2 + th))
+        return y + th + 6
+
+    def lay(self, items, w, y, drawn, zones, tips):
+        """Lay `items` (build()'s kinds) out in a column `w` wide, from `y` down: into `drawn` (what paint_items
+        draws), `zones` and `tips`. Returns where they end."""
+        t = self.text_size()
         fonts = {"": self.font(t), "bold": self.font(t, True), "small": self.font(t - 1)}
         row_font, small, tiny = self.font(t, True), fonts["small"], self.font(max(6, t - 2))
-        drawn, zones, tips, y = [], {}, {}, PAD // 2
 
-        def lines(text, color, x, style):
+        def lines(text, color, x, style, right=0):
             nonlocal y
             font = fonts.get(style, fonts[""])
             if isinstance(text, (list, tuple)):
-                for runs in wrap_runs(text, font.measure, w - x - PAD):
+                for runs in wrap_runs(text, font.measure, w - x - PAD - right):
                     drawn.append(("runs", x, y, runs, font))
                     y += font.metrics("linespace")
             else:
-                for ln in wrap(text, font.measure, w - x - PAD):
+                for ln in wrap(L.tr(text), font.measure, w - x - PAD - right):
                     drawn.append(("text", x, y, ln, color, font))
                     y += font.metrics("linespace")
 
-        tabs = self.tabs()
-        if tabs:
-            shown, x, th = self.shown_tab(), PAD, small.metrics("linespace") + 6
-            for key, label in tabs:
-                tw = small.measure(label) + 18
-                drawn.append(("tab", key, x, y + 2, tw, th, label, key == shown, small))
-                zones["tab:" + key] = (x, y + 2, x + tw, y + 2 + th)
-                x += tw + 2
-            drawn.append(("rule", y + 2 + th))
-            y += th + 6
-        for item in self.build():
+        for item in items:
             kind = item[0]
             if kind == "row":
                 _, key, text, right, opened, tag, *image = item
@@ -265,7 +287,7 @@ class Panel(Floating):
                 x = PAD + indent
                 top = y
                 drawn.append(("text", x, y, label, COLORS["faint"], small))
-                lines(text, color, x + small.measure(KV_LABELS) + 8, "small")
+                lines(text, color, x + max(small.measure(L.tr(t_)) for t_ in (KV_LABELS, label)) + 8, "small")
                 y = max(y, top + small.metrics("linespace"))
             elif kind == "icons":
                 _, icons, indent = item
@@ -298,25 +320,79 @@ class Panel(Floating):
                 drawn.append(("link", key, PAD, y, text, small))
                 zones[key] = (PAD, y, PAD + small.measure(text), y + small.metrics("linespace"))
                 y += small.metrics("linespace") + 2
+            elif kind == "stepline":
+                _, key, badge, text, tag, state = item
+                d = fonts[""].metrics("linespace") + 1
+                x, tag_w, top = PAD + 2, small.measure(L.tr(tag)) + 10 if tag else 0, y
+                font = fonts["bold"] if state in ("now", "lit") else fonts[""]
+                said = wrap(text, font.measure, w - x - d - 7 - PAD - tag_w)
+                line = font.metrics("linespace")
+                h = max(d + 3, len(said) * line + 6)
+                drawn.append(("stepline", key, top, h, d, badge, said, tag, state, font, small, tiny, w))
+                zones[key] = (2, top, w - 2, top + h)
+                y += h
+            elif kind == "card":
+                _, key, text, note, lit = item
+                font = fonts["bold"] if lit else fonts[""]
+                said = wrap(text, font.measure, w - 2 * PAD - 16)
+                h = len(said) * font.metrics("linespace") + small.metrics("linespace") + 10
+                drawn.append(("card", key, y, h, said, note, lit, font, small, w))
+                zones[key] = (PAD, y, w - PAD, y + h)
+                y += h + 4
+            elif kind == "tokens":
+                _, label, tokens, indent, state = item
+                y = self._lay_tokens(label, tokens, PAD + indent, state, w, y, drawn, small)
             elif kind == "gap":
                 y += item[1]
-        y += PAD // 2
-        self.full_h = y
-        room = self.room()
-        self.scroll_max = max(0, y - room) if room else 0
+        return y
+
+    @staticmethod
+    def _lay_tokens(label, tokens, x0, state, w, y, drawn, font):
+        """One row of a step ("Wave 2": 4 Nyarlathotep, 16 Will O'Wisp): its label, and beside it each picture
+        with its words, as many to a line as fit. `state`: "done", "now" (framed) or None."""
+        line = font.metrics("linespace")
+        high = max([line + 2] + [image.height() + 2 for image, _ in tokens if image is not None])
+        column = max(font.measure("Pack mix 1"), font.measure("✓ " + L.tr("Wave 1"))) + 8
+        left, right = x0 + min(column, (w - x0) // 3), w - PAD
+        top, spot, low = y, len(drawn), y
+        for ln in wrap(("✓ " if state == "done" else "") + L.tr(label), font.measure, left - x0 - 6):
+            drawn.append(("text", x0, low + (high - line) // 2, ln,
+                          COLORS[{"done": "ready", "now": "low"}.get(state, "head")], font))
+            low += line
+        x = left
+        for image, words in tokens:
+            pic = image.width() + 4 if image is not None else 0
+            if x > left and x + pic + sum(font.measure(text) for text, _ in words) > right:
+                x, y = left, y + high
+            if image is not None:
+                drawn.append(("image", x, y + (high - image.height()) // 2, image))
+            said = wrap_runs(words, font.measure, right - x - pic)
+            for n, runs in enumerate(said):
+                y += line if n else 0
+                drawn.append(("runs", x + pic, y + (high - line) // 2, runs, font))
+            end = said[-1][-1] if said[-1] else (0, "", "")
+            x = right if len(said) > 1 else x + pic + end[0] + font.measure(end[1]) + 12
+        y = max(y + high, low + high - line)
+        if state == "now":
+            drawn.insert(spot, ("frame", x0 - 4, top, right, y))
+        return y + 1
+
+    def cut(self, drawn, zones, w, full, room):
+        """A column `w` wide and `full` high in a room `room` high (None: no limit): scrolled if it has to be.
+        Returns (what to draw, the zones, its height)."""
+        self.full_h = full
+        self.scroll_max = max(0, full - room) if room else 0
         self.scroll = max(0, min(self.scroll, self.scroll_max))
-        if self.scroll_max:                    # cut at the game's bottom: moved up by what's scrolled
-            h = room
-            drawn = [("shift", -self.scroll)] + drawn
-            zones = {k: (x0, y0 - self.scroll, x1, y1 - self.scroll) for k, (x0, y0, x1, y1) in zones.items()
-                     if y1 - self.scroll > 0 and y0 - self.scroll < h}
-            zones = {k: (min(x0, w - SCROLL_W - 2), max(0, y0), min(x1, w - SCROLL_W - 2), min(h, y1))
-                     for k, (x0, y0, x1, y1) in zones.items()}
-            zones["scrollbar"] = (w - SCROLL_W - 2, 0, w, h)
-            zones["body"] = (0, 0, w, h)       # (last: the wheel works anywhere over it)
-            y = h
-        self.drawn, self.row_zones, self.tips = drawn, zones, tips
-        return w, y
+        if not self.scroll_max:
+            return drawn, zones, full
+        h = room                               # cut at the game's bottom: moved up by what's scrolled
+        zones = {k: (x0, y0 - self.scroll, x1, y1 - self.scroll) for k, (x0, y0, x1, y1) in zones.items()
+                 if y1 - self.scroll > 0 and y0 - self.scroll < h}
+        zones = {k: (min(x0, w - SCROLL_W - 2), max(0, y0), min(x1, w - SCROLL_W - 2), min(h, y1))
+                 for k, (x0, y0, x1, y1) in zones.items()}
+        zones["scrollbar"] = (w - SCROLL_W - 2, 0, w, h)
+        zones["body"] = (0, 0, w, h)           # (last: the wheel works anywhere over it)
+        return [("shift", -self.scroll)] + drawn, zones, h
 
     def room(self):
         """The body's height at most: down to the bottom of the game window (None: no limit known)."""
@@ -342,9 +418,10 @@ class Panel(Floating):
     def press(self, e):
         if self.zone_here(e.x, e.y) == "scrollbar":
             self.drag = None
-            h = self.row_zones["scrollbar"][3]
+            _, y0, _, y1 = self.row_zones["scrollbar"]
+            h = y1 - y0
             top, bottom = self.scroll_thumb(h)
-            y = e.y - HEAD_H
+            y = e.y - HEAD_H - y0
             if top <= y < bottom:
                 self.scroll_drag = (e.y, self.scroll)
             else:                               # above or below the thumb: a page up or down
@@ -356,7 +433,8 @@ class Panel(Floating):
     def _drag_move(self, e):
         if self.scroll_drag is not None:
             y0, scroll0 = self.scroll_drag
-            h = self.row_zones.get("scrollbar", (0, 0, 0, 1))[3]
+            _, y1, _, y2 = self.row_zones.get("scrollbar", (0, 0, 0, 1))
+            h = y2 - y1
             top, bottom = self.scroll_thumb(h)
             per_pixel = self.scroll_max / max(1, h - (bottom - top))
             self.scroll = max(0, min(self.scroll_max, round(scroll0 + (e.y - y0) * per_pixel)))
@@ -375,17 +453,24 @@ class Panel(Floating):
             return
         if not self.overlay.unlocked:          # (unlocked: the dashed frame for dragging is its edge)
             c.create_rectangle(0, 0, w - 1, h - 1, fill=COLORS["bg"], outline=COLORS["border"])
+        self.paint_items(c, self.drawn, w, h)
+        self.paint_scrollbar(c, w, h)
+
+    def paint_items(self, c, drawn, w, h):
+        """Draw what lay() and cut() made, into the column `w` x `h` at (0, 0) of `c`."""
         t = self.text_size()
         row_font, tag_font, small = self.font(t, True), self.font(t - 2, True), self.font(t - 1)
         right_edge = w - (SCROLL_W + 2 if self.scroll_max else 0)
         dy = 0
-        for item in self.drawn:
+        for item in drawn:
             kind = item[0]
             if kind == "shift":
                 dy = item[1]
                 continue
             if dy:
                 item = moved(item, dy)
+                if not -OUT_OF_SIGHT < item[Y_AT.get(kind, 0)] < h:
+                    continue
             if kind == "row":
                 _, key, y, rh, text, right, opened, tag, image = item
                 if y + rh < 0 or y > h:
@@ -451,16 +536,50 @@ class Panel(Floating):
                 _, x, y, n = item
                 c.create_oval(x - 8, y - 8, x + 8, y + 8, fill=MARK, outline="#000000")
                 c.create_text(x, y, text=n, fill="#000000", font=self.font(8, True))
+            elif kind == "stepline":
+                self._paint_step(c, item)
+            elif kind == "card":
+                _, key, y, ch, said, note, lit, font, small_, cw = item
+                c.create_rectangle(PAD, y, cw - PAD, y + ch, fill=LIT_BG if lit else HOVER_BG if self.hover == key else
+                                   COLORS["bg"], outline=LIT if lit else COLORS["border"])
+                for n, ln in enumerate(said):
+                    c.create_text(PAD + 8, y + 4 + n * font.metrics("linespace"), text=ln, fill=COLORS["text"], font=font,
+                                  anchor="nw")
+                c.create_text(cw - PAD - 8, y + ch - 3, text=note, fill=COLORS["head"], font=small_, anchor="se")
+            elif kind == "frame":
+                _, x, y, x1, y1 = item
+                c.create_rectangle(x, y, x1, y1 + dy, fill=HOVER_BG, outline=LIT)
             elif kind == "link":
                 _, key, x, y, text, font = item
                 c.create_text(x, y, text=text, fill=COLORS["text"] if self.hover == key else COLORS["faint"],
                               font=font, anchor="nw")
+
+    def paint_scrollbar(self, c, w, h):
         if self.scroll_max:
             top, bottom = self.scroll_thumb(h)
             x = w - SCROLL_W - 1
             c.create_rectangle(x, 1, x + SCROLL_W - 1, h - 1, fill=COLORS["bar_bg"], outline="")
             c.create_rectangle(x, top + 1, x + SCROLL_W - 1, bottom - 1, outline="",
                                fill=COLORS["text"] if self.hover == "scrollbar" or self.scroll_drag else COLORS["faint"])
+
+    def _paint_step(self, c, item):
+        """A step's line: its number in a circle (✓ done, + optional), its title, and a note on the right."""
+        _, key, y, h, d, badge, said, tag, state, font, small, tiny, w = item
+        if state in ("now", "lit"):
+            c.create_rectangle(2, y, w - 2, y + h, fill=LIT_BG, outline="")
+        elif self.hover == key:
+            c.create_rectangle(2, y, w - 2, y + h, fill=HOVER_BG, outline="")
+        x, line = PAD + 2, font.metrics("linespace")
+        top = y + 3 + (line - d) / 2
+        fill, ink = {"done": (COLORS["ready"], "#06281a"), "now": (NOW, "#2a1800")}.get(state, (STEP_BG, STEP_FG))
+        c.create_oval(x, top, x + d, top + d, fill=fill, outline="")
+        c.create_text(x + d / 2, top + d / 2, text="✓" if state == "done" else badge, fill=ink, font=tiny)
+        color = COLORS["text"] if state in ("now", "lit") or self.hover == key else \
+            COLORS["faint"] if state == "done" else COLORS["head"]
+        for n, ln in enumerate(said):
+            c.create_text(x + d + 7, y + 3 + n * line, text=ln, fill=color, font=font, anchor="nw")
+        if tag:
+            c.create_text(w - PAD, y + 3 + line / 2, text=tag, fill=COLORS["faint"], font=small, anchor="e")
 
     def note(self):
         """The cursor on a picture: its tip (the item's name and chance), by the cursor."""
@@ -481,8 +600,12 @@ class Panel(Floating):
         if share:                     # pulsing: the header fades to gold and back
             c.create_rectangle(0, 0, w - 1, HEAD_H, fill=mix(COLORS["bg"], PULSE, share * 0.18),
                                outline=mix(COLORS["border"], PULSE, share), width=2)
-        c.create_text(left, HEAD_H // 2 + 1, text=self.fit(name, self.head_font(), room), anchor="w",
+        c.create_text(left, HEAD_H // 2 + 1, text=self.fit_head(name, room), anchor="w",
                       fill=mix(COLORS["head"], PULSE, share) if share else COLORS["head"], font=self.head_font())
+
+    def fit_head(self, name, room):
+        """The header's text `name`, cut to `room` pixels."""
+        return self.fit(name, self.head_font(), room)
 
     def paint_buttons(self, c, w):
         x = w - 3
@@ -491,12 +614,14 @@ class Panel(Floating):
             y = (HEAD_H - BUTTON) // 2 + 1
             self.zones[name] = (x, y, x + BUTTON, y + BUTTON)
             c.create_rectangle(x, y, x + BUTTON - 1, y + BUTTON - 1, fill=COLORS["bg"], outline="")
+            color = COLORS["text"] if self.hover == name else COLORS["head"]
             if name == "gear":
                 c.create_text(x + BUTTON // 2, y + BUTTON // 2, text=symbol, font=("Segoe UI Symbol", 11),
                               fill=T.ACCENT_HI if self.button_colors("gear", self.kind) else COLORS["head"])
+            elif callable(symbol):
+                symbol(c, x, y, color)
             else:
-                c.create_text(x + BUTTON // 2, y + BUTTON // 2, text=symbol, font=("Segoe UI", 11, "bold"),
-                              fill=COLORS["text"] if self.hover == name else COLORS["head"])
+                c.create_text(x + BUTTON // 2, y + BUTTON // 2, text=symbol, font=("Segoe UI", 11, "bold"), fill=color)
             x -= 2
         if not self.folded:
             for name, (x0, y0, x1, y1) in self.row_zones.items():
@@ -527,7 +652,7 @@ class Panel(Floating):
 
 # Where each kind of drawn item keeps its y (to move it up by what's scrolled).
 Y_AT = {"row": 2, "tab": 3, "rule": 1, "text": 2, "runs": 2, "step": 2, "icon": 2, "bar": 2, "image": 2,
-        "mark": 2, "link": 3}
+        "mark": 2, "link": 3, "stepline": 2, "card": 2, "frame": 2}
 
 
 def moved(item, dy):

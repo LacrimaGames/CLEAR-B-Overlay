@@ -42,12 +42,16 @@ user32.GetMessageW.argtypes = [ctypes.POINTER(W.MSG), W.HWND, W.UINT, W.UINT]
 user32.TranslateMessage.argtypes = [ctypes.POINTER(W.MSG)]
 user32.DispatchMessageW.argtypes = [ctypes.POINTER(W.MSG)]
 user32.DestroyWindow.argtypes = [W.HWND]
+user32.UnregisterClassW.argtypes = [W.LPCWSTR, W.HINSTANCE]
+user32.SetTimer.argtypes = [W.HWND, ctypes.c_size_t, W.UINT, W.LPVOID]
+user32.KillTimer.argtypes = [W.HWND, ctypes.c_size_t]
 user32.FindWindowW.restype = W.HWND
 user32.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]
 
 WM_APP, WM_NULL, WM_CLOSE, WM_DESTROY = 0x8000, 0x0000, 0x0010, 0x0002
-WM_LBUTTONUP, WM_RBUTTONUP = 0x0202, 0x0205
-NIM_ADD, NIM_DELETE = 0, 2
+WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER = 0x0202, 0x0205, 0x0113
+NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
+AGAIN_MS, AGAIN_MOST = 2000, 30      # Windows did not take the icon (it is busy, as right after the PC starts)
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
 MF_STRING, MF_SEPARATOR = 0x0, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
@@ -89,6 +93,7 @@ class Tray:
         self.overlays_on = True              # what the menu says (Hide / Show the overlays)
         self.hwnd = None
         self.shown = False
+        self._again = 0                      # how often adding the icon was tried again
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name="tray", daemon=True)
         self._thread.start()
@@ -118,10 +123,25 @@ class Tray:
         while self.hwnd and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+        user32.UnregisterClassW(CLASS_NAME, kernel32.GetModuleHandleW(None))     # (its messages came to this icon)
 
     def _add(self):
-        self.shown = bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(self.data)))
-        if not self.shown:
+        """Add the icon. If Windows does not take it, it is tried again (WM_TIMER) for about a minute."""
+        icon = ctypes.byref(self.data)
+        # (Windows can say no although the icon is there, when it answers too late: then it can be changed.)
+        self.shown = bool(shell32.Shell_NotifyIconW(NIM_ADD, icon) or shell32.Shell_NotifyIconW(NIM_MODIFY, icon))
+        if self.shown:
+            user32.KillTimer(self.hwnd, 1)
+            if self._again:
+                log.info("the tray icon is there after %s more tries", self._again)
+            self._again = 0
+        elif self._again < AGAIN_MOST:
+            if not self._again:
+                log.warning("Windows did not take the tray icon: trying again")
+            self._again += 1
+            user32.SetTimer(self.hwnd, 1, AGAIN_MS, None)
+        else:
+            user32.KillTimer(self.hwnd, 1)
             log.warning("can't add the tray icon")
 
     def _wndproc(self, hwnd, msg, wparam, lparam):
@@ -137,6 +157,10 @@ class Tray:
                 self.events.put("open")
                 return 0
             if msg == getattr(self, "taskbar_created", None):  # Explorer restarted: add it again
+                self._again = 0
+                self._add()
+                return 0
+            if msg == WM_TIMER:
                 self._add()
                 return 0
             if msg == WM_CLOSE:

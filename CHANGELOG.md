@@ -3,62 +3,83 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0 the program isn't
 publicly released yet, and anything may still change.
 
-## Unreleased
+## 1.23.0
 
-- **Game Clock**: the time in the game, the Moon and the server's time (GMT+9) on the game's own
-  compass window (Overlays, **Game Clock**; on). Three styles, each with a preview to click: a
-  card under the compass, as wide as it is, with how long until the next Full Moon and New Moon (the
-  default), a strip under it with the time of the next Full Moon, or in its title bar (its small button
-  stays free). It follows the
-  compass, hides with it and lets every click through. It is a plugin of its own (Plugins), on if you
-  have Combat Overlays on.
-- **Teleport Window** (Tools, Teleporter): every destination at once in a large window that opens
-  with the game's destination list, so using your Ariadne's Thread or the Ariadne skill opens it; a
-  click on a place warps there. Three styles, with a preview of your own destinations: *Groups with large pictures*, *All destinations at once* and *Favourites first*. It has a search box, a ★ on each place to
-  keep it as a favourite, a size, and an × that leaves the game's list open.
-- **The teleport hotbar and its groups are gone**: the window replaces them. The places you had on the
-  bar are your favourites, in the same order, and Ctrl+F1 to F12 still warp to the first twelve.
-- **Bag and Supplies** and **Death Recap** have tabs of their own on the Overlays tab, each with a
-  preview, and their sizes; they were on General. Each is a plugin of its own too: on if you have the one
-  it was part of (Combat Overlays, Combat Alerts) on. The Overlays tab's row of tabs wraps onto a second
-  line where the window is too narrow.
-- **Fixed: a character's overlays could freeze until a restart.** Alt+F4 with the mouse pointer on an
-  overlay's button closed that overlay for good, and those after it stopped updating. Overlays can't be
-  closed that way any more, and one that fails never stops the others.
-- **Fixed: a warp could scroll the list row by row** when you had opened the game's destination list
-  yourself: a list that was open behind our teleport window ignores the mouse wheel until it is clicked.
-  The app now clicks its scroll arrow once, then uses the wheel. If the wheel still does nothing, it clicks
-  the arrow a few times quickly instead of waiting after every click.
-- **Fixed: a warp from the teleport window could wait until you moved the mouse**: the game now gets the
-  front back as soon as you let go of the mouse button.
-- **Fixed: the window that asks which plugins to use** could be taller than a small laptop's screen, with
-  its buttons out of reach. The list of plugins scrolls there now.
-- **Fixed: "Low on supplies"** (the banner on entering a dungeon) didn't show with Combat Alerts off.
-- **Your gear's Digitalize Duration** can't be typed in any more (Overlays, General): the panel reads it
-  from what you wear.
-- **Clearer wording**: about 630 more texts reworded, so that buttons say what they do and messages say what
-  happened and what to do next. Every feature, button and tab name is written the same way everywhere.
-  Some have new names, with the same settings and values: the tool *Fusion* is *Fusion Helper*, *Create
-  quick set* is *Save as New Set*, *Stop once it has spent* is *Spending limit per run*, *Find stall with
-  best price* is *Find Cheapest Stall*, *Open an issue* is *Report a Bug*, and *Mouse* (Overlays, General)
-  is *Move overlays*. "Hover over" everywhere the app said "point at".
-- **Fixed: the app's memory grew by megabytes an hour** while something on an overlay blinked (a
-  low durability warning, a missing or nearly expired buff). The overlays' drawings reuse their
-  parts, because Tk never gives back the memory of a deleted one; but they did so by their place
-  in the drawing, so a line that blinked had everything after it made anew. They are now matched
-  by kind, and none is deleted. The tools' previews reuse theirs too.
-- **Fixed: the overlays stood still for about half a second, about every 30 seconds**, while a game
-  window you hadn't opened yet (Disassembly, say) was looked for. That search now runs beside the
-  overlays, and every 5 minutes; a window you open is still found within seconds.
-- **Callouts for one location** (Tools, Callouts, **Only in**): a dungeon from the list, a zone's name,
-  or *Anywhere*; **Where I Am Now** fills in the place you're in. The built-in callouts are now for
-  Inside Abaddon only, so a normal Baphomet elsewhere isn't called out any more; yours keep every
-  other change you made to them, and your own stay on *Anywhere*. Where no callout is for the place
-  you're in, the enemies around you aren't read for them. *Seen Lately* fills while its page is
-  open, or where a callout is on.
-- **Less reading**: the callouts and the death recap share one reading of the enemies around you,
-  and with none around, the death recap looks for them once a second instead of five times.
-- **Death Recap**: your last 5 seconds instead of 15.
+- **Dungeon Guide with maps** (Tools → **Dungeon Guide**): the guide now shows a map of the floor with your position
+  and the enemies that are still alive. In 85 dungeons, a list of steps follows you automatically: it knows which
+  route you entered, which rooms you have cleared, and which wave you are fighting. Select a step to see its locations
+  on the map, or select another floor or route. In the header, select the four arrows for the large guide, the small
+  screen for the small guide, or **–** for the header only. **Open the guide as** sets how it opens (the default is
+  *Header only*). The steps and most maps come from BABEL by Rubito, used with permission. They are written for the
+  public server, so some details may differ in the game. The maps of 42 more floors are made from the game's own
+  files. A few rooms have no map.
+- **More dungeons in the Dungeon Guide**: it now also opens on the numbered floors of Denshi Kairo, Nakano Boundless
+  Domain, Logic Space, and Expert Logic Space, in both Old Tokyo Metro dungeons, on Virtual Beach, on the second floor
+  of Shinjuku Docks, and in Egg Space. The floors named Satan show the guide for End of Days - Ichigaya, and the towers
+  of TMG Building (False) show their own guide. In a dungeon without a guide, the map opens as soon as enemies are near
+  you. The rooms that the game calls "???" are now shown as Mound of Masakado.
+- **Enemy Tracker** (Overlays → **Enemy Tracker**): a new plugin that shows how many enemies are left in your dungeon
+  room, which wave it is, and what opens the door, even if the game does not show the enemies on low graphics settings.
+  The **Room Map** shows where they are, and an arrow points to the nearest one when it is out of view. Optional
+  enemies are marked, so you know when you can move on. Allies such as Susano-o in Mound of Masakado are not counted.
+- **Target Marker** (Overlays → **Target Marker**): a new plugin that marks your target in-game so you can see it in a
+  crowd or behind damage numbers. Choose one of three styles (*Ring and arrow*, *Corners*, or *Nameplate*), a colour,
+  and a size. When your target is out of view, an arrow at the edge of the game window points to it. With Skill Range
+  or Skill Colours, skills can also appear under your target.
+- **Skill Range** (Overlays → **Skill Range**): a new plugin that marks skills that cannot reach your target. A dark
+  red cover shows how much closer you need to be. It works on the game's skill bar and on the Rotation Bar, also while
+  you run. Your demon's skills are measured from your demon. Rolling Guard is not marked, because it dashes to your
+  target.
+- **Skill Colours** (Overlays → **Skill Colours**): a new plugin that colours your skills by how your target reacts to
+  them: green for weak, yellow for resist, blue for null or absorb, and red for reflect. Skills without a colour do
+  normal damage. Choose one of three styles and your own colours.
+- **Game Clock** (Overlays → **Game Clock**): a new plugin that shows the in-game time, the moon phase, and the server
+  time (GMT+9) on the game's compass. Choose one of three styles. The card also shows the time until the next Full Moon
+  and New Moon.
+- **Teleport Window** (Tools → **Teleporter**): your Ariadne's Thread or Ariadne skill now opens one large window with
+  every destination. Select a destination to warp there. The window has a search box, favourites (★), three styles, and
+  a size setting. It replaces the teleport hotbar and its groups. The destinations you had on the hotbar are
+  now your favourites, and Ctrl+F1 to Ctrl+F12 still warp to the first twelve.
+- **Callouts for one location** (Tools → **Callouts**): limit a callout to one dungeon or zone with **Only in**, or
+  choose *Anywhere*. **Where I Am Now** fills in your current location. The built-in callouts now play only in Inside
+  Abaddon, so a regular Baphomet elsewhere no longer triggers one.
+- **Entries in the Run Log**: if you enter a dungeon several times during one run, the Run Log now shows how many times
+  you entered and how long each entry took on average, for example *20 entries, 38 s each*.
+- **New tabs and plugins**: Bag and Supplies and Death Recap now have their own tab with a preview and size settings,
+  and they are separate plugins. Each new plugin is turned on if you already use the plugin that it belongs with, for
+  example Combat Overlays for the Target Marker.
+- **Death Recap** now shows the last 5 seconds instead of 15.
+- **Digitalize Duration** is now read from the gear you wear. You no longer enter it yourself.
+- **Clearer wording**: more than 700 texts now say what a button does, what happened, and what to do next. Features,
+  buttons, and tabs have the same name everywhere. Some have a new name: *Fusion* is now *Fusion Helper*, *Create quick
+  set* is *Save as New Set*, *Stop once it has spent* is *Spending limit per run*, *Find stall with best price* is *Find
+  Cheapest Stall*, *Open an issue* is *Report a Bug*, and *Mouse* (Overlays → General) is *Move overlays*.
+- **Faster start**: each overlay appears as soon as its own data is loaded. A small note names what is still loading.
+- **Less work for your PC**: the app reads the game less often and only draws what has changed.
+- **Fixed: overlays could freeze until a restart.** Pressing Alt+F4 with the mouse on an overlay button closed that
+  overlay and stopped others. Overlays can no longer be closed this way.
+- **Fixed: overlays paused for about half a second** every 30 seconds.
+- **Fixed: the app used more and more memory** while an overlay was blinking.
+- **Fixed: a warp could scroll the destination list row by row**, or wait until you moved the mouse. Warps now start
+  immediately.
+- **Fixed: a teleport hotkey used by another program** did nothing. The list of favourites now shows such a hotkey in
+  orange.
+- **Fixed: the Dungeon Guide opened only for your first run** if you entered the same dungeon again within five minutes.
+  It now opens every time you enter.
+- **Fixed: some rooms were not recognised as part of their dungeon**, for example in Home II. The Dungeon Guide and
+  callouts for one location now work in every room.
+- **Fixed: a party member's death was announced while the Party Overlay was turned off.** The banner and the sound now
+  require **Enable the Party Overlay** (Overlays → **Party Frames**). These alerts now belong to the Combat
+  Overlays plugin, and the banner is now also translated into Spanish and Portuguese.
+- **Fixed: the "Low on supplies" banner** did not appear while Combat Alerts was turned off.
+- **Fixed: Pressers that you make yourself** were counted as loot in the Run Log.
+- **Fixed: the progress bar of Auto Mixing** did not follow the game window.
+- **Fixed: windows and texts that did not fit** on small screens. The plugin window now scrolls, and long texts and rows
+  of buttons continue on the next line.
+- **Fixed: the window for a new version** showed only the first part of long release notes and broke lines in the middle
+  of a sentence. It now shows the full notes.
+- **Fixed: the icon in the system tray could be missing** if Windows was busy when the app started. The app now keeps
+  trying for about a minute.
 
 ## 1.22.0
 

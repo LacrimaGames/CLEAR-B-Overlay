@@ -2,8 +2,8 @@
 
 Overlays for the *Shin Megami Tensei: IMAGINE* client on private servers: your buffs, a
 rotation bar, a target frame that shows what your target is casting, party frames and your
-gear's durability over the game; a Dungeon Guide when you enter a dungeon, a Quest Tracker,
-Digitalize Info, callouts for dangerous casts and a focus target, a death recap; a dashboard for each of your
+gear's durability over the game; a Dungeon Guide with maps that follows you, the number of enemies left
+in your room, a Quest Tracker, Digitalize Info, callouts for dangerous casts and a focus target, a death recap; a dashboard for each of your
 characters, with its demon; a Repair All button, Auto mixing, a teleport window, bazaar prices with a
 wishlist, a Run Log, a Fusion Helper and an Item Lookup. One window for all your open clients.
 
@@ -16,7 +16,7 @@ The [guide](GUIDE.md) explains every setting in detail.
 - [Buffs](#buffs)
 - [Hotkeys](#hotkeys)
 - [Overlays](#overlays): [buff list](#buff-list), [rotation bar](#rotation-bar),
-  [target frame](#target-frame), [party frames](#party-frames),
+  [target frame](#target-frame), [target marker](#target-marker), [party frames](#party-frames),
   [death recap and bag space](#death-recap-and-bag-space)
 - [Repair](#repair)
 - [Auto mixing](#auto-mixing)
@@ -153,6 +153,31 @@ at about 30 times a second, so even a short one shows from its start.
 
 <img src="docs/images/overlay-target-cast.png" alt="The target frame with an enemy casting Ice Breath at you">
 
+### Target Marker
+
+<img src="docs/images/overlay-target-marker.png" alt="The Target Marker's three styles on a demon in a crowd">
+
+Marks your target in-game so you can see it in a crowd or behind damage numbers. Choose one of three styles: a
+**ring** at its feet with an arrow over its head, **corners** around it, or a **nameplate** with its distance and HP.
+When your target is out of view, an arrow at the edge of the game window points to it. You can also choose a colour and
+a size. The marker appears on enemies only and does not block your clicks. With Skill Range or Skill Colours, skills
+can also appear under your target. This is a separate plugin.
+
+### Skill Range
+
+Marks skills that cannot reach your target. A dark red cover shows how much closer you need to be. It works on the
+game's skill bar and on the skills you track on the Rotation Bar. Your demon's skills are measured from your demon. The
+app uses the same rule as the game: it includes the size of the demon and the range that Extended Scope adds. It also
+takes your running speed into account. Rolling Guard is not marked, because it dashes to your target. You can turn off
+each part. This is a separate plugin.
+
+### Skill Colours
+
+Colours your skills by how your target reacts to them: green for weak, yellow for resist, blue for null or absorb, and
+red for reflect. Skills without a colour do normal damage. The colours appear on the game's skill bar, on your demon's
+skills, on the Rotation Bar, and on the skills under your target. Choose one of three styles and your own colours. This
+is a separate plugin.
+
 ### Party Frames
 
 <img src="docs/images/overlay-party-frames.png" alt="The party frames">
@@ -182,7 +207,7 @@ it with how long until the next Full Moon and New Moon, as a strip under it, or 
   items...) and how many to carry; a badge lists what's short, and entering a dungeon with too
   few shows a banner.
 - **A party member died**: their party frame pulses red with *DOWN*, a banner says who, and a
-  ping plays once per death. For healers and supports.
+  ping plays once per death. For healers and supports. It requires the Party Overlay.
 
 ## Repair
 
@@ -294,7 +319,8 @@ about two seconds.
 
 - **Run Log**: what each dungeon run or farming session brings in: the Macca, every drop at its
   usual bazaar price, the XP and the total per hour, in a small overlay while it runs, a summary
-  when it ends, and a log with this week's totals.
+  when it ends, and a log with this week's totals. If you enter the same dungeon several times in one run, it
+  also shows how many times you entered and how long each entry took on average.
 - **Fusion Helper** (Tools): search a demon for every pair that fuses into it, your own
   pairs in green (from your COMP), or see what your demons make together; in the app, and over
   the game with Ctrl+J (once hotkeys are on). The rules come from MegaTen Player Tools (BABEL).
@@ -308,16 +334,23 @@ about two seconds.
 
 ## Dungeon Guide and Quest Tracker
 
-- **Dungeon Guide**: when you enter a dungeon, a guide opens over the game: its mechanics step
-  by step, each boss and enemy with its picture and affinities in colour, the drops with their
-  chances, route pictures players made, and your own guide if you made one (Tools, Dungeon
-  Guide: a route, a map with the steps on it, the bosses and the loot, floor by floor; Import and
-  Export to share one). It goes away when you leave the dungeon.
+- **Dungeon Guide**: opens in-game when you enter a dungeon and closes when you leave it. At first, only its header
+  shows: select the four arrows in it to open the large guide, or the small screen to open the small guide, or choose
+  in the settings how it opens. It shows a map of the
+  floor with your position and the enemies that are still alive. In 85 dungeons, it also shows the locations of
+  the current step on the map, and a list of steps that follows you automatically. The small guide
+  shows only your room and the current step. The other tabs
+  list each boss and enemy with its affinities, the drops with their chances, route pictures that players made,
+  and your own notes. Create your own guide under Tools, Dungeon Guide, floor by floor, and share it with Import
+  and Export.
+- **Enemy Tracker**: helps you find enemies that the game does not show on low graphics settings: how many are still
+  alive in your dungeon room, which wave it is, and which door opens when the room is clear. A small map shows where they are, and an arrow points to the last ones. Allies who fight
+  on your side are not counted.
 - **Quest Tracker**: your quests in progress over the game, those with something to do where
   you are first. Click one for its current step: your kill counts, who to talk to and where,
   the answers to pick.
 
-Both read only where you are and which quests you have; they never click anything.
+They only read where you are, which enemies are near you, and which quests you have. They never click anything.
 
 ## Digitalize Info
 
@@ -389,7 +422,7 @@ Also *Club Horai*, *Church of the Messiah*, *Gaian Temple* and *Protopia* (no pi
 ## Plugins
 
 Use only what you need: the Plugins tab turns each group of features on or off (Combat Overlays,
-Bag and Supplies, Combat Alerts, Death Recap, Game Clock, Bazaar Checker, Gear Maintainer, Item Lookup, Dungeon Guide, Quest Tracker, Run
+Target Marker, Skill Range, Skill Colours, Enemy Tracker, Bag and Supplies, Combat Alerts, Death Recap, Game Clock, Bazaar Checker, Gear Maintainer, Item Lookup, Dungeon Guide, Quest Tracker, Run
 Log, Teleporter, Auto Mixing, Material Tank, Fusion Helper, Digitalize Info). One that's off has
 no tab, no hotkeys and reads nothing from the game; its settings are kept for when you turn it on
 again. The Dashboard, Settings, Hotkeys, item protection, languages and updates are always on.
@@ -513,7 +546,10 @@ Code layout:
 | `imagine_overlay/safety.py` | what the program may do in the game (never drop, never sell) |
 | `imagine_overlay/debug.py`, `debug_wizard.py` | the debug log: its zip, and the window that makes it |
 | `imagine_overlay/buffs/` | status table, buff list and rotation bar, presets and classes, picker, icons, sounds |
-| `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames |
+| `imagine_overlay/overlays/` | the base of the floating overlays; target and party frames; the Target Marker (`marker.py`); Skill Range and Skill Colours (`skill_range.py`); Enemy Tracker (`enemies_left.py`) |
+| `imagine_overlay/reach.py` | which of your skills reach your target: the game's own rule, and what is on its skill bar |
+| `imagine_overlay/rooms.py` | the enemies in your dungeon room, its waves, and what opens its door |
+| `imagine_overlay/guides/` | the Dungeon Guide: its window, BABEL's maps and steps, and your own guides |
 | `imagine_overlay/repair/` | Repair All: the bot, its button, and repair kits |
 | `imagine_overlay/mixer/` | Auto mixing: the mixing itself, and its tab |
 | `imagine_overlay/teleport/` | the Teleporter: the destinations and their pictures, the warp, the window and its tab |
@@ -536,11 +572,13 @@ Versions follow [Semantic Versioning](https://semver.org); see [CHANGELOG.md](CH
 [MIT](LICENSE). CLEAR-B Overlay uses IMAGINATION's bot bundle at run time from IMAGINATION's own
 install (IMAGINATION is also MIT-licensed); it doesn't include or redistribute it.
 
-The Dungeon Guide's dungeon data (mechanics, enemies, affinities, drops) and the Quest Tracker's quest steps
+The Dungeon Guide's dungeon data (maps, steps, mechanics, enemies, affinities, drops), the rooms and waves of
+Enemy Tracker, and the Quest Tracker's quest steps
 (and the Item Lookup's tarot and soul stone effects)
 come from [BABEL (MegaTen Player Tools)](https://github.com/carlosrijo/megaten-player-tools) by Rubito,
 used with their permission under the MIT licence ([assets/megaten/LICENSE.txt](assets/megaten/LICENSE.txt));
-the quest reading is ported from it too.
+the quest reading is ported from it too. The maps of the floors that BABEL does not have are made from the
+game's own map files ([tools/make_floor_maps.py](tools/make_floor_maps.py)).
 
 The Item Lookup's items come from the community spreadsheets *SnowSheet: New Moon Gear Reference*
 by Darkpawra and *DataTickets*. Bazaar prices and the tarot and soul stone names come from

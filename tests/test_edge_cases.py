@@ -519,6 +519,7 @@ class DraggingAnOverlay(unittest.TestCase):
         f.settings = lambda: settings
         f.app = types.SimpleNamespace(save_settings=lambda: saved.append(1))
         f.put = FL.Floating.put
+        f.offset_at = lambda *a: FL.Floating.offset_at(f, *a)
         moved = []
         real_move = FL.move_window
         FL.move_window = lambda window, x, y, on_top=True: moved.append((window, x, y, on_top))

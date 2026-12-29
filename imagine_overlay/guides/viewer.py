@@ -43,7 +43,7 @@ class Viewer:
             b.bind("<Button-1>", lambda e, c=command: c())
         self.by = T.label(self.top, "", fg=T.MUTED, font=T.FONT_SMALL)
         self.by.pack(anchor="w", padx=8)
-        self.picture = tk.Label(self.top, bg=T.CARD, cursor="hand2", bd=0)
+        self.picture = tk.Label(self.top, bg=T.CARD, fg=T.TEXT, font=T.FONT, cursor="hand2", bd=0)
         self.picture.pack(padx=8, pady=(4, 8))
         self.picture.bind("<Button-1>", lambda e: self.close())
         for key, command in (("<Escape>", self.close), ("<Left>", lambda: self.go(-1)), ("<Right>", lambda: self.go(1))):

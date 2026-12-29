@@ -95,9 +95,10 @@ class GearPage:
         names = tk.Frame(body, bg=T.CARD)
         names.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(6, 4))
         self.v_name = tk.StringVar()
-        ttk.Entry(names, textvariable=self.v_name, width=18).pack(side="left", fill="x", expand=True)
+        field = ttk.Entry(names, textvariable=self.v_name, width=18)
         save = ttk.Button(names, text="Save Current Gear", style="Accent.TButton", command=self.save_current)
-        save.pack(side="left", padx=(6, 0))
+        save.pack(side="right", padx=(6, 0))              # (first: in a narrow window the field gives way)
+        field.pack(side="left", fill="x", expand=True)
         T.guard(save, lambda: self.why_not_save(self.client()))
         self.sets_box = tk.Frame(body, bg=T.CARD)
         self.sets_box.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(4, 0))
@@ -114,9 +115,9 @@ class GearPage:
             if w is not head:
                 w.destroy()
         self.title = T.label(head, "", font=T.FONT_HEAD)
-        self.title.pack(side="left")
         ttk.Button(head, text="Delete", style="Small.TButton", command=self.delete).pack(side="right")
         ttk.Button(head, text="Rename", style="Small.TButton", command=self.rename).pack(side="right", padx=(0, 6))
+        self.title.pack(side="left")                      # (last: a long name gives way, not the buttons)
         self.rows = tk.Frame(self.detail, bg=T.CARD)
         self.rows.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(8, 0))
         self.hint = T.paragraph(self.detail, "", fg=T.FAINT, font=T.FONT_SMALL)
@@ -235,8 +236,8 @@ class GearPage:
         worn = self._worn_now(client, data)
         if isinstance(worn, str):
             return worn
-        _, bag, boxes, posted = data
-        planned = E.plan(s["pieces"], worn, bag, boxes, posted)
+        _, _, boxes, _ = data
+        planned = self._plan_shown(client, s, worn, data)
         if planned and all(p.status == E.WORN for p in planned):
             return "Already equipped"
         boxes_known = bool(boxes) and any(boxes)
@@ -248,6 +249,22 @@ class GearPage:
         if any(p.status == E.BOX for p in planned) and self.finding_depository(client):
             return FINDING_DEPOSITORY
         return None
+
+    def _plan_shown(self, client, s, worn, data):
+        """Where set `s`'s pieces are by the read `data` (state_of), for the greyed-out buttons: worked
+        out once for each read. The gear sets bar asks for every set several times each time it is
+        drawn, and one look through all boxes takes about a millisecond. (Equipping plans anew, from
+        a read of its own: equip().)"""
+        plans = self.__dict__.setdefault("plans_shown", {})
+        pid = getattr(client, "pid", None)
+        got = plans.get(pid)
+        if got is None or got[0] is not data or got[1] != worn:
+            got = plans[pid] = (data, dict(worn), {})
+        pieces = tuple(map(tuple, s["pieces"]))
+        if pieces not in got[2]:
+            _, bag, boxes, posted = data
+            got[2][pieces] = E.plan(s["pieces"], worn, bag, boxes, posted)
+        return got[2][pieces]
 
     def finding_depository(self, client):
         """Whether `client`'s depository isn't found in the game's memory (yet, or again after
@@ -603,8 +620,15 @@ class GearPage:
         remembered yet: the gear sets bar's Setup button, which opens every box once)."""
         if client is None or not getattr(client, "name", None):
             return False
-        kept = DM.clean(self.app.char_settings(client.name).get("depository_seen"))
-        return len(kept) < DM.BOXES or any(b is None for b in kept)
+        saved = self.app.char_settings(client.name).get("depository_seen")
+        # (looked through once for each time it is saved, a new list then: the bar asks with every draw)
+        checked = self.__dict__.setdefault("setup_checked", {})
+        shape = [b is None for b in saved] if isinstance(saved, list) else None
+        got = checked.get(client.name)
+        if got is None or got[0] is not saved or got[1] != shape:
+            kept = DM.clean(saved)
+            got = checked[client.name] = (saved, shape, len(kept) < DM.BOXES or any(b is None for b in kept))
+        return got[2]
 
     def setup_depository(self, client, notify):
         """The gear sets bar's Setup: every box the game hasn't loaded opened once, in the

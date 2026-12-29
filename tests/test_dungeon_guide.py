@@ -276,6 +276,7 @@ class Tracking(BabelData):
         self.assertEqual(self.feed(1, CELU, "Celu Tower (Bronze)", now=1), ("Celu Tower (Bronze)", 0))
         self.assertIsNone(self.feed(1, CELU + 1, "Celu Tower (Bronze)", now=2))     # (another room of it)
         self.assertIsNone(self.feed(1, 100201, "Celu Tower (Bronze)", now=3))       # (its lobby: not the dungeon)
+        self.assertEqual(self.feed(1, CELU, "Celu Tower (Bronze)", now=3.5), ("Celu Tower (Bronze)", 0))
         self.assertIsNone(self.feed(1, 700101, "Nakano Forest", now=4))             # (a field)
 
     def test_a_new_floor_shows_only_with_something_of_its_own(self):
@@ -284,12 +285,47 @@ class Tracking(BabelData):
         self.assertEqual(self.feed(1, 1060301, now=3), ("Dark Babel", 2))
         self.assertIsNone(self.feed(1, 1069999, "Floor of Wrath", now=4))   # (a room not on a floor: no change)
 
-    def test_once_a_run(self):
+    def test_every_time_you_go_in(self):
+        self.assertEqual(self.feed(1, MALICE, now=1), ("Dark Babel", 0))
+        for at in (10, 100, 190):                                     # (a run every minute and a half)
+            self.assertIsNone(self.feed(1, 100101, "Shinjuku", now=at))
+            self.assertIsNone(self.feed(1, 100101, "Shinjuku", now=at + 1))
+            self.assertEqual(self.feed(1, MALICE, now=at + 30), ("Dark Babel", 0))
+            self.assertIsNone(self.feed(1, MALICE, now=at + 31))      # (once)
+            self.assertIsNone(self.feed(1, SLOTH, now=at + 32))       # (from floor to floor: still in there)
+        self.assertEqual(self.feed(1, MALICE, now=300 + TR.RUN_GAP), ("Dark Babel", 0))      # (logged out in there)
+
+    def test_a_room_not_known_for_a_moment(self):
+        self.feed(1, CELU, "Celu Tower (Bronze)", now=1)
+        self.assertIsNone(self.feed(1, CELU + 1, None, now=2))        # (its name isn't read yet)
+        self.assertIsNone(self.feed(1, CELU + 1, "Celu Tower (Bronze)", now=3))
+        self.assertIsNone(self.feed(1, 0, None, now=4))               # (a loading screen)
+        self.assertIsNone(self.feed(1, CELU, "Celu Tower (Bronze)", now=5))
+
+    def test_a_client_closed_in_there(self):
         self.feed(1, MALICE, now=1)
-        self.feed(1, 100101, "Shinjuku", now=10)                      # (died: back in town)
-        self.assertIsNone(self.feed(1, MALICE, now=60))               # (back in: the same run)
-        self.feed(1, 100101, "Shinjuku", now=100)
-        self.assertEqual(self.feed(1, MALICE, now=100 + TR.RUN_GAP + 1), ("Dark Babel", 0))   # (a new run)
+        self.t.forget(1)
+        self.assertEqual(self.feed(1, MALICE, now=2), ("Dark Babel", 0))      # (another one with its number)
+
+    def test_straight_into_another_dungeon_and_back(self):
+        self.feed(1, CELU, "Celu Tower (Bronze)", now=1)
+        self.assertEqual(self.feed(1, MALICE, now=2), ("Dark Babel", 0))
+        self.assertEqual(self.feed(1, CELU, "Celu Tower (Bronze)", now=3), ("Celu Tower (Bronze)", 0))
+
+    def test_again_for_both_clients(self):
+        hidden = ["???", "Masakado"]
+        room = lambda c, now: self.feed(c, 1131301, "???", now=now, others=hidden)
+        town = lambda c, now: self.feed(c, 110101, "Ueno", now=now)
+        self.assertEqual((room(1, 1), room(2, 2)), (("???", 0), None))
+        town(1, 180), town(2, 181)
+        self.assertEqual((room(2, 190), room(1, 191)), (("???", 0), None))     # (whoever goes in first)
+        town(1, 300)
+        self.assertIsNone(room(1, 310))                               # (the other one still shows it)
+        town(2, 320)
+        self.assertEqual(room(2, 330), ("???", 0))                    # (it had closed there)
+        town(2, 340)
+        self.assertIsNone(room(1, 341))                               # (in there all along: not in the middle)
+        self.assertEqual(self.feed(2, 1131301, "???", now=350, others=hidden, hidden=["???"]), None)
 
     def test_once_for_both_clients(self):
         self.assertEqual(self.feed(1, MALICE, now=1), ("Dark Babel", 0))
@@ -407,9 +443,9 @@ class Popup(BabelData):
         self.p = p
 
     def opened(self, what, floor=0):
-        """The guide opened, then unfolded (it comes folded: + opens it)."""
+        """The guide opened, then unfolded (it comes folded: the four arrows open it)."""
         self.p.open(what, floor)
-        self.p.pressed("unfold")
+        self.p.pressed("large")
 
     def lines(self):
         return drawn_lines(self.p)
@@ -419,14 +455,14 @@ class Popup(BabelData):
         p.open({"own": None, "room": "Celu Tower (Bronze)"})
         self.assertTrue(p.folded)
         self.assertEqual(p.size(), (p.folded_width, 0))
-        self.assertEqual([n for n, _ in p.head_buttons()], ["unfold"])
+        self.assertEqual([n for n, _ in p.head_buttons()], ["large"])
         start = p.pulse_until - PN.PULSE_FOR
         self.assertLessEqual(abs(start - time.monotonic()), 5)
         self.assertAlmostEqual(p.pulse_share(now=start), 0.0)                  # (it begins dark)
         self.assertAlmostEqual(p.pulse_share(now=start + PN.PULSE_EVERY / 2), 1.0)   # (half a pulse: all gold)
         self.assertAlmostEqual(p.pulse_share(now=start + PN.PULSE_EVERY), 0.0)
         self.assertEqual(p.pulse_share(now=p.pulse_until + 1), 0.0)            # (30 seconds: it stops)
-        p.pressed("unfold")
+        p.pressed("large")
         self.assertEqual((p.folded, p.pulse_until), (False, 0.0))             # (opened: it stops)
         self.assertIn("Boss: Hathor", self.lines())
         p.open({"own": None, "room": "Celu Tower (Bronze)"})                 # (another floor of it: stays open)
@@ -460,7 +496,7 @@ class Popup(BabelData):
         self.assertEqual(p.key, "celu tower (bronze)")
         lines = self.lines()
         for line in ("Open the doors", "Take the Key Cards", "Where", "First platform", "Needs", "A free slot",
-                     "Breaks if", "The cards run out.", "Boss: Hathor", "Weak: Spread +20%, Death +100%",
+                     "Warning", "The cards run out.", "Boss: Hathor", "Weak: Spread +20%, Death +100%",
                      "Resists: Fire −50%", "Null: Expel", "Reflects: Blunt", "Enemies"):
             self.assertIn(line, lines)
         steps = [i[4] for i in p.drawn if i[0] == "step"]
@@ -512,8 +548,8 @@ class Popup(BabelData):
         self.assertIn("Weak: Fire", self.lines())
         p.pressed("fold")
         self.assertEqual(p.size(), (p.folded_width, 0))
-        self.assertEqual([n for n, _ in p.head_buttons()], ["unfold"])
-        p.pressed("unfold")
+        self.assertEqual([n for n, _ in p.head_buttons()], ["large"])
+        p.pressed("large")
         self.assertEqual(p.tabs(), [("guide", "Guide")])             # (no drops known: no Drops tab)
 
     def test_pictures_of_demons_and_items_from_the_game(self):
@@ -552,7 +588,7 @@ class Popup(BabelData):
         p = self.p
         self.opened({"own": None, "room": "Celu Tower (Bronze)"})
         self.assertEqual([r["caption"] for r in p.routes], ["The way up"])      # (only plain files that are there)
-        self.assertEqual(p.tabs(), [("guide", "Guide"), ("routes", "Routes"), ("drops", "Drops")])
+        self.assertEqual(p.tabs(), [("guide", "Guide"), ("routes", "Players’ Routes"), ("drops", "Drops")])
         p.pressed("tab:routes")
         lines = self.lines()
         self.assertIn("From Someone's guide", lines)
@@ -619,7 +655,16 @@ class Popup(BabelData):
         p.look_at = 0.0
         p.look()
         self.assertEqual(p.mode, "open")
-        where[0] = 10101                                            # (out, in a town)
+        for _ in range(3):                                          # (run after run, seconds apart)
+            where[0] = 10101                                        # (out, in a town)
+            p.look_at = 0.0
+            p.look()
+            self.assertIsNone(p.mode)
+            where[0] = CELU
+            p.look_at = 0.0
+            p.look()
+            self.assertEqual(p.mode, "open")
+        where[0] = 10101
         p.look_at = 0.0
         p.look()
         self.assertIsNone(p.mode)

@@ -146,7 +146,7 @@ class MixerPage:
                             "It never drags items.")
         T.label(body, "Recipe").grid(row=2, column=0, sticky="w", pady=3)
         self.v_recipe = tk.StringVar()
-        self.recipe_box = ttk.Combobox(body, textvariable=self.v_recipe, state="readonly", width=30)
+        self.recipe_box = ttk.Combobox(body, textvariable=self.v_recipe, state="readonly", width=24)
         self.recipe_box.grid(row=2, column=1, sticky="w", pady=3)
         self.recipe_box.bind("<<ComboboxSelected>>", lambda e: self.recipe_changed())
         buttons = tk.Frame(body, bg=T.CARD)
@@ -154,8 +154,8 @@ class MixerPage:
         ttk.Button(buttons, text="+ Learn a Recipe", style="Small.TButton", command=self.add_recipe).pack(side="left")
         self.forget_button = ttk.Button(buttons, text="Delete Recipe", style="Small.TButton", command=self.forget)
         self.forget_button.pack(side="left", padx=(4, 0))
-        T.label(body, "Number of mixes (0 = until ingredients run out)").grid(row=3, column=0, sticky="w", pady=3,
-                                                                              padx=(0, 12))
+        T.label(body, "Number of mixes (0 = until ingredients run out)", wraplength=180, justify="left").grid(
+            row=3, column=0, sticky="w", pady=3, padx=(0, 12))
         self.v_mixes = tk.StringVar(value=str(s.get("mix_count", 0)))
         entry = ttk.Entry(body, textvariable=self.v_mixes, width=8, justify="right")
         entry.grid(row=3, column=1, sticky="w", pady=3)

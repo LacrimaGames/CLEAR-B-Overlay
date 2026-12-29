@@ -31,7 +31,7 @@ class UiFixerPage:
                             "A game client crash can reset the names and window colours of your depository "
                             "boxes. Enter them here once (Box 1 is the top row in the Item Depository List), or "
                             "open the list and select Read From Game. After a reset, open the Item Depository "
-                            "List and select Fix Names and Colors. The tool opens each box that has a saved "
+                            "List and select Fix Names and Colours. The tool opens each box that has a saved "
                             "name, opens its Settings window, restores the name and colour if needed, and saves "
                             "the changes. Boxes without a saved name are skipped. Leave R, G, and B empty to "
                             "keep the current colour. Do not move the mouse while this runs. Items are never "
@@ -44,7 +44,7 @@ class UiFixerPage:
         for i in range(UF.BOXES):
             T.label(grid, f"Box {i + 1}", fg=T.MUTED).grid(row=i + 1, column=0, sticky="w", padx=(0, 10), pady=2)
             name = tk.StringVar()
-            e = ttk.Entry(grid, textvariable=name, width=28)
+            e = ttk.Entry(grid, textvariable=name, width=13)
             e.grid(row=i + 1, column=1, sticky="w", padx=(0, 8), pady=2)
             e.bind("<FocusOut>", lambda _: self.save())
             swatch = tk.Label(grid, text="", width=2, bg=T.CARD, relief="solid", bd=1)

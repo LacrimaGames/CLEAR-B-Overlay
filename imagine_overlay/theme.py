@@ -1,5 +1,6 @@
 """The app window's look: a dark theme with a purple accent, cards with thin borders, pills."""
 import tkinter as tk
+import weakref
 from tkinter import font as tkfont, ttk
 
 from . import i18n
@@ -18,6 +19,7 @@ ACCENT_SOFT = "#251c3d" # selected sidebar row
 PINK = "#e0457b"
 GREEN = "#28c76f"
 RED = "#e2473c"
+ORANGE = "#e39b2d"     # works, but needs a look (the overlays' "low")
 DISCORD = "#5865f2"     # Discord's blurple: "Found issues?" and the Discord button
 DISCORD_HI = "#7983f5"
 
@@ -81,7 +83,14 @@ class ReusingCanvas(tk.Canvas):
 
     REUSED_TAGS = ("dyn", "cursor", "mock")
 
+    # Most of a drawing is the same as the one before. An item drawn again with the same coordinates and
+    # options is left alone (no call to Tk at all), and one that changed gets only its changes. For that,
+    # what each item was given is kept (_given), and how far move("all") put it from there (_off, and
+    # _wanted in the drawing now going on). Whoever changes an item from outside makes it unknown again
+    # (_unknown): it then gets everything anew.
+
     def __init__(self, *args, **kw):
+        self._given, self._off, self._wanted = {}, {}, {}
         super().__init__(*args, **kw)
         self._pool = {}            # {(kind, option signature): [item id]}, in the order made
         self._taken = {}           # {the same: how many of them the drawing in progress uses}
@@ -94,7 +103,7 @@ class ReusingCanvas(tk.Canvas):
     def delete(self, *args):
         if args == ("all",):
             self.finish()
-            self._taken, self._now, self._drawing = {}, [], True
+            self._taken, self._now, self._drawing, self._wanted = {}, [], True, {}
             return
         if len(args) == 1 and args[0] in self.REUSED_TAGS:
             for signature, item in self._tagged.pop(args[0], ()):
@@ -112,20 +121,68 @@ class ReusingCanvas(tk.Canvas):
     def _create(self, kind, args, kw):
         if not self._drawing:
             return self._create_tagged(kind, args, kw)
+        args = tuple(tuple(a) if isinstance(a, list) else a for a in args)
         signature = self._signature(kind, kw)
         made = self._pool.setdefault(signature, [])
         n = self._taken.get(signature, 0)
         self._taken[signature] = n + 1
         if n < len(made):
             item = made[n]
-            self.coords(item, *args)
-            self.itemconfigure(item, state="normal", **kw)
-            self._hidden -= {item}
+            given = self._given.get(item)
+            if given is None or given[0] != args:
+                super().coords(item, *args)
+                self._off.pop(item, None)
+            changed = kw if given is None else {k: v for k, v in kw.items() if given[1][k] != v}
+            if item in self._hidden:
+                changed = {"state": "normal", **changed}
+                self._hidden -= {item}
+            if changed:
+                super().itemconfigure(item, **changed)
         else:
             item = super()._create(kind, args, kw)
             made.append(item)
+        self._given[item] = (args, kw)
         self._now.append(item)
         return item
+
+    def _unknown(self, item):
+        if item in self._given:
+            del self._given[item]
+        elif not isinstance(item, int):          # (a tag: it can be any of them)
+            self._given.clear()
+
+    def itemconfigure(self, tagOrId, cnf=None, **kw):
+        if cnf or kw:
+            self._unknown(tagOrId)
+        return super().itemconfigure(tagOrId, cnf, **kw)
+
+    itemconfig = itemconfigure
+
+    def coords(self, *args):
+        if len(args) > 1:
+            self._unknown(args[0])
+        return super().coords(*args)
+
+    def scale(self, *args):
+        self._unknown(args[0])
+        super().scale(*args)
+
+    def move(self, *args):
+        if not (self._drawing and args[0] == "all"):
+            self._unknown(args[0])
+            return super().move(*args)
+        dx, dy = args[1:]
+        for item in self._now:
+            x, y = self._wanted.get(item, (0, 0))
+            self._wanted[item] = (x + dx, y + dy)
+            self._settle(item)
+
+    def _settle(self, item):
+        """Put an item where move("all") wants it, if it isn't there still."""
+        want, off = self._wanted.get(item, (0, 0)), self._off.get(item, (0, 0))
+        if want != off:
+            super().move(item, want[0] - off[0], want[1] - off[1])
+            self._off[item] = want
 
     def _create_tagged(self, kind, args, kw):
         tag = kw.get("tags")
@@ -150,10 +207,13 @@ class ReusingCanvas(tk.Canvas):
         if not self._drawing:
             return
         self._drawing = False
+        if self._off:
+            for item in self._now:               # (moved in the drawing before, not in this one)
+                self._settle(item)
         for signature, made in self._pool.items():
             for item in made[self._taken.get(signature, 0):]:
                 if item not in self._hidden:
-                    self.itemconfigure(item, state="hidden")
+                    super().itemconfigure(item, state="hidden")
                     self._hidden.add(item)
         if self._now != self._order:
             for item in self._now:
@@ -163,12 +223,115 @@ class ReusingCanvas(tk.Canvas):
 
 TICK_WRAP = 380      # (translated: a tick's text wraps at this width, setup())
 
+# ------------------------------------------------------------ texts that get less room than they need
+#
+# A label's, a tick's or a button's text never wraps by itself: in a window at its smallest, or in a longer
+# language, its end was simply missing. One that gets less room than it asks for wraps instead; when its
+# window becomes wider, it goes back to how it was and wraps again only if it must.
+
+SETTLED = 30                                            # ms until everything has its place after a change
+LEAST_WRAP = 60                                         # (narrower than this, it isn't laid out yet)
+BESIDE = {"TCheckbutton": 26, "TRadiobutton": 26, "TButton": 26, "Label": 2}     # its box, its edges
+
+
+def _wrap_of(w):
+    return int(float(str(w.cget("wraplength") if w.winfo_class() == "Label" else
+                         ttk.Style(w).lookup(_style_of(w), "wraplength")) or 0))
+
+
+def _style_of(w):
+    return str(w.cget("style")) or w.winfo_class()
+
+
+def _set_wrap(w, wrap):
+    if w.winfo_class() == "Label":
+        w.configure(wraplength=wrap or w.wraps_from[0], justify=w.wraps_from[1] if not wrap else
+                    "center" if str(w.cget("anchor")) == "center" and w.wraps_from[1] == "center" else "left")
+        return
+    base = w.wraps_from[0]
+    if wrap:
+        base = f"Fit{wrap}.{base}"
+        ttk.Style(w).configure(base, wraplength=wrap, **({"justify": "center"} if base.endswith("TButton") else {}))
+    w.configure(style=base)
+
+
+def _fit(e):
+    """<Configure>: this text got `e.width` pixels. If that is less than it asks for, it is looked at
+    again once everything has its place (_wrap)."""
+    w = e.widget
+    try:
+        if w.winfo_reqwidth() - e.width >= 3 and not getattr(w, "looked_at", False):
+            w.looked_at = True
+            w.after(SETTLED, _wrap, w)
+    except (tk.TclError, AttributeError):
+        pass
+
+
+def _wrap(w):
+    """Wrap this text if it still has less room than it asks for."""
+    try:
+        w.looked_at = False
+        if not w.winfo_ismapped():
+            return                                      # (its page is shown later: asked again then)
+        kind, width = w.winfo_class(), w.winfo_width()
+        wrap = (width - BESIDE[kind]) // 10 * 10
+        if w.winfo_reqwidth() - width < 3 or wrap < LEAST_WRAP or not str(w.cget("text")).strip() \
+                or (kind == "Label" and int(w.cget("width") or 0)) or 0 < _wrap_of(w) <= wrap:
+            return
+        if not getattr(w, "wraps_from", None):
+            w.wraps_from = (w.cget("wraplength"), str(w.cget("justify"))) if kind == "Label" else (_style_of(w),)
+        _set_wrap(w, wrap)
+        top = w.winfo_toplevel()
+        fitted = getattr(top, "fitted_texts", None)
+        if fitted is None:
+            fitted, top.fitted_width = weakref.WeakSet(), top.winfo_width()
+            top.fitted_texts = fitted
+            top.bind("<Configure>", _window_resized, add="+")
+        fitted.add(w)
+    except (tk.TclError, AttributeError, ValueError):
+        pass                                            # (closed meanwhile, or not one of ours)
+
+
+def _window_resized(e):
+    top = e.widget
+    if getattr(top, "fitted_texts", None) is None or e.width == top.fitted_width:
+        return
+    wider, top.fitted_width = e.width > top.fitted_width, e.width
+    if wider:
+        if getattr(top, "fitting", None) is not None:
+            top.after_cancel(top.fitting)
+        top.fitting = top.after(150, _fit_again, top)
+
+
+def _fit_again(top):
+    """The window is wider now: the texts that wrapped, as they were, then wrapped again if they must."""
+    top.fitting = None
+    again = []
+    for w in list(top.fitted_texts):
+        try:
+            if w.winfo_exists() and w.wraps_from:
+                _set_wrap(w, 0)
+                again.append(w)
+        except tk.TclError:
+            pass
+    top.fitted_texts.clear()
+
+    def look():
+        for w in again:                                 # (one that got the same room as before hears nothing)
+            try:
+                _wrap(w)
+            except tk.TclError:
+                pass
+    top.after_idle(lambda: top.after(1, look))
+
 
 def setup(root):
     root.configure(bg=BG)
     # The wheel over a drop-down or number box scrolls the page instead of changing the value.
     for cls in ("TCombobox", "TSpinbox"):
         root.unbind_class(cls, "<MouseWheel>")
+    for cls in ("TCheckbutton", "TRadiobutton", "TButton"):
+        root.bind_class(cls, "<Configure>", _fit)
     s = ttk.Style(root)
     s.theme_use("clam")
     s.configure(".", background=BG, foreground=TEXT, font=FONT, bordercolor=BORDER,
@@ -382,7 +545,53 @@ def update_guards():
 
 
 def label(parent, text="", bg=CARD, fg=TEXT, font=FONT, **kw):
-    return tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, **kw)
+    lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=font, bd=0, **kw)
+    lbl.bind("<Configure>", _fit)
+    return lbl
+
+
+TURNS = 3
+
+
+def flow(bar, widgets, gap=6):
+    """Show `widgets` (made in `bar`) side by side, and those that no longer fit on the lines below.
+
+    Where the bar's own width follows from its lines, one line and two could take turns for ever: at one
+    width of the window, they come back onto fewer lines TURNS times at most."""
+    lines, shown, back = [], [None], {}
+
+    def lay(width):
+        rows, used = [[]], 0
+        for w in widgets:
+            wide = w.winfo_reqwidth()
+            if rows[-1] and used + gap + wide > width:
+                rows.append([])
+                used = 0
+            used += wide + (gap if rows[-1] else 0)
+            rows[-1].append(w)
+        counts = [len(r) for r in rows]
+        if counts == shown[0]:
+            return
+        if shown[0] is not None and len(counts) < len(shown[0]):
+            at = bar.winfo_toplevel().winfo_width()
+            back[at] = back.get(at, 0) + 1
+            if back[at] > TURNS:
+                return
+        shown[0] = counts
+        while len(lines) < len(rows):
+            lines.append(tk.Frame(bar, bg=bar.cget("bg")))
+        for w in widgets:
+            w.pack_forget()
+        for i, line in enumerate(lines):
+            if i >= len(rows):
+                line.pack_forget()
+                continue
+            line.pack(fill="x", pady=(4 if i else 0, 0))
+            for k, w in enumerate(rows[i]):
+                w.pack(in_=line, side="left", padx=(gap if k else 0, 0))
+                w.lift()
+    lay(10 ** 6)
+    bar.bind("<Configure>", lambda e: e.widget is bar and e.width > 1 and lay(e.width))
 
 
 START_WRAP = 200   # a page's paragraph wraps at this width until it's laid out (then: its width)

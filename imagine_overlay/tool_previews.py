@@ -156,6 +156,7 @@ class Preview:
 
     LOOP = 12.0
     FRAME_MS = 0                    # redrawn at most this often (and right after a step); 0: every frame
+    LEAST_W = 320                   # never narrower, in a card with less room too
     TEXT = ""
 
     def __init__(self, app, parent, text=None):
@@ -228,7 +229,7 @@ class Preview:
             room = self.scene.master.winfo_width() - 34
         except tk.TclError:
             return
-        w = max(320, min(W, room)) if room > 50 else W
+        w = max(self.LEAST_W, min(W, room)) if room > 50 else W
         if w != self.w:
             self.w = w
             self.scene.configure(width=w)
@@ -701,23 +702,53 @@ class TankPreview(Preview):
 # ---------------------------------------------------------------- Dungeon Guide, Quest Tracker (pictures)
 
 class GuidePreview(Preview):
-    TEXT = "In-game preview of the Dungeon Guide, using Inside Abaddon as an example."
-    LOOP = 3600.0
+    """The guide the way it opens now ("guide_open_as": its header, the small one or the large one)."""
+
+    TEXT = ("In-game preview of the Dungeon Guide as it opens in a dungeon, using Home II as an example. "
+            "The large guide is shown smaller here than in the game.")
+    LOOP, FRAME_MS, LEAST_W = 3600.0, 400, 260
+    FOLDED_H = 84                                # the scene around the header alone
 
     def build(self):
         from .guides.popup import GuidePopup
+        from .previews import Previews
         overlay = self.make_overlay()
+        overlay.client._here = Previews.sample_run()
         popup = GuidePopup(overlay)
         popup.redraw = lambda: None
-        popup.open({"own": None, "room": "Inside Abaddon"})
-        popup.folded = False
+        popup.open({"own": None, "room": "Home II Ichigaya Ruins Route"})
         popup.pulse_until = 0.0
-        popup.room = lambda: H - 50              # (no game window: the preview's height)
-        self.popup = popup
-        self.canvas = self.layer(10, 8)
+        popup.room = lambda: H - 40              # (no game window: the preview's size)
+        popup.across = lambda: self.w - 12
+        popup.text_size = lambda: 8 if popup.small or self.w >= 400 else 6
+        self.popup, self.how = popup, None
+        self.canvas = self.layer(6, 8)
 
     def reset(self):
-        self.popup.render(self.canvas)
+        self.how = None
+
+    def opens(self):
+        """The way it opens; while the tour explains its maps, a guide that opens as its header is open."""
+        how = self.app.settings.get("guide_open_as", "header")
+        tour = getattr(self.app, "tour", None)
+        return "large" if how == "header" and tour is not None and self.card in (tour.target or ()) else how
+
+    def frame(self, t):
+        p, how = self.popup, self.opens()
+        if how != self.how:
+            self.how = how
+            p.view, p.folded = "small" if how == "small" else "large", how == "header"
+            self.canvas.delete("all")
+            self.scene.configure(height=self.FOLDED_H if p.folded else H)
+        self.c.delete("hint")
+        if p.folded:
+            self.c.create_text(12, 34, text="Select the four arrows for the large guide, or the small screen "
+                                            "for the small guide.", anchor="nw", fill=GAME["faint"],
+                               font=T.FONT, width=self.w - 24, tags="hint")
+        p.folded_width = min(380, self.w - 12)
+        if p.steps is not None:
+            p.steps.least_w, p.steps.list_share = min(388, self.w - 12), 0.42 if self.w >= 400 else 0.48
+        p.render(self.canvas)
 
 
 class QuestPreview(Preview):
@@ -929,6 +960,7 @@ class RunPreview(Preview):
     def reset(self):
         run = self.RU.Run("Hero", "Valuable Challenge", {}, (97, 10, 100), now=time.time() - 754)
         run.macca, run.xp = 214_500, 0.041
+        run.entries, run.inside = 3, 2 * 226.0          # (two entries over, in the third)
         self.over.run = run
         self.said = None
         self.summary_frame.place_forget()

@@ -3,7 +3,9 @@ what CLEAR-B Overlay uses in assets/megaten:
 
   dungeons.json        each dungeon's enemies (bosses marked), their level, HP and affinities, the
                        drops and chests with chances, and the names of the items in them
-  dungeon-guides.json  the mechanics of the dungeons that aren't just "go in and kill everything"
+  dungeon-guides.json  what to do in each dungeon: its ways through it ("stories"), step by step, and the
+                       places on its maps they are about; for the rest, the mechanics as text ("outcomes")
+  guide-maps.json      those maps: {file: {"box", "d", "gates"}}, the walls and the doors as outlines
   quest-guide.json     every quest's steps: who to talk to and where, the answers, the kill goals
   digitalize.json      Digitalize: each family's name, what unlocks it and the level each of its
                        demons needs; the special demons any one of a few family levels lets you take
@@ -22,8 +24,10 @@ what CLEAR-B Overlay uses in assets/megaten:
   SOURCE.txt           where and when it was taken
 
 Run before a release:  py -3.14 tools/update_megaten_data.py  [--from <folder with the files>]
+Only the guides and their maps:  ... --guides
 """
 import argparse
+import concurrent.futures
 import datetime
 import json
 import os
@@ -87,6 +91,102 @@ def trim_dungeons(data):
              if str(i) in data["items"] and len(data["items"][str(i)]) > 2 and icon_name(data["items"][str(i)][2])}
     return {"generatedAt": data.get("generatedAt"), "dungeons": places, "mobs": mobs, "items": items,
             "itemIcons": icons}
+
+
+PLACE_KEYS = ("map", "kind", "at", "tip", "label", "name", "color")
+MAP_FILE = re.compile(r"[A-Z0-9_]+")
+
+
+def _token(t):
+    out = {k: t[k] for k in ("kind", "name", "n", "note", "place", "to", "gives") if t.get(k) is not None}
+    icon = icon_name(t.get("icon"))
+    return {**out, "icon": icon} if icon else out
+
+
+def trim_guides(data):
+    """What to do in each dungeon, for the Dungeon Guide (guides/steps.py). A guide with maps: its "maps",
+    "places" and "stories" as BABEL has them, but each step once ("steps"; a story holds their numbers:
+    most stories share most of their steps), and the pictures by the game's own names. A guide without:
+    its "outcomes", as they are."""
+    guides = []
+    for g in data["guides"]:
+        out = {k: g[k] for k in ("name", "from") if g.get(k)}
+        if not g.get("stories"):
+            if g.get("outcomes"):
+                guides.append({**out, "outcomes": g["outcomes"]})
+            continue
+        out["maps"] = [{k: m[k] for k in ("id", "label", "file")} for m in g["maps"]]
+        out["places"] = {}
+        for key, p in g["places"].items():
+            place = {k: p[k] for k in PLACE_KEYS if p.get(k)}
+            icon = icon_name(p.get("icon"))
+            out["places"][key] = {**place, "icon": icon} if icon else place
+        steps, numbers = [], {}
+        out["stories"] = []
+        for s in g["stories"]:
+            story = {k: s[k] for k in ("result", "fails", "inferred") if s.get(k)}
+            story["steps"] = []
+            for c in s["chapters"]:
+                step = {k: c[k] for k in ("title", "text", "more", "show", "map", "optional") if c.get(k)}
+                rows = []
+                for r in c.get("rows") or ():
+                    row = {"label": r.get("label") or "", "tokens": [_token(t) for t in r.get("tokens") or ()]}
+                    if r.get("mixes"):
+                        row["mixes"] = [{"parts": [_token(t) for t in m["parts"]], **({"to": m["to"]} if m.get("to") else {})}
+                                        for m in r["mixes"]]
+                    rows.append(row)
+                if rows:
+                    step["rows"] = rows
+                key = json.dumps(step, sort_keys=True)
+                if key not in numbers:
+                    numbers[key] = len(steps)
+                    steps.append(step)
+                story["steps"].append(numbers[key])
+            out["stories"].append(story)
+        out["steps"] = steps
+        if g.get("prep"):
+            out["prep"] = g["prep"]
+        guides.append(out)
+    return {"generatedAt": data.get("generatedAt"), "source": data.get("source"), "guides": guides}
+
+
+def fetch_maps(guides, ref, folder=None):
+    """{file: {"box", "d", "gates"}} of every map the trimmed `guides` name."""
+    files = sorted({m["file"] for g in guides["guides"] for m in g.get("maps") or ()})
+
+    def get(name):
+        if not MAP_FILE.fullmatch(name):
+            raise ValueError(f"not a map file's name: {name!r}")
+        if folder:
+            with open(os.path.join(folder, "guide-maps", name + ".json"), "rb") as f:
+                return name, json.loads(f.read())
+        return name, json.loads(fetch(f"app/ui/guide-maps/{name}.json", ref))
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        found = dict(pool.map(get, files))
+    if any(m.get("unit") != 20 for m in found.values()):
+        raise ValueError("a map in another scale than 20 of the game's units: guides/steps.py UNIT")
+    return {name: {k: m[k] for k in ("box", "d", "gates") if m.get(k)} for name, m in found.items()}
+
+
+def keep(name, value):
+    with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(value, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"kept {name}: {os.path.getsize(os.path.join(OUT, name)):,} bytes")
+
+
+def write_source(ref, only_guides=False):
+    """SOURCE.txt: the commit and the day everything was taken, and the guides' own if they are newer."""
+    path = os.path.join(OUT, "SOURCE.txt")
+    today = datetime.date.today().isoformat()
+    text = (f"From MegaTen Player Tools (BABEL) by Rubito: https://github.com/{REPO}\n"
+            f"Commit: {ref}\nTaken: {today}\n"
+            "Licence: MIT (LICENSE.txt). Cut down to what CLEAR-B Overlay uses (tools/update_megaten_data.py).\n")
+    if only_guides:
+        with open(path, encoding="utf-8") as f:
+            text = "".join(line for line in f if not line.startswith("The dungeon guides and maps:"))
+        text += f"The dungeon guides and maps: commit {ref}, taken {today}\n"
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
 
 
 def trim_digitalize(data):
@@ -272,8 +372,20 @@ def fetch_faces(ref, folder=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="folder", help="a folder holding the files already (no download)")
+    ap.add_argument("--guides", action="store_true", help="only the dungeon guides and their maps")
     args = ap.parse_args()
     ref = "local" if args.folder else latest_commit()
+    if args.guides:
+        if args.folder:
+            with open(os.path.join(args.folder, "dungeon-guides.json"), "rb") as f:
+                guides = trim_guides(json.loads(f.read()))
+        else:
+            guides = trim_guides(json.loads(fetch(FILES["dungeon-guides.json"], ref)))
+        maps = fetch_maps(guides, ref, args.folder)
+        keep("dungeon-guides.json", guides)
+        keep("guide-maps.json", maps)
+        write_source(ref, only_guides=True)
+        return
     raw = {}
     for name, path in FILES.items():
         if args.folder:
@@ -284,7 +396,7 @@ def main():
         print(f"{name}: {len(raw[name]):,} bytes")
     os.makedirs(OUT, exist_ok=True)
     dungeons = trim_dungeons(json.loads(raw["dungeons.json"]))
-    guides = json.loads(raw["dungeon-guides.json"])
+    guides = trim_guides(json.loads(raw["dungeon-guides.json"]))
     quests = json.loads(raw["quest-guide.json"])
     digitalize = trim_digitalize(json.loads(raw["digi-planner.json"]))
     digi_gear = trim_digi_gear(json.loads(raw["gear-db.json"]), raw["enchants-game.tsv"].decode("utf-8"))
@@ -292,17 +404,12 @@ def main():
     enchants = trim_enchants(raw["enchants-game.tsv"].decode("utf-8"))
     for name, value in (("dungeons.json", dungeons), ("dungeon-guides.json", guides), ("quest-guide.json", quests),
                         ("digitalize.json", digitalize), ("digi-gear.json", digi_gear), ("fusion.json", fusion),
-                        ("enchants.json", enchants)):
-        with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
-            json.dump(value, f, ensure_ascii=False, separators=(",", ":"))
-        print(f"kept {name}: {os.path.getsize(os.path.join(OUT, name)):,} bytes")
+                        ("enchants.json", enchants), ("guide-maps.json", fetch_maps(guides, ref, args.folder))):
+        keep(name, value)
     fetch_faces(ref, args.folder)
     with open(os.path.join(OUT, "LICENSE.txt"), "wb") as f:
         f.write(raw["LICENSE"])
-    with open(os.path.join(OUT, "SOURCE.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"From MegaTen Player Tools (BABEL) by Rubito: https://github.com/{REPO}\n"
-                f"Commit: {ref}\nTaken: {datetime.date.today().isoformat()}\n"
-                "Licence: MIT (LICENSE.txt). Cut down to what CLEAR-B Overlay uses (tools/update_megaten_data.py).\n")
+    write_source(ref)
 
 
 if __name__ == "__main__":

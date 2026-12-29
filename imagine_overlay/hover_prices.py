@@ -526,9 +526,10 @@ class Pointed:
         from . import equip as E
         try:
             if getattr(self, "own", None) is None:
+                from . import addresses as ADDR
                 from .bundle import memory as M, reads as RD
                 mem = M.Memory(pid)
-                self.own = (mem, RD.Reads(mem))
+                self.own = (mem, ADDR.keep(RD.Reads(mem), mem))      # (only to show it)
             return E.read_bag(self.own[1], self.own[0])
         except Exception as e:
             log.debug("%s: the bag's records can't be read: %s", self.client.label(), e)

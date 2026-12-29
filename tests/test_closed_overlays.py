@@ -88,9 +88,9 @@ class OneBroken(Fixture):
             raise tk.TclError("bad window path name")
         for n in names:
             show = fails if n == "focus" else (lambda n=n: shown.append(n))
-            setattr(self.ov, n, types.SimpleNamespace(show=show))
+            setattr(self.ov, n, types.SimpleNamespace(show=show, hide=lambda: None))
         self.ov.bar.show_rows = lambda rows: shown.append("bar")
-        self.ov._show_list = lambda s: fails()
+        self.ov._show_list, self.ov.booted = lambda s: fails(), True
         with self.assertLogs(level="ERROR"):
             self.ov._show_all(self.s)
         self.assertEqual(shown, ["bar"] + [n for n in names if n != "focus"])

@@ -10,6 +10,7 @@ sizes.
 import math
 
 from .. import cooldowns as CD, plugins as PG
+from ..overlays import skill_range as SR
 from ..overlays.floating import COLORS, Floating, seconds_text, warn_colors
 from .presets import in_rotation
 
@@ -60,6 +61,8 @@ class RotationBar(Floating):
         super().__init__(overlay)
         self.rows = []         # [(who, [Row])]
         self.skill_items = []  # [(skill, name, icon, seconds left, full cooldown, about)]: the skill row
+        self.far = {}          # {skill: how much closer to your target you have to be for it} (reach.py)
+        self.kinds = None      # {skill: how your target reacts to it} (elements.py); None: no colours now
 
     def enabled(self):
         return self.settings()["bar_enabled"]
@@ -97,6 +100,10 @@ class RotationBar(Floating):
             self.skill_items = self.cooldowns() if PG.kind_on(self.app, self.kind) else []
         except Exception:
             self.skill_items = []
+        ranges = getattr(self.overlay, "skill_range", None) if self.skill_items else None
+        skills = [n for n, *_ in self.skill_items]
+        self.far = ranges.on_the_row(skills) if ranges is not None else {}
+        self.kinds = ranges.colours_on_the_row(skills) if ranges is not None else None
         super().show()
 
     def _dims(self):
@@ -148,24 +155,36 @@ class RotationBar(Floating):
 
     def _paint_skills(self, c, y, icon, small, cell):
         """The tracked skills: lit with a green frame while ready; while cooling down, a dark
-        sweep over what is left of the cooldown and the seconds left (orange in the last ones)."""
-        big = self.font(max(8, icon // 3), True)
+        sweep over what is left of the cooldown and the seconds left (orange in the last ones). Too
+        far from your target: covered in dark red with the distance that is missing, or in a red frame
+        while it is cooling down. With Skill Colours and a target, the frame is the colour of how it reacts
+        (none: grey, as a ready skill's green is that of a weakness)."""
+        big, style = self.font(max(8, icon // 3), True), self.settings().get("colours_style", SR.STYLES[0])
         x = PAD
         for n, name, icon_no, left, full, about in self.skill_items:
             ix = x + (cell - GAP - icon) // 2
             c.create_image(ix, y, image=self.app.skill_icon(icon_no, icon), anchor="nw")
-            cooling = left > 0.05
+            cooling, far, kind = left > 0.05, self.far.get(n), (self.kinds or {}).get(n)
+            color = SR.colour_of(self.app, kind) if kind else COLORS["off"]
             soon = cooling and left <= SOON
             if cooling:
                 share = min(1.0, left / full) if full else 1.0
                 c.create_polygon(*sweep(ix, y, icon, share), fill="#000000", stipple="gray50", outline="")
-                self.text(c, ix + icon / 2, y + icon / 2, seconds_text(left),
-                          COLORS["low"] if soon else COLORS["text"], big)
                 frame = COLORS["low"] if soon else COLORS["off"]
+            elif far:
+                frame = SR.FRAME
             else:
                 frame = COLORS["ready"]
                 self.text(c, ix + icon / 2, y + icon + 5 + small.metrics("linespace") / 2, "ready",
                           COLORS["ready"], small)
+            SR.draw_skill(c, ix, y, icon, self.font, None if cooling else far, kind, style, color)
+            if cooling:                          # (over the colour, beside its word or sign)
+                self.text(c, ix + icon / 2, y + icon * SR.number_at(self.font, icon, kind, style), seconds_text(left),
+                          COLORS["low"] if soon else COLORS["text"], big)
+            if far and (cooling or not kind):
+                frame = SR.FRAME
+            elif self.kinds is not None and (kind or not cooling):
+                frame = color
             c.create_rectangle(ix - 1, y - 1, ix + icon, y + icon, outline=frame, width=1 if cooling else 2)
             self.hits.append((ix - 2, y - 2, ix + icon + 2, y + icon + 2, ("cooldown", name, about),
                               left if cooling else None))

@@ -46,9 +46,12 @@ class WhatIsOn(unittest.TestCase):
         s = settings(**{PG.CHOSEN: True, PG.ON: []})
         self.assertEqual([k for k in A.App.TOOLS if PG.tool_on(s, k)], [])
 
-    def test_the_party_frames_tab_for_alerts_too(self):
-        s = settings(**{PG.CHOSEN: True, PG.ON: ["alerts"]})
+    def test_the_party_frames_tab_is_combat_overlays_alone(self):
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["combat"]})
         self.assertTrue(PG.overlay_tab_on(s, "party"))
+        self.assertTrue(PG.kind_on(s, "callouts"))              # (the banner: a party member is down)
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["alerts"]})
+        self.assertFalse(PG.overlay_tab_on(s, "party"))
         self.assertFalse(PG.overlay_tab_on(s, "buffs"))
         self.assertTrue(PG.overlay_tab_on(s, "general"))
         self.assertFalse(PG.place_on(s, ("overlays", "list")))
@@ -128,7 +131,7 @@ class ALaterPlugin(unittest.TestCase):
     def test_on_beside_combat_overlays(self):
         s = self.before("combat", "bazaar")
         self.assertTrue(PG.on(s, "clock") and PG.kind_on(s, "clock") and PG.overlay_tab_on(s, "clock"))
-        self.assertEqual(s[PG.ON], ["combat", "bag", "clock", "bazaar"])
+        self.assertEqual(s[PG.ON], ["combat", "marker", "range", "colours", "bag", "clock", "bazaar"])
         self.assertEqual(s[PG.DUE], [])                      # (the "This is new:" tour shows it)
 
     def test_not_without_them(self):
@@ -152,12 +155,12 @@ class ALaterPlugin(unittest.TestCase):
 
     def test_the_older_split_too(self):
         s = self.before("combat", "dungeons")
-        self.assertEqual(PG.turned_on(s), ["combat", "bag", "clock", "guide", "quests", "runlog"])
+        self.assertEqual(PG.turned_on(s), ["combat", "marker", "range", "colours", "bag", "clock", "guide", "quests", "runlog"])
 
     def test_bag_and_recap_stay_with_who_had_them(self):
         """They were parts of Combat overlays and Combat alerts, also in the test builds that knew the clock."""
         s = settings(**{PG.CHOSEN: True, PG.ON: ["combat", "alerts"], PG.KNOWN: ["clock"]})
-        self.assertEqual(PG.turned_on(s), ["combat", "bag", "alerts", "recap"])      # (the clock: turned off before)
+        self.assertEqual(PG.turned_on(s), ["combat", "marker", "range", "colours", "bag", "alerts", "recap"])   # (the clock: turned off before)
         s = settings(**{PG.CHOSEN: True, PG.ON: ["alerts"], PG.KNOWN: ["clock"]})
         self.assertEqual(PG.turned_on(s), ["alerts", "recap"])
         PG.choose(s, ["alerts"])
@@ -173,6 +176,32 @@ class ALaterPlugin(unittest.TestCase):
         self.assertFalse(PG.kind_on(s, "callouts") or PG.kind_on(s, "bag") or PG.overlay_tab_on(s, "party"))
         s = settings(**{PG.CHOSEN: True, PG.ON: ["combat", "alerts"]})
         self.assertFalse(any(PG.kind_on(s, k) for k in ("bag", "supplies", "recap")))
+
+    def test_the_target_marker_and_skill_range_go_with_combat_overlays(self):
+        known = ["clock", "bag", "recap", "enemies"]                    # (a test build's settings, with it in there)
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["combat"], PG.KNOWN: list(known)})
+        self.assertEqual(PG.turned_on(s), ["combat", "marker", "range", "colours"])
+        PG.choose(s, ["combat"])
+        self.assertFalse(PG.on(s, "marker") or PG.kind_on(s, "marker") or PG.overlay_tab_on(s, "marker"))
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["bazaar"], PG.KNOWN: list(known)})
+        self.assertEqual(PG.turned_on(s), ["bazaar"])
+        PG.choose(s, ["marker"])                                        # (without Combat overlays)
+        self.assertTrue(PG.kind_on(s, "marker") and PG.place_on(s, ("overlays", "marker")))
+        self.assertFalse(PG.kind_on(s, "target") or PG.overlay_tab_on(s, "target") or PG.kind_on(s, "skill_range"))
+        self.assertIn("marker", PG.NEW_PLAYER)
+
+    def test_skill_colours_come_to_who_had_skill_range_in_a_test_build(self):
+        s = settings(**{PG.CHOSEN: True, PG.ON: ["combat", "range"], PG.KNOWN: ["clock", "bag", "recap", "enemies", "marker", "range"]})
+        self.assertEqual(PG.turned_on(s), ["combat", "range", "colours"])     # (the marker: turned off before)
+        PG.choose(s, ["combat", "range"])
+        self.assertEqual(PG.turned_on(s), ["combat", "range"])
+
+    def test_the_window_on_the_skill_bar_is_for_both(self):
+        for keys, there in ((["range"], True), (["colours"], True), (["range", "colours"], True), (["combat"], False)):
+            s = settings(**{PG.CHOSEN: True, PG.ON: keys})
+            self.assertEqual(PG.kind_on(s, "skill_range"), there, keys)
+            self.assertEqual((PG.overlay_tab_on(s, "skill_range"), PG.overlay_tab_on(s, "skill_colours")),
+                             ("range" in keys, "colours" in keys))
 
     def test_it_runs_on_its_own(self):
         s = settings(**{PG.CHOSEN: True, PG.ON: ["clock"]})

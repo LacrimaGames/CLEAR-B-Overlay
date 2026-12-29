@@ -3,7 +3,9 @@ MIT licence: assets/megaten/LICENSE.txt), cut down by tools/update_megaten_data.
 
   dungeons.json        each dungeon's enemies (bosses marked), their level, HP and affinities, the
                        drops and chests with their chances, item names
-  dungeon-guides.json  the mechanics of the dungeons that aren't just "go in and kill everything"
+  dungeon-guides.json  what to do in each dungeon: step by step with the places on its maps
+                       (guides/steps.py), or for some the mechanics as text (mechanics())
+  guide-maps.json      those maps' walls and doors (the other floors': floor_maps())
   quest-guide.json     every quest's steps: who to talk to and where, the answers, the kill goals
 
 Their steps and drops come from the public server's scripts (comp_hack), not NewMoon's live
@@ -15,14 +17,23 @@ import os
 import re
 import threading
 
+from . import zones as Z
 from .storage import asset
 
 log = logging.getLogger("megaten")
 
 FOLDER = asset("megaten")
+OUR_MAPS = asset(os.path.join("guides", "maps"))
 # The server's element names (their data's) as the game names them.
 ELEMENTS = {"Strike": "Blunt", "Long-range": "Handgun", "Pierce": "Rifle", "Electric": "Elec", "Curse": "Death",
             "Magic force": "Mystic", "Word": "Words of Power"}
+# The floor at the end of a room's name ("Logic Space Floor 3", "Denshi Kairo 012F", "TMG Building (False)
+# North F02"): the dungeon is named without it.
+FLOOR = re.compile(r"(?:\s+(?:north|south))?\s+(?:floor \d+|b?\d+f|f\d+)$", re.I)
+# Rooms whose dungeon BABEL has under another name (the same maps).
+OTHER_NAMES = {"old tokyo metro - to ueno": "Old Tokyo Metro: Ueno (B)",
+               "old tokyo metro - to shinagawa": "Old Tokyo Metro: Shinagawa (B)",
+               "virtual beach: south country": "Virtual Beach-Southern Country"}
 # The game's order (its affinity table's), and what the guide shows (not Support, Special, ...).
 ORDER = ("Slash", "Thrust", "Blunt", "Handgun", "Rifle", "Spread", "Fire", "Ice", "Elec", "Almighty", "Force",
          "Expel", "Death", "Mystic", "Nerve", "Mind", "Words of Power")
@@ -51,6 +62,25 @@ def guides(folder=None):
     return _load("dungeon-guides.json", folder)
 
 
+def guide_maps(folder=None):
+    """{map file: its outline} (guides/steps.py)."""
+    return _load("guide-maps.json", folder)
+
+
+def floor_maps():
+    """{map file: its outline} of the dungeon floors BABEL has no map of, made from the game's own map files
+    (tools/make_floor_maps.py)."""
+    return _load("floor-maps.json", OUR_MAPS)
+
+
+def step_guides(room, folder=None):
+    """The guides with maps and steps of the dungeon named `room` (_named): two for a name two have. None for
+    one that has only a text guide of its own ("Shinagawa Ice Cave (Land)" is not "Shinagawa Ice Cave")."""
+    entries = guides(folder).get("guides") or ()
+    found = _named(entries, room)
+    return [g for g in entries if g["name"] == found["name"] and g.get("stories")] if found else []
+
+
 def face_file(npc, folder=None):
     """The file of NPC `npc`'s face (npc-pictures.json, BABEL's), or None."""
     name = _load("npc-pictures.json", folder).get(str(npc)) if npc is not None else None
@@ -72,16 +102,32 @@ def quests(folder=None):
     return cached
 
 
+def dungeon_name(room):
+    """The dungeon of the room named `room`: without the floor at its end (FLOOR), by BABEL's name for it
+    where that is another one (OTHER_NAMES)."""
+    name = FLOOR.sub("", " ".join(str(room or "").split()))
+    return OTHER_NAMES.get(name.lower(), name)
+
+
 def _match(entries, room):
-    """The entry named `room` (any case), else the one `room` is with a tag more ("Shibuya Quartz"
-    for "Shibuya Quartz (!)"); not one whose name is only the start of it ("Nakano" isn't "Nakano
-    Underground Ruins")."""
+    """The entry for `room` (_named), or for the dungeon it is one way into (zones.ROUTES: "Home II" for
+    "Home II Ichigaya Ruins Route")."""
+    found = _named(entries, room)
+    way = None if found else Z.route_of(room)
+    return _named(entries, way[0]) if way else found
+
+
+def _named(entries, room):
+    """The entry named `room` (any case) or `room` without its floor (dungeon_name), else the one `room` is
+    with a tag more ("Shibuya Quartz" for "Shibuya Quartz (!)"); not one whose name is only the start of it
+    ("Nakano" isn't "Nakano Underground Ruins")."""
     low = " ".join(str(room or "").split()).lower()
     if not low:
         return None
-    exact = [e for e in entries if e.get("name", "").lower() == low]
-    if exact:
-        return exact[0]
+    for name in dict.fromkeys((low, dungeon_name(low).lower())):
+        exact = [e for e in entries if e.get("name", "").lower() == name]
+        if exact:
+            return exact[0]
     starts = [e for e in entries if e.get("name") and low.startswith(e["name"].lower() + " (")]
     return max(starts, key=lambda e: len(e["name"])) if starts else None
 

@@ -174,7 +174,7 @@ def for_here(rules, zone, names=None, pid=None):
     dungeon = (ZN.area(zone) or 0) >= ZN.DUNGEON_FROM
     name = None
     if names is not None and (dungeon or any(r["on"] and r.get("where") and r["where"] not in ZN.PICK for r in rules)):
-        name = names.of(pid, zone)
+        name = ZN.room_name(names, pid, zone)
 
     def here(r):
         where = r.get("where")

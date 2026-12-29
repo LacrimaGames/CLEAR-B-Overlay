@@ -2,3 +2,4 @@ From MegaTen Player Tools (BABEL) by Rubito: https://github.com/carlosrijo/megat
 Commit: e20d8d623f56dab6c64c492755ff155ae92938ee
 Taken: 2026-12-05
 Licence: MIT (LICENSE.txt). Cut down to what CLEAR-B Overlay uses (tools/update_megaten_data.py).
+The dungeon guides and maps: commit 632b338dd3f41f3c9c7cd016f31de7d4f4c2de66, taken 2026-12-29

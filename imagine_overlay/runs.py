@@ -3,6 +3,8 @@
 A run starts when your character enters a dungeon (or with Start run / the run hotkey, for
 farming outside them) and ends once it has been out of the dungeons for RUN_GAP seconds (a death
 or a short trip out is still the same run), when it enters another dungeon, or with Stop run.
+Going in again meanwhile is another entry of the same run (a boss fought over and over): with more
+than one, the run says how many there were and how long one took on average.
 While it runs, a small overlay shows the time, the Macca, what dropped (each at its usual bazaar
 price, from the Bazaar Checker's copy of the prices: no extra downloads), the XP and the total
 per hour; when it ends, a summary lists every drop, and the run goes into the log (runs.json,
@@ -11,7 +13,8 @@ the last KEEP runs).
 Read every READ_EVERY seconds: the bag (Reads.inventory: what came in is counted, what went out
 isn't: a potion used doesn't lower the loot; nothing that came in while the depository, the
 Material Tank, a vendor, a stall, a trade or an NPC talk was open), the Macca in it (Macca, and Macca Notes at their
-worth), your level and XP (world.xp). Magnetite isn't counted. It only reads.
+worth), your level and XP (world.xp). Magnetite isn't counted, nor is a Presser the game makes of what
+you had. It only reads.
 """
 import json
 import logging
@@ -40,10 +43,25 @@ NOT_LOOT_KEYS = {str(i) for i in NOT_LOOT}
 LEVEL_IN_MAX = 100 * 3600    # "level in ~..." isn't shown when it's further away than this
 FINISH_H = 26                # the overlay's Finish run now button's row
 LAST_DROPS = 3               # drops the overlay lists
+ENTRIES_H = 18               # ... its line with the entries
 FARMING = "Farming"
 # windows items come into the bag through that aren't drops: the Item Depository List (open with
 # the depository, by its NPC or remotely), the Material Tank, a vendor's or a player's stall
 TRANSFER_WINDOWS = (0x173D34C, 0x171C144, 0x172498C)
+
+
+PRESSER = "Presser"          # the game packs 50,000 Magnetite into a MAG Presser by itself, and apples into theirs
+PRESSED = 100                # ... so many of another item gone in the same moment for each: made of what you had
+PRESSED_MAG = 30_000         # (Magnetite: far more than a round of skills uses in the two seconds between reads)
+
+
+def pressed(gained, name, before, have):
+    """Whether `gained` more of the item called `name` were made from what the bag held already: a
+    Presser, with so much of another item gone from it at the same time."""
+    if not name or PRESSER.lower() not in name.lower():
+        return False
+    return any(n - have.get(item, 0) >= (PRESSED_MAG if item == MAGNETITE else PRESSED) * gained
+               for item, n in before.items() if item not in (MACCA, MACCA_NOTE))
 
 
 def gap_of(s):
@@ -103,14 +121,18 @@ class Run:
         self.xp0 = levels(xp)
         self.xp = 0.0               # levels gained (0.148: 14.8 % of a level)
         self.out_since = None       # when it left the dungeons (the run ends RUN_GAP later)
+        self.entries = 1            # how often you went into the dungeon
+        self.inside = 0.0           # seconds spent in it, without the entry that is still going on
+        self.entered = self.started # when that one began (None: you are out)
         self.me = None              # your character's entity number when last read (a new one: re-entered)
 
-    def feed(self, have, xp, loot=True):
+    def feed(self, have, xp, loot=True, name_of=lambda item: None):
         """A new count of the bag and the XP. Not `loot`: what came in isn't counted (taken from
-        the depository or the Material Tank, bought, traded)."""
+        the depository or the Material Tank, bought, traded). Nor is a Presser made from what you
+        had (pressed; `name_of(item)`: the item's name)."""
         for item, n in have.items():
             gained = n - self.last.get(item, 0)
-            if loot and gained > 0 and item not in NOT_LOOT:
+            if loot and gained > 0 and item not in NOT_LOOT and not pressed(gained, name_of(item), self.last, have):
                 self.items[item] = self.items.get(item, 0) + gained
                 self.drops.append((item, gained))
                 self.drops = self.drops[-20:]
@@ -123,13 +145,32 @@ class Run:
     def seconds(self, now=None):
         return (time.time() if now is None else now) - self.started
 
+    def went_out(self, now):
+        self.out_since = now
+        if self.entered is not None:
+            self.inside, self.entered = self.inside + now - self.entered, None
+
+    def went_in(self, now):
+        self.out_since = None
+        if self.entered is None:
+            self.entries, self.entered = self.entries + 1, now
+
+    def each(self):
+        """How many seconds an entry took on average, or None before one is over (the one that is still
+        going on doesn't count: it would make the average too short)."""
+        over = self.entries - (self.entered is not None)
+        return self.inside / over if over else None
+
     def record(self, market, now=None):
         """The run as the log keeps it."""
         now = time.time() if now is None else now
         loot = total_value(market, self.items)
-        return {"who": self.who, "where": self.where, "started": self.started, "seconds": round(self.seconds(now)),
-                "macca": self.macca, "loot": round(loot), "xp": round(self.xp, 6),
-                "items": {str(i): n for i, n in self.items.items()}}
+        out = {"who": self.who, "where": self.where, "started": self.started, "seconds": round(self.seconds(now)),
+               "macca": self.macca, "loot": round(loot), "xp": round(self.xp, 6),
+               "items": {str(i): n for i, n in self.items.items()}}
+        if self.entries > 1:
+            out["entries"], out["each"] = self.entries, round(self.each())
+        return out
 
     def worth_keeping(self, now=None):
         return self.seconds(now) >= SHORTEST or self.items or self.macca
@@ -235,7 +276,7 @@ class RunOverlay(Floating):
         if run is not None and me is not None and run.me is not None and me != run.me:
             run.last = dict(have)               # (re-entered the game: the bag taken as it is now, nothing counted)
         elif run is not None:
-            run.feed(have, xp, loot=not self._moving_items(client))
+            run.feed(have, xp, loot=not self._moving_items(client), name_of=lambda item: item_name(self.app, item))
         if run is not None:
             run.me = me
             if run.manual:
@@ -244,9 +285,9 @@ class RunOverlay(Floating):
                 self.finish()                   # (straight into another dungeon: a new run)
                 run = None
             elif inside:
-                run.out_since = None
+                run.went_in(time.time())
             elif run.out_since is None:
-                run.out_since = time.time()
+                run.went_out(time.time())
             elif time.time() - run.out_since >= gap_of(s):
                 self.finish()
                 return
@@ -278,7 +319,7 @@ class RunOverlay(Floating):
     def _dungeon_name(self, zone):
         names = getattr(self.app, "zone_names", None)
         try:
-            room = names.of(self.overlay.client.pid, zone) if names is not None else None
+            room = Z.room_name(names, self.overlay.client.pid, zone)
         except Exception:
             room = None
         guide = getattr(self.overlay, "dungeon_guide", None)
@@ -318,8 +359,8 @@ class RunOverlay(Floating):
         runs = getattr(self.app, "runs", None)
         if runs is not None:
             runs.add(record)
-        log.info("%s: run in %s ended: %s, Macca %+d, loot ~%s, XP +%.2f %%", self.overlay.client.label(),
-                 run.where, clock(record["seconds"]), record["macca"], record["loot"], record["xp"] * 100)
+        log.info("%s: run in %s ended: %s (%d entries), Macca %+d, loot ~%s, XP +%.2f %%", self.overlay.client.label(),
+                 run.where, clock(record["seconds"]), run.entries, record["macca"], record["loot"], record["xp"] * 100)
         page = getattr(self.app, "runs_page", None)
         if page is not None:
             page.refresh()
@@ -337,8 +378,10 @@ class RunOverlay(Floating):
         return self.font(size + 5, True), self.font(size), self.font(size, True), self.font(max(7, size - 1))
 
     def size(self):
+        run = self.run
         return (self.settings().get("run_width", 270),
-                120 + 20 * min(LAST_DROPS, len(self.run.drops) if self.run else 0) + FINISH_H)
+                120 + (ENTRIES_H if run and entries_text(run.entries, run.each()) else 0) +
+                20 * min(LAST_DROPS, len(run.drops) if run else 0) + FINISH_H)
 
     def paint_buttons(self, c, w):
         """The ⚙, and Finish run now along the bottom."""
@@ -382,6 +425,10 @@ class RunOverlay(Floating):
                   f"{n} item"), COLORS["ready"] if loot else COLORS["text"]),
                 ("XP", self._xp_line(run, seconds), COLORS["text"])]
         y = 40
+        entries = entries_text(run.entries, run.each())
+        if entries:
+            self.text(c, 8, y - 2, self.fit(entries, f, w - 16), COLORS["head"], f, anchor="w")
+            y += ENTRIES_H
         for k, v, col in rows:
             self.text(c, 8, y, k, COLORS["head"], f, anchor="w")
             self.text(c, 62, y, self.fit(v, b, w - 70), col, b, anchor="w")
@@ -433,6 +480,16 @@ def clock_words(seconds):
     return f"{m // 60} h {m % 60} min" if m >= 60 else f"{max(1, m)} min"
 
 
+def entries_text(entries, each):
+    """"20 entries, 38 s each": how often you went into the dungeon in a run and how long that took on
+    average; "" for a run with one entry (or an older one, which doesn't say)."""
+    if not entries or entries < 2 or each is None:
+        return ""
+    m, s = divmod(round(each), 60)
+    took = clock_words(each) if m >= 60 else " ".join(([f"{m} min"] if m else []) + ([f"{s} s"] if s or not m else []))
+    return f"{entries} entries, {took} each"
+
+
 def item_name(app, item):
     from .gear import _known_names
     names = getattr(app, "item_names", None)
@@ -453,6 +510,9 @@ def fill_summary(app, inner, record):
     head.pack(fill="x")
     T.label(head, f"Run finished: {record.get('where')}", fg=T.ACCENT_HI, font=T.FONT_TITLE).pack(side="left")
     T.label(head, record.get("who") or "", fg=T.MUTED).pack(side="right", padx=(16, 0))
+    entries = entries_text(record.get("entries"), record.get("each"))
+    if entries:
+        T.label(inner, entries, fg=T.MUTED).pack(anchor="w", pady=(2, 0))
     seconds = record.get("seconds") or 0
     loot = record.get("loot") or 0
     hourly = per_hour(loot + (record.get("macca") or 0), seconds)
@@ -681,7 +741,7 @@ class RunsPage:
             return
         for c, t in enumerate(("WHEN", "WHERE", "TIME", "MACCA", "LOOT", "PER HOUR")):
             T.label(self.last, t, fg=T.FAINT, font=T.FONT_LABEL).grid(row=1, column=c, sticky="w", padx=(0, 10))
-        for r, run in enumerate(runs[:15], start=2):
+        for r, run in zip(range(2, 32, 2), runs):         # (two rows each: the second for its entries)
             hourly = per_hour((run.get("loot") or 0) + (run.get("macca") or 0), run.get("seconds") or 0)
             when = time.strftime("%a %H:%M", time.localtime(run.get("started") or 0))
             cells = (when, run.get("where") or "", clock(run.get("seconds") or 0), money(run.get("macca")),
@@ -690,6 +750,11 @@ class RunsPage:
                 label = T.label(self.last, v, fg=T.TEXT if c in (1, 4, 5) else T.MUTED,
                                 font=T.FONT_BOLD if c == 1 else T.FONT, cursor="hand2")
                 label.grid(row=r, column=c, sticky="w", padx=(0, 10), pady=2)
+                label.bind("<Button-1>", lambda e, rec=run: Summary(self.app, rec))
+            entries = entries_text(run.get("entries"), run.get("each"))
+            if entries:
+                label = T.label(self.last, entries, fg=T.MUTED, font=T.FONT_SMALL, cursor="hand2")
+                label.grid(row=r + 1, column=1, columnspan=5, sticky="w", pady=(0, 2))
                 label.bind("<Button-1>", lambda e, rec=run: Summary(self.app, rec))
         T.paragraph(self.last, "Select a run to view its drops.").grid(row=40, column=0, columnspan=6, sticky="ew",
                                                                     pady=(8, 0))

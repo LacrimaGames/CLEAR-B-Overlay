@@ -9,6 +9,9 @@ WS_EX_TOOLWINDOW = 0x80
 WS_EX_NOACTIVATE = 0x08000000  # clicking it never takes focus from the game
 WS_EX_TRANSPARENT = 0x20        # the mouse goes through it
 WS_EX_LAYERED = 0x80000
+# (as a handle: a plain -1 reaches 64-bit Windows as 0xFFFFFFFF, which is no window, and SetWindowPos then
+# does nothing at all: no move either)
+HWND_TOPMOST = W.HWND(-1)
 
 
 class _GuiThreadInfo(ctypes.Structure):
@@ -91,7 +94,7 @@ def on_screen(hwnd):
     return bool(hwnd) and bool(user32.IsWindowVisible(hwnd)) and not user32.IsIconic(hwnd)
 
 
-GW_HWNDPREV = 3                     # the next window above, in the z-order
+GW_HWNDNEXT, GW_HWNDPREV = 2, 3     # the next window below, and above, in the z-order
 DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_CLOAKED = 9, 14
 COVER_GRID = (24, 14)               # points checked across the game's client area
 
@@ -207,7 +210,7 @@ def move_window(toplevel, x, y, on_top=True):
     """Move a Tk toplevel to screen (x, y), on top (or, not `on_top`, where it is in the
     order of windows), without activating it."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
-    HWND_TOPMOST, SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = -1, 0x1, 0x4, 0x10
+    SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x4, 0x10
     user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), 0, 0,
                         SWP_NOSIZE | SWP_NOACTIVATE | (0 if on_top else SWP_NOZORDER))
 
@@ -217,8 +220,24 @@ def keep_on_top(toplevel):
     Through Wine, a window that was dragged or clicked active can lose its place above the
     game once the game is active again; this puts it back."""
     hwnd = user32.GetParent(toplevel.winfo_id()) or toplevel.winfo_id()
-    HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = -1, 0x1, 0x2, 0x10
+    SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
     user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+
+
+def put_under(toplevel, others):
+    """Put a Tk toplevel just under the lowest of the Tk toplevels `others`, still on top of the game;
+    nothing is moved or activated. (A window that shows comes up over all the others.)"""
+    hwnd, theirs, lowest = toplevel_hwnd(toplevel), {toplevel_hwnd(t) for t in others}, None
+    h = hwnd
+    for _ in range(500):
+        h = user32.GetWindow(h, GW_HWNDNEXT)
+        if not h or not user32.GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST:
+            break
+        if h in theirs:
+            lowest = h
+    if lowest is not None:
+        SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
+        user32.SetWindowPos(hwnd, lowest, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
 
 
 KEEP_ON_TOP_MS = 1000           # how often a popup that stays on top is put back there

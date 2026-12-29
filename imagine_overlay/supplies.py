@@ -284,9 +284,9 @@ class SuppliesCard:
             w.destroy()
         supplies = (s or {}).get("supplies") or []
         if not supplies:
-            T.label(self.rows, "No supplies yet. Add items such as Repair Kits, revival items, or MAG.",
-                    fg=T.MUTED).grid(
-                row=0, column=0, sticky="w")
+            T.paragraph(self.rows, "No supplies yet. Add items such as Repair Kits, revival items, or MAG.").grid(
+                row=0, column=0, sticky="ew")
+            self.rows.columnconfigure(0, weight=1)
             return
         have = self._have()
         for col, t in enumerate(("ITEM", "IN INVENTORY", "WARN BELOW", "")):

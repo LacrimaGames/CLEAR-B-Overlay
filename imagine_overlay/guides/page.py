@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .. import theme as T
 from . import data as D
+from .popup import OPENS
 
 log = logging.getLogger("guides")
 
@@ -26,17 +27,26 @@ class GuidesPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         body = app._section(left, "Dungeon Guide",
-                            "When you enter a dungeon, the guide opens over the game with dungeon mechanics, "
-                            "boss weaknesses and resistances, boss chests and drops, and enemy data from BABEL. "
-                            "Your custom route and map are shown when available. Select a section to expand or "
-                            "collapse it; Drops includes item images. The guide closes when you leave the "
-                            "dungeon. Select – to collapse it to the header, or use ⚙ to change its width, text "
-                            "size, and visibility. Applies to all characters.")
+                            "Opens in-game when you enter a dungeon and closes when you leave it. The map "
+                            "shows the floor, your position, and the enemies that are still alive. In 85 "
+                            "dungeons, a list of steps follows you automatically. Most other dungeons have a "
+                            "text guide next to the map. The other tabs list enemies with their weaknesses, "
+                            "drops, routes made by players, and your own notes. In the header, select the four "
+                            "arrows for the large guide, the small screen for the small guide, or – for the "
+                            "header only. Select ⚙ to change the width and text size. Applies to all "
+                            "characters.")
         self.v_on = tk.BooleanVar(value=app.settings.get("dungeon_guide", True))
         ttk.Checkbutton(body, text="Automatically show the Dungeon Guide when entering a dungeon", style="Card.TCheckbutton",
                         variable=self.v_on, command=self.toggle).grid(row=2, column=0, sticky="w", pady=(4, 0))
+        T.label(body, "Open the guide as").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self.v_opens = tk.StringVar(value=next(iter(OPENS)))
+        line = tk.Frame(body, bg=T.CARD)
+        line.grid(row=4, column=0, sticky="ew", pady=(2, 0))
+        T.flow(line, [ttk.Radiobutton(line, text=text, value=value, variable=self.v_opens, style="Card.TRadiobutton",
+                                      command=self.toggle) for value, text in OPENS.items()])
+        self.opens_line = line
         hidden = tk.Frame(body, bg=T.CARD)
-        hidden.grid(row=3, column=0, sticky="w", pady=(8, 0))
+        hidden.grid(row=5, column=0, sticky="w", pady=(8, 0))
         self.hidden_note = T.label(hidden, "", fg=T.MUTED)
         self.hidden_note.pack(side="left")
         self.unhide = ttk.Button(hidden, text="Show All Again", style="Small.TButton", command=self.show_hidden)
@@ -60,11 +70,12 @@ class GuidesPage:
         self.tree.pack(fill="x")
         self.tree.bind("<Double-1>", lambda e: self.edit())
         buttons = tk.Frame(body, bg=T.CARD)
-        buttons.grid(row=3, column=0, sticky="w", pady=(8, 0))
-        for text, command in (("New Guide", self.new), ("Edit", self.edit), ("Import", self.import_file),
-                              ("Export", self.export), ("Delete", self.delete)):
+        buttons.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        T.flow(buttons, [
             ttk.Button(buttons, text=text, style="Accent.TButton" if text == "New Guide" else "Small.TButton",
-                       command=command).pack(side="left", padx=(0, 6))
+                       command=command)
+            for text, command in (("New Guide", self.new), ("Edit", self.edit), ("Import", self.import_file),
+                                  ("Export", self.export), ("Delete", self.delete))])
         self.status = T.paragraph(body, "", fg=T.MUTED)
         self.status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
         body.columnconfigure(0, weight=1)
@@ -78,11 +89,14 @@ class GuidesPage:
     # ------------------------------------------------------------ the switch and the hidden ones
 
     def load(self):
-        """The Dungeon Guide's switch (a ⚙ may have changed it)."""
+        """The Dungeon Guide's switch and how it opens (a ⚙ may have changed them)."""
         self.v_on.set(bool(self.app.settings.get("dungeon_guide", True)))
+        opens = self.app.settings.get("guide_open_as")
+        self.v_opens.set(opens if opens in OPENS else next(iter(OPENS)))
 
     def toggle(self):
         self.app.settings["dungeon_guide"] = bool(self.v_on.get())
+        self.app.settings["guide_open_as"] = self.v_opens.get()
         self.app.save_settings()
 
     def show_hidden(self):
@@ -212,10 +226,11 @@ class GuidesPage:
 def data_source(app, parent):
     """Where the dungeon and quest data comes from (the Dungeon Guide's and Quest Tracker's pages)."""
     body = app._section(parent, "Data sources",
-                        "Dungeon mechanics, enemies, affinities, drops, and quest steps are sourced with "
-                        "permission from BABEL (MegaTen Player Tools) by Rubito under the MIT license. The data "
-                        "comes from the public server’s scripts, not NewMoon’s live server, so some details may "
-                        "differ from the live game.")
+                        "Dungeon maps, steps, enemies, affinities, drops, and quest steps are sourced with "
+                        "permission from BABEL (MegaTen Player Tools) by Rubito under the MIT license. The "
+                        "data comes from the public server’s scripts, not NewMoon’s live server, so some "
+                        "details may differ from the live game. Maps that BABEL does not have are made from "
+                        "the game’s own map files.")
     body.columnconfigure(0, weight=1)
 
 
@@ -232,9 +247,9 @@ class QuestsPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         body = app._section(left, "Quest Tracker",
-                            "Displays your active quests over the game and refreshes their status every few "
-                            "seconds (read-only). Quests with objectives in your current area appear first and "
-                            "are marked “Here.” Select a quest to view its current step, including kill counts, "
+                            "Displays your active quests in-game and refreshes their status every few seconds "
+                            "(read-only). Quests with objectives in your current area appear first and are "
+                            "marked “Here.” Select a quest to view its current step, including kill counts, "
                             "NPCs and locations, and dialogue choices. Select Hide This Quest to move it to "
                             "Hidden. Use ⚙ to adjust the tracker width, text size, and visibility.")
         self.v_quests = tk.BooleanVar(value=True)

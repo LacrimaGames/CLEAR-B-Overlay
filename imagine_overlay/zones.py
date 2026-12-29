@@ -7,6 +7,9 @@ for the record of the zone the character is in (its number, a name, and more rec
 before and after it), then read whole. The names are kept in zone_names.json, so this is needed
 only for a zone not seen before (or after a game update added zones). Reading only.
 
+Each record also names the zone's map file ("MD02_002_05.qmp"), which is how the Dungeon Guide
+knows which of a dungeon's maps you are on. They are kept in zone_maps.json.
+
 (Brought back from 1.9.0's DPS meter, which is gone: only the zone names and the dungeon list.)
 """
 import ctypes
@@ -24,12 +27,15 @@ from .storage import DATA_DIR, atomic_write
 
 log = logging.getLogger("zones")
 PATH = os.path.join(DATA_DIR, "zone_names.json")
+MAPS_PATH = os.path.join(DATA_DIR, "zone_maps.json")
 RECORD = 1320
 NAME = 36
 MOST = 5000                   # records read at most (the table has about 950)
 RETRY = 60                    # seconds before a lookup that found nothing is tried again
 CHUNK = 1 << 22
 PRINTABLE = re.compile(rb"[ -~]+\Z")
+MAP_AT = 128                  # where a record's map file should be; anywhere else in it counts too
+MAP_FILE = re.compile(rb"(?<![A-Za-z0-9_])(M[A-Z]\d\d_\d{3}_\d\d)(?![0-9])")
 
 
 def _name(raw):
@@ -38,9 +44,23 @@ def _name(raw):
     return text.decode("latin-1") if text and PRINTABLE.match(text) else None
 
 
+class Table(dict):
+    """The zone table's {zone: name}, with its map files: maps {zone: "MD02_002_05"}."""
+
+    def __init__(self):
+        super().__init__()
+        self.maps = {}
+
+
+def _map_file(raw):
+    """The map file record `raw` names, or None."""
+    hit = MAP_FILE.match(raw, MAP_AT) or MAP_FILE.search(raw, 4 + NAME)
+    return hit[1].decode("ascii") if hit else None
+
+
 def parse(data, at):
-    """{zone: name} of the table holding a record at offset `at` of `data`, or None if `at`
-    isn't such a record (no records next to it)."""
+    """The Table holding a record at offset `at` of `data`, or None if `at` isn't such a record
+    (no records next to it)."""
     def record(i):
         if i < 0 or i + 4 + NAME > len(data):
             return None
@@ -53,16 +73,18 @@ def parse(data, at):
     start = at
     while record(start - RECORD) and (at - start) // RECORD < MOST:
         start -= RECORD
-    out, i = {}, start
+    out, i = Table(), start
     while (rec := record(i)) and len(out) < MOST:
         out[rec[0]] = rec[1]
+        if file := _map_file(data[i:i + RECORD]):
+            out.maps[rec[0]] = file
         i += RECORD
     return out
 
 
 def find_names(pid, zone):
-    """Look through the client's memory for the zone table, by the record of `zone`; its
-    {zone: name}, or None if not found."""
+    """Look through the client's memory for the zone table, by the record of `zone`; the Table,
+    or None if not found."""
     k32 = MS.kernel32()
     h = k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
     if not h:
@@ -144,12 +166,36 @@ def dungeon_of(zone, name):
 
 
 # Rooms named apart from their dungeon: the dungeon's name (Mound of Masakado's last room).
-ALIASES = {"Masakado": "Mound of Masakado"}
+HIDDEN_DUNGEON = "Mound of Masakado"      # ... whose other rooms' name the game (and BABEL) gives as "???"
+ALIASES = {"Masakado": HIDDEN_DUNGEON}
 def _starts(name, words):
     """Whether `name` begins with `words`, as whole words, any case ("Shibuya Quartz (!)" with
     "Shibuya Quartz"; "Hongo" isn't in "Hongoku")."""
     name, words = (name or "").strip().lower(), words.strip().lower()
     return bool(words) and name.startswith(words) and not name[len(words):len(words) + 1].isalnum()
+
+
+# Dungeons with several ways in: the first room is named after the way ("Home II Ichigaya Ruins
+# Route"), the rooms after it, which every way shares, only after the dungeon ("Home II").
+ROUTES = {"Home II": tuple(d for d in DUNGEONS if d.startswith("Home II "))}
+
+
+def route_of(name):
+    """(dungeon, way) for the first room of a way in ("Home II", "Home II Ichigaya Ruins Route"), or
+    None for any other room."""
+    return next(((dungeon, way) for dungeon, ways in ROUTES.items() for way in ways if _starts(name, way)), None)
+
+
+def shared_room(name):
+    """The dungeon (a ROUTES key) whose shared rooms are named `name`, or None."""
+    return next((d for d in ROUTES if (name or "").strip().lower() == d.lower()), None)
+
+
+def room_name(names, pid, zone):
+    """Names.room, or Names.of for one that can't tell the ways apart (None without names)."""
+    if names is None:
+        return None
+    return getattr(names, "room", names.of)(pid, zone)
 
 
 def own_place(zone, name):
@@ -164,7 +210,11 @@ def own_place(zone, name):
 
 
 def in_place(zone, name, where):
-    """Whether `zone` named `name` is in `where` (own_place's, or a zone's name typed by the player)."""
+    """Whether `zone` named `name` is in `where` (own_place's, or a zone's name typed by the player). A
+    room several ways share, with the way you came not known (the app started in there): it is."""
+    shared, way = shared_room(name), route_of(where)
+    if shared and way and way[0] == shared and (area(zone) or 0) >= DUNGEON_FROM:
+        return True
     own = own_place(zone, name)
     return bool(own) and (own.lower() == where.strip().lower() or
                           (own not in PICK or where not in PICK) and _starts(name, where))
@@ -178,21 +228,25 @@ class Names:
     """Zone names: from zone_names.json, and looked up in a client's memory (in the background,
     once per unknown zone and client) when a zone isn't in it."""
 
-    def __init__(self, path=PATH):
+    def __init__(self, path=PATH, maps_path=None):
         self.path = path
-        self.names = self._load()
+        self.maps_path = maps_path or (MAPS_PATH if path == PATH else path + ".maps")
+        self.names = self._load(self.path)
+        self.maps = self._load(self.maps_path)     # {zone: its map file, "" for none}: file()
         self.looking = {}             # (pid, zone) -> when it was looked up (again after RETRY)
+        self.ways = {}                # {pid: the way in it took last ("Home II Ichigaya Ruins Route")}: room()
         self.lock = threading.Lock()
 
-    def _load(self):
+    @staticmethod
+    def _load(path):
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             return {int(k): v for k, v in data.items() if isinstance(v, str)}
         except FileNotFoundError:
             return {}
         except Exception as e:
-            log.warning("zone_names.json unreadable (%s); looking the names up again", e)
+            log.warning("%s unreadable (%s); looking it up again", os.path.basename(path), e)
             return {}
 
     def of(self, pid, zone):
@@ -200,15 +254,44 @@ class Names:
         if not isinstance(zone, int):
             return None
         name = self.names.get(zone)
-        if name is not None:
-            return name
+        if name is None:
+            self._start(pid, zone)
+        return name
+
+    def file(self, pid, zone):
+        """The zone's map file ("MD02_002_05"), or None: none, or not known for now (then it is looked
+        up in the background, once for all zones)."""
+        if not isinstance(zone, int):
+            return None
+        file = self.maps.get(zone)
+        if file is None:
+            self._start(pid, zone)
+        return file or None
+
+    def _start(self, pid, zone):
+        """Look the zone table up in the background, unless that was tried a moment ago."""
         with self.lock:
             tried = self.looking.get((pid, zone))
             if tried is not None and time.monotonic() - tried < RETRY:
-                return None
+                return
             self.looking[(pid, zone)] = time.monotonic()
         threading.Thread(target=self._look, args=(pid, zone), daemon=True, name="zone names").start()
-        return None
+
+    def room(self, pid, zone):
+        """The zone's name as of() has it, but a room that several ways into a dungeon share is named
+        after the way client `pid` came in ("Home II" → "Home II Ichigaya Ruins Route"), so what is
+        for that way counts in all its rooms. The way is the last first room it was in."""
+        name = self.of(pid, zone)
+        if not name or (area(zone) or 0) < DUNGEON_FROM:
+            return name                      # (its rest room, a town: the way stays known)
+        way = route_of(name)
+        if way:
+            self.ways[pid] = way[1]
+        elif shared_room(name) is None:
+            self.ways.pop(pid, None)         # (another dungeon)
+        else:
+            return self.ways.get(pid) or name
+        return name
 
     def others(self, zone):
         """The known names of the other rooms on `zone`'s map (zone // 100), each once."""
@@ -229,12 +312,16 @@ class Names:
             return
         with self.lock:
             self.names.update(found)
-            data = {str(k): v for k, v in sorted(self.names.items())}
-        try:
-            atomic_write(self.path, json.dumps(data, ensure_ascii=False, indent=0))
-        except Exception as e:
-            log.debug("zone_names.json not saved: %s", e)
-        log.debug("zone names read: %d", len(found))
+            maps = getattr(found, "maps", {})
+            self.maps.update({z: maps.get(z, "") for z in found})
+            data = ((self.path, dict(self.names)), (self.maps_path, dict(self.maps)))
+        for path, kept in data:
+            try:
+                atomic_write(path, json.dumps({str(k): v for k, v in sorted(kept.items())}, ensure_ascii=False,
+                                              indent=0))
+            except Exception as e:
+                log.debug("%s not saved: %s", os.path.basename(path), e)
+        log.info("zone table read: %d zones, %d with a map file", len(found), len(maps))
 
 
 # ---------------------------------------------------------------- the dungeon you entered
@@ -336,3 +423,32 @@ def full_name(zone, room, said):
         return room
     low, low_said = room.strip().lower(), said.strip().lower()
     return said.strip() if low_said.startswith(low) and len(low_said) > len(low) else room
+
+
+def place_name(app, client, zone, room):
+    """full_name() for `client` in `zone`, whose room table name is `room`: from what its chat says you
+    entered (Entered), else what it said there before (Rooms), when that line has scrolled away."""
+    if not room or (area(zone) or 0) < DUNGEON_FROM:
+        return room
+    entered = client.__dict__.setdefault("_entered", Entered())
+    try:
+        said = entered.read(client.reads, client.mem)
+    except Exception as e:
+        log.debug("%s: entered line not read: %s", client.label(), e)
+        said = None
+    full, rooms = full_name(zone, room, said), getattr(app, "dungeon_rooms", None)
+    if rooms is not None:
+        if full != room:
+            rooms.learn(zone, full)
+        else:
+            full = full_name(zone, room, rooms.get(zone))
+    return full
+
+
+def other_names(app, zone):
+    """The names of the other rooms on `zone`'s map, with the dungeon's difficulty."""
+    names, rooms = getattr(app, "zone_names", None), getattr(app, "dungeon_rooms", None)
+    if (area(zone) or 0) < DUNGEON_FROM or not hasattr(names, "others"):
+        return []
+    said = rooms.get(zone) if rooms is not None else None
+    return [full_name(zone, o, said) for o in names.others(zone)]

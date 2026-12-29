@@ -29,7 +29,7 @@ SEEN, DUE = "plugin_guides_seen", "plugin_guides_due"
 KNOWN = "plugins_known"                # the later plugins (LATER) the player's choice already covers
 DEFAULTS = {ON: [], CHOSEN: False, SEEN: [], DUE: [], KNOWN: []}
 CORE = "Dashboard · Settings · Hotkeys · item protection · languages · updates"
-NEW_PLAYER = ("combat", "bag", "clock", "bazaar")      # ticked at first for a new player
+NEW_PLAYER = ("combat", "marker", "range", "colours", "bag", "clock", "bazaar")      # ticked at first for a new player
 
 
 def adds_lines(p):
@@ -54,22 +54,37 @@ class Plugin:
 
 PLUGINS = (
     Plugin("combat", "Combat Overlays",
-           "Track your buffs with the Buff List, Rotation Bar, Target, Focus, and Party frames.",
-           (("overlays", "Buff List, Rotation Bar, Target Frame, Focus Target, Party Frames"), ("hotkeys",
-                                                                                                "Ctrl+T, Ctrl+F")),
+           "Track your buffs with the Buff List, Rotation Bar, Target Frame, Focus Target, and Party Frames.",
+           (("overlays", "Buff List, Rotation Bar, Target Frame, Focus Target, Party Frames"),
+            ("hotkeys", "Ctrl+T, Ctrl+F")),
            kinds=("list", "bar", "target", "focus", "party"),
            hotkeys=("focus", "hp_focus"), overlay_tabs=("buffs", "list", "bar", "target", "party")),
+    Plugin("marker", "Target Marker",
+           "Marks your target in-game so you can see it in a crowd or behind damage numbers.",
+           (("overlays", "Target Marker"),), kinds=("marker",), overlay_tabs=("marker",)),
+    Plugin("range", "Skill Range",
+           "Marks your skills and your demon’s skills that cannot reach your target, on the game’s skill bar "
+           "and on the Rotation Bar.",
+           (("overlays", "Skill Range"),), kinds=("skill_range",), overlay_tabs=("skill_range",)),
+    Plugin("colours", "Skill Colours",
+           "Colours your skills to show what your target is weak to, resists, nulls, absorbs, or reflects.",
+           (("overlays", "Skill Colours"),), kinds=("skill_colours",), overlay_tabs=("skill_colours",)),
     Plugin("bag", "Bag and Supplies",
            "Shows your free inventory space and low supplies in small in-game badges.",
            (("overlays", "Bag Space, Supplies"),), kinds=("bag", "supplies"), overlay_tabs=("bag",)),
     Plugin("alerts", "Combat Alerts",
-           "Alerts for dangerous enemy casts, and notifications when a party member is down.",
-           (("tools", "Callouts"), ("overlays", "Callouts, Party Member Down")),
+           "Alerts you when an enemy starts a dangerous cast or a tracked enemy appears.",
+           (("tools", "Callouts"), ("overlays", "Callouts")),
            tools=("callouts",), kinds=("callouts",)),
     Plugin("recap", "Death Recap",
            "When your character dies, shows what hit you in the last 5 seconds: the damage, the healing, and "
            "your HP.",
            (("overlays", "Death Recap"),), kinds=("recap",), overlay_tabs=("recap",)),
+    Plugin("enemies", "Enemy Tracker",
+           "Shows how many enemies are left in your dungeon room, where they are, and what opens the door, "
+           "even if the game does not show them on low graphics settings.",
+           (("overlays", "Enemy Tracker, Room Map, Enemy Arrow"),),
+           kinds=("enemies_left", "room_map", "room_arrow"), overlay_tabs=("enemies",)),
     Plugin("clock", "Game Clock",
            "Shows the in-game time, the moon phase, and the server time on the game’s compass.",
            (("overlays", "Game Clock"),), kinds=("clock",), overlay_tabs=("clock",)),
@@ -89,7 +104,7 @@ PLUGINS = (
            tools=("lookup",), kinds=("lookup",),
            parts=("lookup", "hover_slots"), hotkeys=("lookup", "lookup_open")),
     Plugin("guide", "Dungeon Guide",
-           "Automatically display the dungeon guide in-game, including routes, bosses, and recommended supplies.",
+           "Shows a map and the steps of the dungeon you are in, with its bosses, enemies, and drops.",
            (("tools", "Dungeon Guide"), ("overlays", "Dungeon Guide")), tools=("guides",), kinds=("guide",)),
     Plugin("quests", "Quest Tracker",
            "Shows your active quests in-game and what is left to do.",
@@ -133,7 +148,8 @@ SPLIT = {"dungeons": ("guide", "quests", "runlog")}
 
 # Plugins that came after players had chosen: {new key: the plugin it goes with}. Once, it is on where
 # that one is on (its "This is new:" step shows it); from then on the player's own choice counts.
-LATER = {"clock": "combat", "bag": "combat", "recap": "alerts"}     # (bag, recap: parts of those before)
+LATER = {"clock": "combat", "bag": "combat", "recap": "alerts", "enemies": "guide",      # (bag, recap: parts of
+         "marker": "combat", "range": "combat", "colours": "combat"}                     # those before)
 
 
 def _upgrade(s):
@@ -180,9 +196,13 @@ def tool_on(app, tool):
 
 def kind_on(app, kind):
     """Whether overlay `kind` may show. The callouts' banner also tells you that you entered a dungeon
-    low on supplies: it is there for Bag and supplies too."""
+    low on supplies and that a party member is down: it is there for Bag and supplies and for Combat
+    overlays (the party frames) too. The window on the skill bar shows the marks of Skill Range and those
+    of Skill Colours."""
     if kind == "callouts":
-        return on(app, "alerts") or on(app, "bag")
+        return on(app, "alerts") or on(app, "bag") or on(app, "combat")
+    if kind == "skill_range":
+        return on(app, "range") or on(app, "colours")
     return kind not in _KIND or on(app, _KIND[kind])
 
 
@@ -191,9 +211,7 @@ def part_on(app, part):
 
 
 def overlay_tab_on(app, tab):
-    """The Overlays tab's own tabs: Party frames also shows for Combat alerts (When a party member dies)."""
-    if tab == "party":
-        return on(app, "combat") or on(app, "alerts")
+    """Whether the Overlays tab's own tab `tab` is there."""
     return tab not in _OVTAB or on(app, _OVTAB[tab])
 
 
@@ -250,6 +268,18 @@ def used(key, settings, data_dir=None):
     elif key == "clock":
         if any_on("clock_enabled"):
             return "new"
+    elif key == "marker":
+        if any_on("marker_enabled"):
+            return "new"
+    elif key == "range":
+        if any_on("range_hotbar") or any_on("range_demon") or any_on("range_bar"):
+            return "new"
+    elif key == "colours":
+        if any(any_on(k) for k in ("colours_hotbar", "colours_demon", "colours_bar", "colours_marker")):
+            return "new"
+    elif key == "enemies":
+        if any_on("enemies_left_enabled") or any_on("room_map_enabled") or any_on("room_arrow_enabled"):
+            return "new"
     elif key == "bag":
         if any_on("bag_enabled") or any_on("bag_sound") or any(c.get("supplies") for c in chars):
             return "on now"
@@ -259,8 +289,6 @@ def used(key, settings, data_dir=None):
     elif key == "alerts":
         if g("callouts_on", True) and any(r.get("on") for r in g("callouts") or () if isinstance(r, dict)):
             return "callouts are on"
-        if any_on("down_banner") or any_on("down_sound"):
-            return "on now"
     elif key == "bazaar":
         wished = len(g("wishlist") or ())
         if wished:
@@ -354,9 +382,27 @@ GUIDES = {
          "their remaining time, turns orange when a buff is running low, and flashes red with a chime when it is "
          "about to expire."),
         (("overlays", "list"), ("ovtab:list", "ovtab:bar", "ovtab:target", "ovtab:party"), "One tab per overlay",
-         "Enable or disable the Buff List, Rotation Bar, Target frame, and Party frames individually and preview "
-         "their appearance. To change an overlay’s size, use the ⚙ button beside it in the game. Unlock the "
-         "overlays to drag them in-game."),
+         "Enable or disable the Buff List, Rotation Bar, Target Frame, and Party Frames individually and "
+         "preview their appearance. To change an overlay’s size, use the ⚙ button beside it in the game. "
+         "Unlock the overlays to drag them in-game."),
+    ],
+    "marker": [
+        (("overlays", "marker"), ("marker",), "Target Marker",
+         "Marks your target in-game so you can see it in a crowd or behind damage numbers. Choose a style, a "
+         "colour, and a size here. With Skill Range or Skill Colours, skills can also appear under your "
+         "target."),
+    ],
+    "range": [
+        (("overlays", "skill_range"), ("skill_range",), "Skill Range",
+         "Marks skills that cannot reach your target with a dark red cover that shows how much closer you need "
+         "to be. It works on the game’s skill bar and on the Rotation Bar. Your demon’s skills are measured "
+         "from your demon. Turn each part on or off here."),
+    ],
+    "colours": [
+        (("overlays", "skill_colours"), ("skill_colours",), "Skill Colours",
+         "Colours your skills by how your target reacts to them: green for weak, yellow for resist, blue for "
+         "null or absorb, and red for reflect. Skills without a colour do normal damage. Choose a style and "
+         "your own colours here."),
     ],
     "bag": [
         (("overlays", "bag"), ("bag",), "Bag Space",
@@ -366,6 +412,12 @@ GUIDES = {
          "Track essential supplies and set a minimum quantity for each. An in-game badge lists items below their "
          "target quantity, a chime plays when supplies run low, and a warning appears if you enter a dungeon without "
          "enough."),
+    ],
+    "enemies": [
+        (("overlays", "enemies"), ("enemies",), "Enemy Tracker",
+         "Shows how many enemies are left in your dungeon room, which wave it is, and what opens the door, "
+         "even if the game does not show them on low graphics settings. The Room Map shows where they are, and "
+         "an arrow points to the nearest one. Turn each part on or off here."),
     ],
     "clock": [
         (("overlays", "clock"), ("clock",), "Game Clock",
@@ -409,7 +461,7 @@ GUIDES = {
          "Search items by name, ID, stat line, or location. View all three slots and the item’s drop source, or "
          "select an item to see which tickets contain it."),
         (("lookup",), ("lookup_game",), "In-game panel",
-         "Press Ctrl+I to open Item Lookup over the game (turn on Enable hotkeys for CLEAR-B in the Hotkeys tab "
+         "Press Ctrl+I to open Item Lookup in-game (turn on Enable hotkeys for CLEAR-B in the Hotkeys tab "
          "first). Hover over an item in a bazaar stall or the Analyze window to view its slots."),
         (("lookup",), ("lookup_si",), "Your gear and other players’ gear",
          "Show My Current Gear lists every equipped item and the source of each slot. You can also save your own "
@@ -417,12 +469,17 @@ GUIDES = {
     ],
     "guide": [
         (("guides",), ("tool:guides",), "Dungeon Guide",
-         "Automatically display the dungeon guide in-game, including routes, bosses, and recommended supplies."),
+         "Opens in-game when you enter a dungeon and shows a map with the enemies that are still alive. In 85 "
+         "dungeons, a list of steps follows you automatically. In the header, select the four arrows for the "
+         "large guide, the small screen for the small guide, or – for the header only."),
+        (("guides",), ("guide_opens",), "How the guide opens",
+         "By default, only the header opens when you enter a dungeon. Here you can choose the small guide or "
+         "the large guide instead, or turn the guide off."),
     ],
     "quests": [
         (("quests",), ("tool:quests",), "Quest Tracker",
-         ("Track active quests over the game and see their remaining objectives. Hide quests you no longer want "
-          "to follow.")),
+         ("Track active quests in-game and see their remaining objectives. Hide quests you no longer want to "
+          "follow.")),
     ],
     "runlog": [
         (("runs",), ("run_log",), "Run Log",

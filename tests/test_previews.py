@@ -63,7 +63,7 @@ class Previews(unittest.TestCase):
         self.assertNotIn("Repair Kit", self.texts())
         self.s.update(bag_enabled=False, supplies_badge=False)
         self.pv.draw("bag", self.canvas)
-        self.assertEqual(self.texts(), ["The Bag Space badge is turned off.", "The supplies badge is disabled."])
+        self.assertEqual(self.texts(), ["The Bag Space badge is turned off.", "The Supplies badge is turned off."])
         self.assertEqual(self.s["supplies"], [{"item": 9, "name": "Some Drink", "want": 6}])
 
     def test_the_bags_text_fits_in_other_languages(self):

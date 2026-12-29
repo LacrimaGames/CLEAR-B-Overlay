@@ -165,7 +165,10 @@ def party(client):
     """The other party members as Units (with their demons), in party order; [] if none."""
     reads, m = client.reads, client.mem
     try:
-        begin, end = struct.unpack("<II", m.read(reads.subsystem(PARTY_SUBSYSTEM) + PARTY_LIST_AT, 8))
+        at = reads.subsystem(PARTY_SUBSYSTEM)
+        if not at:                    # (no party: the game has no party list at all)
+            return []
+        begin, end = struct.unpack("<II", m.read(at + PARTY_LIST_AT, 8))
     except Exception as e:
         log.debug("no party list: %s", e)
         return []

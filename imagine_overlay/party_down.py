@@ -7,21 +7,21 @@ Read from what the party frames read (world.party: each member's HP, their demon
 is down while their HP is 0 (with a known maximum), read from their own character, loaded near
 you: the party list's numbers alone (a member loading, in another zone, out of reach) don't count.
 They're told about once they've read 0 for CONFIRM seconds, and not in the first SETTLE seconds
-after your zone changed (a loading screen reads 0 for those still loading). When the party frames
-are off, the party is read for this alone, once a second. It only reads: nothing is clicked,
+after your zone changed (a loading screen reads 0 for those still loading). It belongs to the
+Party Overlay: with "Enable the Party Overlay" off there is no pulse, banner or ping (the frames
+don't read the party then, and nothing else feeds this). It only reads: nothing is clicked,
 reviving stays yours.
 """
 import logging
 import time
 
-from . import callouts as CO, plugins as PG, zones as Z
+from . import callouts as CO, i18n as L, zones as Z
 from .buffs import sounds
 
 log = logging.getLogger("party_down")
 
 BANNER_SHOW = 8.0           # seconds the banner shows
 PULSE_EVERY = 0.5           # the frame's pulse: bright, then dim, this long each
-READ_EVERY = 1.0            # seconds between reads of the party while the party frames are off
 CONFIRM = 0.9               # seconds a member reads 0 HP before they count as down
 SETTLE = 5.0                # seconds after your zone changed (or couldn't be read) before anyone is told about
 KEYS = ("down_pulse", "down_banner", "down_sound", "down_demons", "down_dungeon_only")
@@ -49,7 +49,6 @@ class PartyDown:
         self.zero_since = {}        # {entity number: when it first read 0 HP}, not yet down
         self.zone = None            # your zone at the last read
         self.settle_until = -1e9    # until when nobody is told about (just after a zone change)
-        self.read_at = -1e9
 
     def settings(self):
         return self.overlay.settings()
@@ -57,24 +56,6 @@ class PartyDown:
     def wanted(self):
         s = self.settings()
         return any(s.get(k, True) for k in ("down_pulse", "down_banner", "down_sound"))
-
-    def tick(self):
-        """With the party frames off: read the party for this alone (once a second), if the
-        banner or the sound is on (the frames' pulse has no frames to pulse then)."""
-        party = self.overlay.party
-        s = self.settings()
-        frames = party.enabled() and PG.on(getattr(self.overlay, "app", None), "combat")   # (they read it)
-        if frames or not (s.get("down_banner", True) or s.get("down_sound", True)):
-            return
-        now = time.monotonic()
-        if now - self.read_at < READ_EVERY:
-            return
-        self.read_at = now
-        try:
-            from . import world
-            self.feed(world.party(self.overlay.client))
-        except Exception as e:
-            log.debug("%s: party not read: %s", self.overlay.client.label(), e)
 
     def _units(self, members):
         demons = self.settings().get("down_demons", False)
@@ -84,7 +65,7 @@ class PartyDown:
                 yield m.demon
 
     def feed(self, members, now=None):
-        """The party as just read: those newly down are told about. [(unit)] newly down."""
+        """The party as the party frames just read it: those newly down are told about. [(unit)] newly down."""
         now = time.monotonic() if now is None else now
         self._watch_zone(now)
         units = list(self._units(members))
@@ -109,7 +90,8 @@ class PartyDown:
             if s.get("down_banner", True):
                 banner = getattr(self.overlay, "callouts", None)
                 if banner is not None:
-                    banner.add(CO.Alert({"color": "red", "always": True}, f"{u.name or 'A party member'} is down",
+                    title = L.filled("{name} is down", u.name or L.tr("A party member"))     # (drawn in capitals)
+                    banner.add(CO.Alert({"color": "red", "always": True}, title,
                                         "Party member died · revive them", now, None, now + BANNER_SHOW,
                                         key=("down", u.eid)))
         if s.get("down_sound", True) and self.overlay.sounds_allowed():

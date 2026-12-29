@@ -10,6 +10,9 @@ Every update with new settings, hotkeys or functions adds its steps to STEPS: (v
 spots, title, text). `where` opens the place ([top or tool tab, Overlays tab's own tab]); `spots`
 are names in SPOTS, each giving the widget(s) to frame (their outline together).
 
+A test build can play the newest version's tour once more, even where an earlier test build marked it as
+seen: tools/build_exe.py puts AGAIN_FILE in it (CLEARB_TOUR). A release never has it.
+
 Only the app's window is touched: nothing here reads or does anything in the game.
 """
 import logging
@@ -19,10 +22,13 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import __version__, plugins as PG, safety as S, theme as T
+from .storage import asset
 
 log = logging.getLogger("whats new")
 
 SEEN = "whats_new_seen"          # the app's setting: the newest version whose tour was seen
+AGAIN = "whats_new_again"        # ... and the test build whose tour was seen (again())
+AGAIN_FILE = "show-whats-new.txt"
 PULSE_MS = 50                    # the frame's pulse redraws this often
 PULSE_EVERY = 1.2                # seconds a pulse takes
 EDGE = 3                         # the frame's thickness
@@ -47,9 +53,9 @@ STEPS = [
     ("1.21.0", ("fusion",), ("fusion",), "Fusion Helper",
      "Search for a demon to see every fusion pair that creates it. Green means both demons are in your COMP; "
      "amber means one is. You can also select What Can I Fuse? to use the demons in your COMP. Press Ctrl+J to "
-     "open the Fusion Helper over the game."),
+     "open the Fusion Helper in-game."),
     ("1.21.0", ("hotkeys",), ("new_hotkeys",), "Two new hotkeys",
-     "Press Ctrl+R to start or stop a farming run (Run Log), or Ctrl+J to open the Fusion Helper over the game."),
+     "Press Ctrl+R to start or stop a farming run (Run Log), or Ctrl+J to open the Fusion Helper in-game."),
     ("1.21.0", ("overlays", "recap"), ("recap",), "Death Recap",
      "After you die, review the damage you took during the previous 5 seconds: attacker and skill, damage "
      "dealt, your HP after each hit, healing (in green), and your distance from the killing enemy."),
@@ -62,7 +68,8 @@ STEPS = [
      "enough."),
     ("1.21.0", ("overlays", "party"), ("party_down",), "When a party member dies",
      "A downed party member’s frame flashes red and displays DOWN until they are revived. An in-game banner "
-     "identifies the member, and an alert sound plays once per death. Designed for healers and support players."),
+     "identifies the member, and an alert sound plays once per death. Designed for healers and support players. "
+     "This requires the Party Overlay."),
     ("1.21.0", ("overlays", "target"), ("target_distance",), "Distance to your target",
      "Displays the target’s distance and HP percentage. Distance is green within the configured range and red "
      "when beyond it. The Focus Target frame also shows this information."),
@@ -81,7 +88,7 @@ STEPS = [
      "ID, stat line, or location across one or all slots, and filter by equipment type (Ring, Top, Weapon, "
      "etc.). Select an item to see which tickets contain it."),
     ("1.22.0", ("lookup",), ("lookup_game",), "Item Lookup in-game",
-     "Press Ctrl+I to open Item Lookup over the game. Use ⚙ to configure its width, text size, and result count. "
+     "Press Ctrl+I to open Item Lookup in-game. Use ⚙ to configure its width, text size, and result count. "
      "Hover over an item in your inventory, a depository box, the Material Tank, or a bazaar stall to view its "
      "slots. Hover over a ticket to see its contents and set bonus; select its button or press Ctrl+O to open "
      "the ticket here and view every included item and its stats."),
@@ -92,8 +99,8 @@ STEPS = [
     ("1.22.0", ("lookup",), ("lookup_game",), "Another player's gear",
      "Hover over an item in the game’s Analyze window (Analyze → Human → Equipment) to see its slots and the "
      "source of its S2 and S3 stats. Select the label button or press Ctrl+O to list all gear worn by that "
-     "player here. Item labels for your own inventory, depository boxes, and Material Tank are disabled by "
-     "default; enable “... and in your own bag, boxes and Tank” to show them."),
+     "player here. Item labels for your own inventory, depository boxes, and Material Tank are turned off by "
+     "default. Select Also show item details in your inventory, boxes, and Material Tank to show them."),
     ("1.22.0", ("lookup",), ("lookup_saved",), "Saved gear sets and tarots",
      "Save your own or other people's gear sets by analyzing them: use Save As in the game’s Analyze window. "
      "Select a saved set here and choose Load "
@@ -109,13 +116,36 @@ STEPS = [
      "restarts in the new language. Game names stay as the game shows them, and any text not translated yet "
      "stays in English."),
     ("1.23.0", ("callouts",), ("callout_place",), "Callouts for one location",
-     "Limit a callout to one dungeon or zone with Only In, or choose Anywhere. Select Where I Am Now to fill in "
-     "your current location. The built-in callouts now play only in Inside Abaddon, so a regular Baphomet "
+     "Limit a callout to one dungeon or zone with Only in, or choose Anywhere. Select Where I Am Now to fill "
+     "in your current location. The built-in callouts now play only in Inside Abaddon, so a regular Baphomet "
      "elsewhere no longer triggers one."),
     ("1.23.0", ("overlays", "clock"), ("clock",), "Game Clock",
      "The game’s compass now shows the in-game time, the moon phase, and the server time (GMT+9). Choose one "
      "of three styles here: in the title bar, a strip with the next Full Moon, or a card with the time until "
      "the next Full Moon and New Moon."),
+    ("1.23.0", ("overlays", "marker"), ("marker",), "Target Marker",
+     "Your target is now marked in-game, so you can see it in a crowd or behind damage numbers. When it is out "
+     "of view, an arrow at the edge of the game window points to it. Choose a style, a colour, and a size "
+     "here. With Skill Range or Skill Colours, skills can also appear under your target."),
+    ("1.23.0", ("overlays", "skill_range"), ("skill_range",), "Skill Range",
+     "Skills that cannot reach your target now have a dark red cover that shows how much closer you need to "
+     "be. It works on the game’s skill bar and on the Rotation Bar, also while you run. Your demon’s skills "
+     "are measured from your demon. Turn each part on or off here."),
+    ("1.23.0", ("overlays", "skill_colours"), ("skill_colours",), "Skill Colours",
+     "Your skills now show how your target reacts to them: green for weak, yellow for resist, blue for null or "
+     "absorb, and red for reflect. Skills without a colour do normal damage. Choose a style and your own "
+     "colours here."),
+    ("1.23.0", ("overlays", "enemies"), ("enemies",), "Enemy Tracker",
+     "You can now see how many enemies are left in your dungeon room, which wave it is, and what opens the "
+     "door, even if the game does not show them on low graphics settings. The Room Map shows where they are, "
+     "and an arrow points to the nearest one when it is out of view. Turn each part on or off here."),
+    ("1.23.0", ("guides",), ("guide_preview",), "Dungeon Guide with maps",
+     "The Dungeon Guide now shows a map of the floor with your position and the enemies that are still alive. "
+     "In 85 dungeons, a list of steps follows you automatically. Select a step to see its locations on the "
+     "map."),
+    ("1.23.0", ("guides",), ("guide_opens",), "How the guide opens",
+     "By default, only the header opens when you enter a dungeon. Select the four arrows for the large guide, "
+     "the small screen for the small guide, or – for the header only. Here you can choose how the guide opens."),
     ("1.23.0", ("overlays", "bag"), ("bag_tab",), "Bag and Supplies",
      "Bag Space and Supplies now have their own tab with a preview and a text size setting. They are also a "
      "separate plugin that you can turn on or off under Plugins."),
@@ -123,11 +153,20 @@ STEPS = [
      "The Death Recap now has its own tab with a preview and settings for its width and text size. It is also "
      "a separate plugin that you can turn on or off under Plugins."),
     ("1.23.0", ("teleport",), ("teleport_window",), "Teleport Window",
-     "Every destination now opens in one large window when you use your Ariadne’s Thread or Ariadne skill. "
-     "Select a destination to warp there. This replaces the small teleport bar and its groups; the "
-     "destinations you had there are now your favourites (★). Choose one of three styles. The preview shows "
-     "your own destinations."),
+     "Your Ariadne’s Thread or Ariadne skill now opens one large window with every destination. Select a "
+     "destination to warp there. This window replaces the small teleport bar and its groups. The destinations "
+     "you had there are now your favourites (★). Choose one of three styles here. The preview shows your own "
+     "destinations."),
+    ("1.23.0", ("runs",), ("run_log",), "Entries in the Run Log",
+     "If you enter a dungeon several times during one run, the Run Log now shows how many times you entered "
+     "and how long each entry took on average. You can see this on the overlay, in the summary, and under "
+     "Recent runs."),
 ]
+
+
+def _preview(app, key):
+    """The whole card of Overlays tab `key`'s preview (its picture stands in a scene of it)."""
+    return app.preview_canvases[key].master.master
 
 
 # {spot name: app -> the widget, or a list of widgets, to frame}
@@ -145,8 +184,10 @@ SPOTS = {
     "point_prices": lambda app: [app.price_ticks[k] for k in ("stall_prices", "hover_prices") if k in app.price_ticks],
     "recap": lambda app: app.ov_ticks["recap_enabled"],
     "bag": lambda app: [app.ov_ticks[k] for k in ("bag_enabled", "bag_sound") if k in app.ov_ticks],
-    "bag_tab": lambda app: [app.ov_ticks["bag_enabled"].master, app.preview_canvases["bag"]],
-    "recap_tab": lambda app: [app.ov_ticks["recap_enabled"].master, app.preview_canvases["recap"]],
+    "guide_preview": lambda app: app.guides_page.preview.card,
+    "guide_opens": lambda app: app.guides_page.opens_line,
+    "bag_tab": lambda app: [app.ov_ticks["bag_enabled"].master, _preview(app, "bag")],
+    "recap_tab": lambda app: [app.ov_ticks["recap_enabled"].master, _preview(app, "recap")],
     "target_distance": lambda app: app.ov_ticks["target_distance"],
     "problem_popups": lambda app: app.problem_tick,
     "item_guard": lambda app: app.guard_tick,
@@ -156,12 +197,16 @@ SPOTS = {
     "lookup_saved": lambda app: app.lookup_page.saved_box,
     "language": lambda app: app.language_box.master,
     "callout_place": lambda app: app.callouts_page.place_row,
-    "clock": lambda app: [app.ov_ticks["clock_enabled"].master, app.preview_canvases["clock"]],
+    "clock": lambda app: [app.ov_ticks["clock_enabled"].master, _preview(app, "clock")],
+    "enemies": lambda app: [app.ov_ticks["enemies_left_enabled"].master, _preview(app, "enemies")],
+    "marker": lambda app: [app.ov_ticks["marker_enabled"].master, _preview(app, "marker")],
+    "skill_range": lambda app: [app.ov_ticks["range_hotbar"].master, _preview(app, "skill_range")],
+    "skill_colours": lambda app: [app.ov_ticks["colours_hotbar"].master, _preview(app, "skill_colours")],
     "teleport_window": lambda app: app.teleports.window_card,
     "plugins": lambda app: app.tab_buttons["plugins"],
 }
-# spots on a tab that stays when their plugin is off (Party frames): skipped then
-SPOT_PLUGIN = {"party_down": "alerts", "target_distance": "combat"}
+# spots that are only there while their plugin is on: skipped when it is off
+SPOT_PLUGIN = {"party_down": "combat", "target_distance": "combat"}
 
 
 def may_show(app, step):
@@ -181,6 +226,22 @@ def version_key(v):
 def pending(seen, steps=STEPS):
     """The steps of the versions newer than `seen` (all of them when nothing was seen)."""
     return [s for s in steps if version_key(s[0]) > version_key(seen)]
+
+
+def again():
+    """The name of a test build that plays the newest tour once more, or "": any other."""
+    try:
+        with open(asset(AGAIN_FILE), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def due(settings, steps=STEPS):
+    """The steps to show at a start: the versions' not seen yet, or in such a test build the newest's."""
+    left = pending(settings.get(SEEN), steps)
+    build = "" if left else again()
+    return left or (newest_steps(steps) if build and settings.get(AGAIN) != build else [])
 
 
 def latest(steps=STEPS):
@@ -296,6 +357,9 @@ class Tour:
             pass
         if self.remember and seen:
             self.app.settings[SEEN] = max([s[0] for s in self.steps] + [__version__], key=version_key)
+            build = again()
+            if build:
+                self.app.settings[AGAIN] = build
             self.app.save_settings()
         log.info("what's new: %s", "seen" if seen else "skipped (shows again next time)")
         if getattr(self.app, "tour", None) is self:
@@ -421,7 +485,7 @@ def start(app, steps=None, remember=True):
     """The tour of `steps` (the ones not seen yet), unless one is on already or there's nothing."""
     if getattr(app, "tour", None) is not None:
         return None
-    steps = pending(app.settings.get(SEEN)) if steps is None else steps
+    steps = due(app.settings) if steps is None else steps
     if not steps:
         return None
     tour = Tour(app, steps, remember)

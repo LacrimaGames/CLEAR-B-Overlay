@@ -29,7 +29,10 @@ from .presets import BUNDLES, in_rotation
 from ..overlays.floating import BADGES, HEAD, draw_tag, shows_off, tags_of
 from ..overlays.frames import PartyFrames, TargetFrame
 from ..overlays.focus import FocusFrame
+from ..overlays.marker import TargetMarker
+from ..overlays.skill_range import SkillRange
 from ..overlays.callout_banner import CalloutBanner
+from ..overlays.enemies_left import RoomArrow, RoomCount, RoomMap
 from ..overlays.recap import RecapFrame
 from ..overlays.bag_badge import BagBadge
 from ..party_down import PartyDown
@@ -207,14 +210,19 @@ class BuffOverlay(HasButtons):
 
         self.bar = RotationBar(self)
         self.target = TargetFrame(self)
+        self.marker = TargetMarker(self)         # on the target itself, in the game (overlays/marker.py)
+        self.skill_range = SkillRange(self)      # the skills too far from it, on the game's skill bar
         self.focus = FocusFrame(self)            # the focus target (Ctrl+T; overlays/focus.py)
         self.callouts = CalloutBanner(self)      # the callouts' banner (callouts.py)
         self.recap = RecapFrame(self)            # the death recap (death_recap.py)
+        self.enemies_left = RoomCount(self)      # the enemies left in the room (rooms.py) ...
+        self.room_map = RoomMap(self)            # ... a small map of it
+        self.room_arrow = RoomArrow(self)        # ... and an arrow to the nearest one
         self.bag = BagBadge(self)                # the bag space badge (overlays/bag_badge.py)
         self.supplies = SupplyBadge(self)        # supplies running low (supplies.py)
         self.run = RunOverlay(self)              # the run's loot, Macca and XP (runs.py)
         self.party = PartyFrames(self)
-        self.party_down = PartyDown(self)        # a party member died: pulse, banner, ping (party_down.py)
+        self.party_down = PartyDown(self)        # a party member died: pulse, banner, ping (the party frames feed it)
         self.durability = GearFrame(self)
         self.teleport_window = TeleportWindow(self)    # every place, with the game's list open
         self.clock = ClockOverlay(self)                # the time and the Moon on the game's compass
@@ -224,7 +232,8 @@ class BuffOverlay(HasButtons):
         self.digi_info = DigiInfo(self)          # the box on the game's Digitalize window (digitalize.py)
         self.floating = (self.bar, self.target, self.focus, self.callouts, self.party, self.durability,
                          self.gear_sets, self.dungeon_guide, self.quest_panel, self.recap, self.bag, self.supplies,
-                         self.run, self.teleport_window, self.clock)
+                         self.run, self.teleport_window, self.clock, self.marker, self.enemies_left, self.room_map,
+                         self.room_arrow, self.skill_range)
 
     def settings(self):
         return self.app.char_settings(self.client.name)
@@ -750,19 +759,18 @@ class BuffOverlay(HasButtons):
         s = self.settings()
         app = self.app
         self.read_game()
-        if PG.on(app, "alerts"):
-            try:
-                self.party_down.tick()   # (with the party frames off: the party read for it alone)
-            except Exception as e:
-                log.debug("%s: party down check failed: %s", client.label(), e)
         if PG.on(app, "runlog"):
             try:
                 self.run.tick()          # (a run is kept track of with the overlays shown or not)
             except Exception as e:
                 log.debug("%s: run tracking failed: %s", client.label(), e)
+        turn = getattr(app, "marker_turn", lambda: None)
+        turn()
         self.look_for_talk()
+        turn()
         if PG.on(app, "guide") or PG.on(app, "quests"):
             self.look_for_dungeon()
+            turn()
         if PG.on(app, "combat"):
             self.count_down(s)
         if self.app.overlays_hidden():   # all overlays off (General tab, the tray icon's menu)
@@ -774,22 +782,24 @@ class BuffOverlay(HasButtons):
                 self.boot_at = time.monotonic()
             waited = time.monotonic() - self.boot_at
             missing = self._boot_missing()
+            first = not self.boot_reads                    # (nothing read yet: nothing to show)
             if not missing or waited >= BOOT_MOST:
                 self.booted, self.reentered = True, False
                 self.splash.hide()
-                self.splash.waiting_for_depository(False)
+                self.splash.still_loading(())
                 log.info("%s: overlays ready after %.1f s%s", client.label(), waited,
                          "" if waited < BOOT_MOST else f" (still missing: {missing})")
             else:
-                self._hide()
-                # (only your depository left: how to speed it up, the ITEM button's picture)
-                self.splash.waiting_for_depository(missing == "your depository")
+                # each overlay shows as soon as it has its data (_not_ready); a note names what is left
+                self.splash.still_loading(() if first else missing.split(", "))
                 # (right after CLEAR-B starts its own window is in front: the message shows then too)
                 if (self.game_shown() or (app_in_front() and on_screen(client.hwnd))) and not self.talking:
                     self.splash.show()
                 else:
                     self.splash.hide()
-                return
+                if first:
+                    self._hide()
+                    return
         self.focus_gone_elsewhere()      # (another program in front: not "focused" any more)
         if self.focused:
             self.give_back_focus()       # in case a Leave event was missed
@@ -825,15 +835,32 @@ class BuffOverlay(HasButtons):
         else:
             self._hide_list()
 
+    def _not_ready(self):
+        """The overlays that wait for their data still, while the app starts or the character comes back
+        into the game: {"list", "bar", ...}. The others show already."""
+        if getattr(self, "booted", True):
+            return frozenset()
+        waiting = {kind for kind in ("target", "party") if kind not in self.boot_reads}
+        named = getattr(self.client, "_table", None) or getattr(self.app, "table", None)     # (or a saved copy)
+        if "buffs" not in self.boot_reads or not named:
+            waiting |= {"list", "bar"}
+        if "gear" not in self.boot_reads or self.durability.waiting:
+            waiting.add("durability")
+        return waiting
+
     def _show_all(self, s):
-        """Every overlay as it is now, each on its own (_each)."""
-        self._each(self, lambda: self._show_list(s))
-        self._each(self.bar, lambda: self.bar.show_rows(self.bar_rows))
+        """Every overlay as it is now, each on its own (_each); the Target Marker moves on in between."""
+        waiting, turn = self._not_ready(), getattr(self.app, "marker_turn", lambda: None)
+        self._each(self, self._hide_list if "list" in waiting else lambda: self._show_list(s))
+        self._each(self.bar, self.bar.hide if "bar" in waiting else lambda: self.bar.show_rows(self.bar_rows))
+        turn()
         for name in ("target", "focus", "callouts", "recap", "bag", "supplies", "run", "party", "durability",
-                     "gear_sets", "dungeon_guide", "quest_panel", "clock", "teleport_window"):
+                     "gear_sets", "dungeon_guide", "quest_panel", "clock", "teleport_window", "marker",
+                     "enemies_left", "room_map", "room_arrow", "skill_range"):
             part = getattr(self, name, None)
             if part is not None:
-                self._each(part, part.show)
+                self._each(part, part.hide if name in waiting else part.show)
+                turn()
         if getattr(self, "digi_info", None) is not None and PG.on(self.app, "digitalize"):
             self._each(self.digi_info, self.digi_info.tick)
         if self.panel:
@@ -891,7 +918,8 @@ class BuffOverlay(HasButtons):
             self.visible = False
 
     def _boot_missing(self):
-        """What the overlays still wait for before they first show (empty: ready)."""
+        """What the app still loads after the start, or after re-entering the game (empty: ready):
+        LOADING's keys, ", " between them."""
         missing = [k for k in ("buffs", "target", "party", "gear") if k not in self.boot_reads]
         # the client's own status table: a saved copy stands in at first, until it is found
         # (a few seconds), and names and icons can differ until then
@@ -1059,6 +1087,7 @@ SIZES = {
             ("bar_max_seconds", "Rotation buffs: up to (s)", 5, 600, 5)],
     "target": [("target_width", "Width", 160, 700, 10), ("target_icon", "Icons", 12, 64, 2),
                ("target_text", "Text", 7, 24, 1)],
+    "marker": [("marker_size", "Size (%)", 60, 200, 10), ("marker_skills_size", "Skill size (%)", 60, 200, 10)],
     "focus": [("focus_width", "Width", 160, 700, 10), ("focus_icon", "Icons", 12, 64, 2),
               ("focus_text", "Text", 7, 24, 1)],
     "callouts": [("callout_text", "Text", 10, 32, 1)],
@@ -1069,8 +1098,13 @@ SIZES = {
     "clock": [("clock_text", "Text", 7, 20, 1)],
     "gear_sets": [("gear_sets_icon", "Icons", 24, 96, 4)],
     "quests": [("quest_width", "Width", 220, 600, 10), ("quest_text", "Text", 7, 14, 1)],
-    "guide": [("guide_width", "Width", 240, 700, 10), ("guide_text", "Text", 7, 14, 1)],
+    "guide": [("guide_large_width", "Large guide width", 640, 1400, 20),
+              ("guide_small_width", "Small guide width", 200, 500, 10),
+              ("guide_width", "Text guide width", 240, 700, 10), ("guide_text", "Text", 7, 14, 1)],
     "recap": [("recap_width", "Width", 300, 700, 10), ("recap_text", "Text", 7, 16, 1)],
+    "enemies_left": [("enemies_left_text", "Text", 7, 20, 1),
+                     ("room_arrow_from", "Show arrow at or below (enemies)", 1, 20, 1)],
+    "room_map": [("room_map_width", "Width", 160, 500, 10)],
     "bag": [("bag_text", "Text", 7, 20, 1), ("bag_warn", "Turn orange at free slots", 0, 30, 1)],
     "supplies": [("supplies_text", "Text", 7, 20, 1)],
     "run": [("run_width", "Width", 220, 500, 10), ("run_text", "Text", 7, 16, 1),
@@ -1081,12 +1115,17 @@ SIZES = {
 SWITCHES = {
     "list": [("buffs_partner", "Show my partner’s buffs"),
              ("list_switches", "Show toggle buffs")],
-    "bar": [("bar_enabled", "Enable the Rotation Bar")],
+    "bar": [("bar_enabled", "Enable the Rotation Bar"),
+            ("range_bar", "Mark tracked skills that are too far from your target"),
+            ("colours_bar", "Colour tracked skills by how your target reacts to them")],
     "target": [("target_enabled", "Enable the Target Overlay"), ("target_names", "Show buff and debuff names"),
                ("target_debuffs", "Show debuffs"),
                ("target_affinities", "Show Reflect, Drain, and Weakness effects"),
                ("target_casts", "Show enemy cast bars"),
-               ("target_distance", "Show your distance to the target")],
+               ("target_distance", "Show your distance to the target"),
+               ("marker_enabled", "Show the Target Marker")],
+    "marker": [("marker_enabled", "Enable the Target Marker"),
+               ("marker_offscreen", "Show an arrow when your target is out of view")],
     "focus": [("focus_enabled", "Enable the Focus Target")],
     "callouts": [("callouts_on", "Callouts: play a sound and show this banner")],
     "party": [("party_enabled", "Enable the Party Overlay"),
@@ -1101,47 +1140,60 @@ SWITCHES = {
     "quests": [("quest_tracker", "Show the Quest Tracker")],
     "guide": [("dungeon_guide", "Automatically show the Dungeon Guide when entering a dungeon")],
     "recap": [("recap_enabled", "Show the Death Recap when your character dies")],
+    "enemies_left": [("enemies_left_enabled", "Show how many enemies are left"),
+                     ("room_map_enabled", "Show a small map of the room"),
+                     ("room_arrow_enabled", "Show an arrow to the nearest enemy")],
+    "room_map": [("room_map_enabled", "Show a small map of the room")],
     "bag": [("bag_enabled", "Show available inventory space"), ("bag_sound", "Play a chime when inventory "
                                                                              "space is low")],
     "supplies": [("supplies_badge", "Show an in-game badge when a supply item is running low"),
                  ("supplies_sound", "Play a chime when a supply item is running low")],
     "run": [("run_overlay", "Show the Run Log overlay while a run is active"), ("run_summary", "Show a summary when a run ends")],
     "lookup": [("lookup_panel", "Show Item Lookup in-game (Ctrl+I)"),
-               ("lookup_point", "Show item slots on hover (stalls and Analyze)"),
-               ("lookup_point_own", "Also show item slots in your inventory, boxes, and Material Tank")],
+               ("lookup_point", "Show item details on hover (stalls and Analyze)"),
+               ("lookup_point_own", "Also show item details in your inventory, boxes, and Material Tank")],
 }
 # The overlays that show buffs or effects you watch: only their panels have Choose buffs.
 BUFF_KINDS = ("list", "bar", "target", "party", "focus")
 # Switches that are for every character (the app's settings, not the character's).
 GLOBAL_SWITCHES = {"dungeon_guide", "callouts_on", "lookup_panel", "lookup_point", "lookup_point_own"}
 OFF_FIRST = {"lookup_point_own"}       # switches that are off until turned on
+OF_ANOTHER = {"marker_enabled": "marker", "range_bar": "range",    # switches of another plugin: only there while it is on
+              "colours_bar": "colours"}
 TITLES = {"list": "Buff List", "bar": "Rotation Bar", "target": "Target Frame", "party": "Party Frames",
-          "focus": "Focus Target", "callouts": "Callouts",
+          "focus": "Focus Target", "marker": "Target Marker", "callouts": "Callouts",
           "gear": "Equipment Durability", "gear_list": "Equipment Durability",
           "teleport_window": "Teleport Window", "clock": "Game Clock",
           "gear_sets": "Gear Sets", "quests": "Quest Tracker",
           "guide": "Dungeon Guide", "recap": "Death Recap", "bag": "Bag Space",
+          "enemies_left": "Enemy Tracker", "room_map": "Room Map",
           "supplies": "Supplies", "run": "Run", "lookup": "Item Lookup"}
 HINTS = {
     "bar": ("Short-duration buffs are added here automatically. Use Where in Choose Buffs to add or remove other "
             "buffs."),
     "target": "Effects selected under Target in Choose Buffs appear first and are highlighted.",
-    "focus": "Press Ctrl+T (configured on the Hotkeys tab) to set your current target as the Focus Target. Press "
-             "it again or select × to clear it. The frame uses the Target frame style, with watched target "
-             "effects (Target in Choose Buffs) shown first.",
+    "focus": "Press Ctrl+T (configured on the Hotkeys tab) to set your current target as the Focus Target. "
+             "Press it again or select × to clear it. The frame uses the style of the Target Frame. Effects "
+             "selected under Target in Choose Buffs appear first.",
     "callouts": ("Applies to all characters. Configure tracked casts, enemies, and alert sounds under Tools → "
                  "Callouts."),
     "party": "Displays the party buffs you track. Select them under Party in Choose Buffs.",
     "gear": "Configure durability warnings under Tools → Repair.",
     "teleport_window": "Opens with the game's destination list. Choose your favourites and set the Ariadne "
                        "skill's key under Tools → Teleporter.",
-    "clock": "Choose its style under Overlays → Game clock.",
+    "clock": "Choose a style under Overlays → Game Clock.",
     "quests": "Manage hidden quests and re-enable the tracker under Tools → Quest Tracker.",
-    "guide": "Applies to all characters. Manage custom guides and hidden dungeons under Tools → Dungeon Guide.",
+    "guide": "In the header, select the four arrows for the large guide, the small screen for the small guide, "
+             "or – for the header only. Applies to all characters. Manage your own guides and hidden dungeons "
+             "under Tools → Dungeon Guide.",
     "recap": ("Shows damage taken during the last 5 seconds. The recap disappears when you are revived or when "
               "you select ×."),
+    "enemies_left": "See all settings and a preview under Overlays → Enemy Tracker.",
+    "room_map": "Red dots are enemies that are still alive, orange dots are optional enemies, and the white "
+                "arrow is you. The Room Map is hidden while the small Dungeon Guide is open because both show "
+                "the same map.",
     "bag": "Inventory capacity is read while the inventory window is open.",
-    "supplies": "Choose tracked items and target quantities under Overlays → Bag and supplies.",
+    "supplies": "Choose tracked items and target quantities under Overlays → Bag and Supplies.",
     "run": "View recorded runs and their drops under Tools → Run Log.",
     "lookup": "Press Ctrl+I (configured on the Hotkeys tab) to show or hide Item Lookup. Search by name, ID, or "
               "stat line. S1 lists set bonuses, S2 lists stats, and S3 lists effects. Open Tools → Item Lookup "
@@ -1199,6 +1251,8 @@ class QuickPanel:
         ttk.Checkbutton(self.body, text="Unlock to drag (select the game to lock)", style="Card.TCheckbutton",
                         variable=self.v_unlock, command=self._unlock).pack(anchor="w", pady=(8, 2))
         for key, text in SWITCHES[self.kind]:
+            if key in OF_ANOTHER and not PG.on(self.app, OF_ANOTHER[key]):
+                continue
             var = tk.BooleanVar(value=bool((self.app.settings if key in GLOBAL_SWITCHES else s).get(key, key not in OFF_FIRST)))
             ttk.Checkbutton(self.body, text=text, style="Card.TCheckbutton", variable=var,
                             command=lambda k=key, v=var: self._switch(k, v)).pack(anchor="w", pady=2)
@@ -1212,7 +1266,9 @@ class QuickPanel:
                                                                              padx=(12, 0), pady=2)
         grid.columnconfigure(0, weight=1)
         if self.kind == "teleport_window":
-            self._styles(s, "teleport_style")
+            self._styles(s, "teleport_style", "Style")
+        if self.kind == "guide":
+            self._styles(self.app.settings, "guide_open_as", "Open the guide as")
         if self.kind in HINTS:
             T.label(self.body, HINTS[self.kind], fg=T.FAINT, font=T.FONT_SMALL, wraplength=220,
                     justify="left").pack(anchor="w", pady=(8, 0))
@@ -1227,16 +1283,16 @@ class QuickPanel:
             b.pack(fill="x", pady=(10, 0))
         self.shape = self._shape(s)
 
-    def _styles(self, s, key):
-        """The looks to pick from (app.CHOICES), each a click."""
+    def _styles(self, s, key, title):
+        """The looks to pick from (app.CHOICES), each a click; `s`: the settings `key` is in."""
         from ..app import CHOICES
-        var = self.v_style = tk.StringVar(value=s[key])
+        var = self.v_style = tk.StringVar(value=s.get(key) or next(iter(CHOICES[key])))
 
         def pick():
-            self.overlay.settings()[key] = var.get()
+            (self.app.settings if s is self.app.settings else self.overlay.settings())[key] = var.get()
             self.app.save_settings()
             self.app.settings_changed()
-        T.label(self.body, "Style", fg=T.MUTED).pack(anchor="w", pady=(8, 0))
+        T.label(self.body, title, fg=T.MUTED).pack(anchor="w", pady=(8, 0))
         for value, text in CHOICES[key].items():
             ttk.Radiobutton(self.body, text=text, value=value, variable=var, style="Card.TRadiobutton",
                             command=pick).pack(anchor="w", pady=1)

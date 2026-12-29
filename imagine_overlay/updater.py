@@ -166,6 +166,8 @@ def clean_old_downloads():
 _INLINE = re.compile(r"\*\*(?P<bold>.+?)\*\*|`(?P<code>[^`]+)`|(?<![\w*])\*(?P<italic>[^*\s](?:[^*]*?[^*\s])?)\*(?![\w*])")
 _BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
 _HEADING = re.compile(r"^\s*#{1,6}\s+(.*?)\s*#*\s*$")
+_NUMBERED = re.compile(r"^\s*\d+[.)]\s")
+WRAPPED = 60          # a line of the notes this long goes on in the next one: the changelog wraps its lines
 
 
 def _inline(text, tags):
@@ -181,6 +183,21 @@ def _inline(text, tags):
     return runs
 
 
+def _whole_lines(paragraph):
+    """The lines of a paragraph, with the ones the changelog wrapped in the middle of a sentence joined
+    again: a line with an indent goes on with the line above it, and so does any line after a long one.
+    Bullets, numbered points, headings and short lines of their own stay lines."""
+    lines, before = [], ""
+    for line in paragraph.split("\n"):
+        own = _BULLET.match(line) or _HEADING.match(line) or _NUMBERED.match(line)
+        if lines and not own and not _HEADING.match(before) and (line[:1].isspace() or len(before) >= WRAPPED):
+            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+        else:
+            lines.append(line)
+        before = line
+    return lines
+
+
 def note_runs(notes):
     """[(text, tags)] of release notes for the update window: tags from "bold", "italic", "code",
     "bullet", "heading". A paragraph starting with "Download" (how to install it by hand, meant
@@ -191,7 +208,7 @@ def note_runs(notes):
     for i, paragraph in enumerate(kept):
         if i:
             runs.append(("\n", ()))
-        for line in paragraph.split("\n"):
+        for line in _whole_lines(paragraph):
             heading, bullet = _HEADING.match(line), _BULLET.match(line)
             if heading:
                 runs += _inline(heading.group(1), ("heading",))

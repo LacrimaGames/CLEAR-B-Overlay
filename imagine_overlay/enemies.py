@@ -22,6 +22,7 @@ class Enemy:
     ignored: bool
     record: int | None = None
     action: tuple | None = None      # enemy_casts.read_action's, at this look (None: not known)
+    at: tuple | None = None          # where it stands, in the game's coordinates (x, y)
 
 
 class Nearby:
@@ -47,6 +48,7 @@ class Nearby:
                 enemy = Enemy(dtype, name, name in IGNORED)
             found[eid] = enemy
             enemy.action = None
+            enemy.at = (e["currentX"], e["currentY"]) if "currentX" in e and "currentY" in e else enemy.at
             if enemy.ignored:
                 continue
             if enemy.record is None:

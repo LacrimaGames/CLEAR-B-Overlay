@@ -107,6 +107,7 @@ class Hotkeys:
     def __init__(self):
         self.events = queue.Queue()          # action names, as their hotkeys are pressed
         self.failed = []                     # actions whose combination Windows refused
+        self.told = set()                    # those the log has already
         self.thread = None
         self.thread_id = None
 
@@ -136,7 +137,9 @@ class Hotkeys:
                 ids[i] = action
             else:
                 self.failed.append(action)
-                log.warning("hotkey %s for %s: Windows refused it (another program has it?)", shown, action)
+                if (action, shown) not in self.told:         # (asked again with every switch to the game)
+                    self.told.add((action, shown))
+                    log.warning("hotkey %s for %s: Windows refused it (another program has it?)", shown, action)
         ready.set()
         msg = W.MSG()
         try:

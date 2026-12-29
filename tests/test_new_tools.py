@@ -6,10 +6,11 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from imagine_overlay import fusion as FU, party_down as PD, runs as RU, supplies as SU, zones as Z
+from imagine_overlay import fusion as FU, i18n as L, party_down as PD, runs as RU, supplies as SU, zones as Z
 from imagine_overlay.world import Unit
 
 
@@ -77,6 +78,19 @@ class PartyDown(unittest.TestCase):
         self.assertFalse(d.pulsing(self.members()[1]))
         dies(d, self.members(hp=0), now=15)                              # died again: told again
         self.assertEqual(len(ov.callouts.alerts), 2)
+
+    def test_the_banner_in_the_other_languages(self):
+        """As it is drawn (in capitals), with a name the app doesn't know: once it was English in every language."""
+        from imagine_overlay.overlays.callout_banner import CalloutBanner
+        self.addCleanup(L.use, "en")
+        for lang, known, unknown in (("en", "KAEDE IS DOWN", "A PARTY MEMBER IS DOWN"),
+                                     ("es", "KAEDE HA CAÍDO", "UN MIEMBRO DEL GRUPO HA CAÍDO"),
+                                     ("pt", "KAEDE ESTÁ ABATIDO", "UM MEMBRO DO GRUPO ESTÁ ABATIDO")):
+            L.use(lang)
+            for name, text in (("Kaede", known), (None, unknown)):
+                ov = overlay()
+                dies(settled(PD.PartyDown(ov)), [Unit(2, name, hp=0, max_hp=100, record=0x200)])
+                self.assertEqual(L.tr(CalloutBanner._title(None, ov.callouts.alerts[0])), text)
 
     def test_a_blip_of_0_isnt_a_death(self):
         d = settled(PD.PartyDown(overlay()))
@@ -274,6 +288,60 @@ class Runs(unittest.TestCase):
         self.step(r)
         self.assertIsNone(r.run)
         self.assertEqual([(a["items"], a["loot"]) for a in added], [({"2": 3}, 150)])
+
+    def boss_runs(self, times, gap=12, inside=38):
+        """The tracker after `times` entries of `inside` seconds, `gap` seconds apart (it is out at the end)."""
+        r, state, added = self.tracker()
+        clock = types.SimpleNamespace(now=1000.0)
+        fake = types.SimpleNamespace(time=lambda: clock.now, monotonic=lambda: clock.now)
+        patch = mock.patch.object(RU, "time", fake)
+        patch.start()
+        self.addCleanup(patch.stop)
+        r.read_at = -1e9
+        for _ in range(times):
+            for state["zone"], seconds in ((Z.DUNGEON_FROM * 10000 + 101, inside), (10101, gap)):
+                until = clock.now + seconds
+                while clock.now < until:
+                    r.tick()
+                    clock.now += 1
+        return r, state, added, clock
+
+    def test_a_boss_fought_over_and_over_says_how_often_and_how_long(self):
+        r, state, added, clock = self.boss_runs(20)
+        self.assertEqual((r.run.entries, round(r.run.each())), (20, 38))
+        clock.now += RU.RUN_GAP
+        r.tick()
+        self.assertIsNone(r.run)
+        self.assertEqual([(a["entries"], a["each"]) for a in added], [(20, 38)])       # (still one run)
+        self.assertEqual(RU.entries_text(added[0]["entries"], added[0]["each"]), "20 entries, 38 s each")
+
+    def test_the_entry_that_is_going_on_isnt_in_the_average(self):
+        r, state, added, clock = self.boss_runs(2)
+        state["zone"] = Z.DUNGEON_FROM * 10000 + 101
+        clock.now += 2
+        r.tick()
+        clock.now += 4
+        self.assertEqual((r.run.entries, round(r.run.each())), (3, 38))
+        record = r.finish()                             # (Finish Run Now, in the dungeon)
+        self.assertEqual((record["entries"], record["each"]), (3, 38))
+
+    def test_a_run_with_one_entry_says_nothing_of_it(self):
+        r, state, added, clock = self.boss_runs(1)
+        clock.now += RU.RUN_GAP
+        r.tick()
+        self.assertNotIn("entries", added[0])
+        self.assertEqual([RU.entries_text(*a) for a in ((None, None), (1, 38), (2, None))], ["", "", ""])
+
+    def test_how_long_an_entry_took(self):
+        self.assertEqual([RU.entries_text(3, s) for s in (38, 59.6, 226, 3900)],
+                         ["3 entries, 38 s each", "3 entries, 1 min each", "3 entries, 3 min 46 s each",
+                          "3 entries, 1 h 5 min each"])
+
+    def test_in_the_other_languages(self):
+        self.addCleanup(L.use, "en")
+        for lang, text in (("es", "20 entradas, 38 s cada una"), ("pt", "20 entradas, 38 s cada uma")):
+            L.use(lang)
+            self.assertEqual(L.tr("20 entries, 38 s each"), text)
 
     def test_started_by_hand(self):
         r, state, added = self.tracker()

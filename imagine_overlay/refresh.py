@@ -10,12 +10,14 @@ than stutter.
   talk_every   seconds between looks at whether you talk to an NPC or trade (the overlays hide)
   cast_ms      the target's cast (one small read), about this often; a new target every
                second time (App._cast_tick)
+  marker_ms    the Target Marker is moved to where the target is (App._marker_tick): with every
+               picture of the game, or on Slow about every second one
 """
 
 SPEEDS = {
-    "slow": {"poll_ms": 150, "read_every": 0.75, "talk_every": 0.3, "cast_ms": 50},
-    "normal": {"poll_ms": 100, "read_every": 0.5, "talk_every": 0.15, "cast_ms": 33},
-    "fast": {"poll_ms": 50, "read_every": 0.25, "talk_every": 0.075, "cast_ms": 16},
+    "slow": {"poll_ms": 150, "read_every": 0.75, "talk_every": 0.3, "cast_ms": 50, "marker_ms": 33},
+    "normal": {"poll_ms": 100, "read_every": 0.5, "talk_every": 0.15, "cast_ms": 33, "marker_ms": 15},
+    "fast": {"poll_ms": 50, "read_every": 0.25, "talk_every": 0.075, "cast_ms": 16, "marker_ms": 15},
 }
 NAMES = ("slow", "normal", "fast")
 LABELS = {"slow": "Slow", "normal": "Normal", "fast": "Fast"}

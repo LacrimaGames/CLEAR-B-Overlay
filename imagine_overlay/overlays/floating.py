@@ -306,11 +306,19 @@ class Floating(HasButtons):
         saved = self.saved_position() if hasattr(self, "saved_position") else self.settings()[self.position_key]
         return PL.sane(saved) or self.default
 
+    def placed(self, offset, w, h, cw, ch):
+        """(x, y) on a `cw` x `ch` game window of this overlay, `w` x `h` large, kept at `offset`."""
+        return PL.anchored_xy(self.anchor, offset, w, h, cw, ch)
+
+    def offset_at(self, x, y, w, h, cw, ch):
+        """The [dx, dy] to keep for this overlay at (x, y) on a `cw` x `ch` game window."""
+        return PL.anchored_offset(self.anchor, x, y, w, h, cw, ch)
+
     below = 0                  # pixels drawn below its usual size for now (it grows downward, keeping its place)
 
     def _xy(self, w, h):
         ox, oy, cw, ch = client_origin_and_size(self.overlay.client.hwnd)
-        x, y = PL.anchored_xy(self.anchor, self._offset(), w, h - getattr(self, "below", 0), cw, ch)
+        x, y = self.placed(self._offset(), w, h - getattr(self, "below", 0), cw, ch)
         return ox + x, oy + y
 
     @staticmethod
@@ -344,8 +352,8 @@ class Floating(HasButtons):
             return
         ox, oy, cw, ch = game
         x, y = self.dragged_to
-        offset = PL.anchored_offset(
-            self.anchor, x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
+        offset = self.offset_at(
+            x - ox, y - oy, self.top.winfo_width(), self.top.winfo_height() - getattr(self, "below", 0), cw, ch)
         if hasattr(self, "keep_position"):
             self.keep_position(offset)
         else:

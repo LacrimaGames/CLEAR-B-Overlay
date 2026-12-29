@@ -11,6 +11,9 @@ Makes:
 Attach both the zip and the .sha256 to the release (tag v<version>); the update check finds the
 zip by its name, and won't install it without a checksum.
 
+A test build (CLEARB_DIST: another folder than dist) can show the "This is new:" tour once more, to who has
+seen it in an earlier test build: CLEARB_TOUR=<any name>, a new one each time.
+
 IMAGINATION's bundle is loaded at run time from IMAGINATION's install, so PyInstaller can't see
 which standard-library modules it imports: they are listed here (BUNDLE_NEEDS).
 """
@@ -26,6 +29,7 @@ sys.path.insert(0, ROOT)
 
 from imagine_overlay import APP_NAME, __version__      # noqa: E402
 from imagine_overlay.storage import asset            # noqa: E402
+from imagine_overlay.whatsnew import AGAIN_FILE      # noqa: E402
 
 BUILD = os.path.join(ROOT, "build")
 DIST = os.environ.get("CLEARB_DIST") or os.path.join(ROOT, "dist")     # another folder, if dist is in use
@@ -55,6 +59,17 @@ VERSION_INFO = """VSVersionInfo(
 """
 
 
+def show_tour(folder, name, dist=None):
+    """Make the test build in `folder` play the newest tour once (whatsnew.again): `name` tells it from others.
+    Never a release's."""
+    if os.path.normcase(os.path.abspath(dist or DIST)) == os.path.normcase(os.path.join(ROOT, "dist")):
+        raise SystemExit("CLEARB_TOUR is for test builds only: set CLEARB_DIST to another folder than dist")
+    path = os.path.join(folder, "_internal", "assets", AGAIN_FILE)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(name)
+    return path
+
+
 def main():
     if sys.version_info[:2] != (3, 14):
         raise SystemExit("build with Python 3.14 (IMAGINATION's bundle needs it): py -3.14 tools/build_exe.py")
@@ -76,6 +91,7 @@ def main():
                     "--add-data", f"{asset('guides')};assets/guides",        # the Dungeon Guide's guides
                     "--add-data", f"{asset('megaten')};assets/megaten",      # BABEL's dungeon, quest and Digitalize data (MIT)
                     "--add-data", f"{asset('items')};assets/items",          # the Item Lookup's data (DataTickets sheet)
+                    "--add-data", f"{asset('marker')};assets/marker",        # the Target Marker's preview: two painted scenes
                     "--add-data", f"{asset('lang')};assets/lang",            # the translations (i18n.py)
                     "--distpath", DIST, "--workpath", os.path.join(BUILD, "work"), "--specpath", BUILD,
                     *(f"--hidden-import={m}" for m in BUNDLE_NEEDS),
@@ -83,6 +99,8 @@ def main():
 
     folder = os.path.join(DIST, APP_NAME)
     shutil.copy(os.path.join(ROOT, "LICENSE"), os.path.join(folder, "LICENSE.txt"))   # MIT: ship the notice
+    if os.environ.get("CLEARB_TOUR"):
+        show_tour(folder, os.environ["CLEARB_TOUR"])
     zip_path =os.path.join(DIST, f"{APP_NAME.replace(' ', '-')}-{__version__}-windows.zip")
     if os.path.exists(zip_path):
         os.remove(zip_path)

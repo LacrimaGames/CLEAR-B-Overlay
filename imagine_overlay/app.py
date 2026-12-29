@@ -44,7 +44,7 @@ from .dashboard import Dashboard
 from .debug_wizard import DebugWizard
 from .feedback import FeedbackWindow, open_link, problem_url
 from . import github_mark
-from .overlays import look as LOOK, placing as PL
+from .overlays import look as LOOK, marker as MARK, placing as PL, skill_range as SKR
 from . import switches as SW
 from . import layouts as LY
 from . import portrait as PT
@@ -78,12 +78,14 @@ from .teleport.page import TeleportPage
 from . import zones as ZN
 from .guides import data as GD, tracker as GT
 from .guides.page import GuidesPage, QuestsPage
+from .guides.popup import OPENS
 from .ui_fixer_page import UiFixerPage
 from . import item_guard as IG
 from .item_guard import ItemGuard
 from .callouts_page import CalloutsPage
-from . import callouts as CO
-from . import death_recap as DR
+from . import addresses as ADDR, callouts as CO
+from . import death_recap as DR, rooms as ROOMS
+from . import finds
 from .storage import DATA_DIR, asset, atomic_write, move_old_data
 
 ICON = asset("clear-b.ico")       # the window, the taskbar and the tray
@@ -109,6 +111,7 @@ GLOBAL_DEFAULTS = {
     "buff_tooltips": True,             # hovering over a buff on an overlay shows what it does (overlays/tooltip.py)
     "digi_info": True,                 # hovering over a demon in the game's Digitalize window: its family, your level (digitalize.py)
     "whats_new_seen": "",              # the newest version whose "This is new:" tour was seen (whatsnew.py)
+    "whats_new_again": "",             # ... and the test build that showed it once more (whatsnew.again)
     "colorblind": False,               # colour-blind mode: safer meaning colours, letter tags on icons (look.py)
     "overlays_on": True,               # every overlay over the game (General tab, and the tray icon's menu)
     "problem_popups": True,            # a feature that stops: why, and how to fix it, in a popup (problems.py)
@@ -127,6 +130,7 @@ GLOBAL_DEFAULTS = {
     "tank_store_button": True,          # a Store in Tank button under the inventory (same card; store_button.py)
     "tank_items_learned": [],           # items the tank takes that tank_items.SHIPPED lacks (seen in a tank)
     "dungeon_guide": True,             # the Dungeon Guide pops up on entering a dungeon (Tools, Dungeon Guide; guides/)
+    "guide_open_as": "header",         # ... how, in a dungeon with maps: "header" (folded), "small" or "large"
     "guide_hidden": [],                # dungeons (guides.data.key) whose guide was told not to show again
     "bazaar_price_check": True,        # a price check beside the Bazaar Post (Tools, Bazaar Checker; bazaar.py)
     "depository_price_check": True,    # and beside the Item Depository
@@ -153,6 +157,9 @@ GLOBAL_DEFAULTS = {
     "color_blink": "",                 # ... and of those about to end, blinking ("": red)
     "color_short_warn": "",            # the same two for short buffs and debuffs (Rotation bar tab)
     "color_short_blink": "",
+    "color_marker": "",                # the Target Marker's ("": overlays.marker.COLOR)
+    "color_weak": "", "color_resist": "",         # Skill Colours' ("": overlays.skill_range.COLOURS)
+    "color_null": "", "color_reflect": "",
     "mix_recipe": "Orb of Swiftness",  # Auto mixing (mixer/page.py): the recipe, how many mixes (0: until
     "mix_count": 0,                    # the ingredients run out), and buying the Taurine Drinks for
     "mix_buy_taurine": True,           # Hustle Drink first
@@ -212,6 +219,18 @@ CHARACTER_DEFAULTS = {
     "target_range": 0,         # ... red past this distance, green within it (0: no range, grey)
     # the focus target (Ctrl+T; overlays/focus.py): in the target frame's style, sizes of its own
     "focus_enabled": True, "focus_position": [], "focus_width": 260, "focus_icon": 20, "focus_text": 9,
+    # the marker on the target itself (overlays/marker.py): its look, its size in percent, an arrow at the
+    # edge of the game window while the target is out of view
+    "marker_enabled": True, "marker_style": "ring", "marker_size": 100, "marker_offscreen": True,
+    # ... and rows of skills under it, with what Skill Range and Skill Colours say about them: yours (from
+    # the game's skill bar), your demon's, or both; their size in percent
+    "marker_skills": True, "marker_skills_of": "both", "marker_skills_size": 100,
+    # the skills that are too far from the target (reach.py): marked on the game's skill bar (yours, and your
+    # demon's in its first slots) and on the rotation bar's skill row; looking ahead while you run
+    "range_hotbar": True, "range_demon": True, "range_bar": True, "range_running": True,
+    # the skills in the colour of how the target reacts to them (elements.py), on the same and at the marker
+    "colours_hotbar": True, "colours_demon": True, "colours_bar": True, "colours_marker": True,
+    "colours_style": "frame",
     "callout_position": [], "callout_text": 16,     # the callouts' banner (overlays/callout_banner.py)
     "cooldown_enabled": True,  # the rotation bar's skill row: the tracked skills' cooldowns (cooldowns.py)
     "repair_button": True,     # the Repair All button in repair windows (Repair tab)
@@ -241,8 +260,9 @@ CHARACTER_DEFAULTS = {
     "depository_seen": [],     # what was last seen in each box (depot_memory; the Gear Swapper)
     "gear_sets": [],           # Gear sets tab: [{"name", "icon", "pieces": [[gear slot, item, instance, tarot, soul]]}]
     "gear_sets_enabled": True, "gear_sets_position": [], "gear_sets_icon": 40,   # the gear sets bar
-    "guide_position": [],      # where the Dungeon Guide pop-up was dragged to (guides/popup.py)
-    "guide_width": 330, "guide_text": 9,     # ... its width and text size (its ⚙)
+    "guide_position": [],      # where the Dungeon Guide was dragged to (guides/popup.py)
+    "guide_width": 330, "guide_text": 9,     # ... its width and text size (its ⚙); with maps: the large and the
+    "guide_large_width": 900, "guide_small_width": 270,    # small one's width
     # the quest tracker over the game (quest_panel.py): on, the quests hidden from it, its place
     "quest_tracker": True, "quests_hidden": [], "quest_position": [],
     "quest_width": 300, "quest_text": 9,
@@ -253,7 +273,12 @@ CHARACTER_DEFAULTS = {
     "recap_enabled": True, "recap_position": [], "recap_width": 420, "recap_text": 9,
     "bag_enabled": True, "bag_position": [], "bag_text": 10, "bag_warn": 5, "bag_sound": True,
     "bag_size": 0,             # the bag's slots, as last seen in the inventory window (0: not seen yet)
-    # a party member died (party_down.py; Overlays, Party frames)
+    # the enemies left in the room you are in (rooms.py, overlays/enemies_left.py): how many, a small map of
+    # the room, and an arrow to the nearest one, once this many or fewer are left
+    "enemies_left_enabled": True, "enemies_left_position": [], "enemies_left_text": 9,
+    "room_map_enabled": True, "room_map_position": [], "room_map_width": 250,
+    "room_arrow_enabled": True, "room_arrow_from": 3,
+    # a party member died (party_down.py; Overlays, Party frames; only while party_enabled)
     "down_pulse": True, "down_banner": True, "down_sound": True, "down_demons": False, "down_dungeon_only": False,
     # supplies running low (supplies.py; Overlays, Bag and supplies): [{"item", "name", "want"}]
     "supplies": [], "supplies_badge": True, "supplies_banner": True, "supplies_sound": True,
@@ -328,10 +353,15 @@ def small_warn_from_share(share):
 # Settings picked from a list: {key: {value: what the window shows}}.
 # Settings picked from a list: {key: {value: what the list says}}
 CHOICES = {"target_style": {"slim": "Slim bar", "cast": "Cast on top", "minimal": "Minimal"},
+           "marker_style": {"ring": "Ring and arrow", "corners": "Corners", "plate": "Nameplate"},
+           "marker_skills_of": {"player": "Player skill effectiveness", "demon": "Demon skill effectiveness",
+                                "both": "Both"},
+           "colours_style": {"frame": "Frame with word", "sign": "Corner symbol", "icon": "Coloured icon"},
            "clock_style": {"card": "Card under the compass", "strip": "Strip under the compass",
                            "title": "In the compass title bar"},
            "teleport_style": {"groups": "Groups with large pictures", "all": "All destinations at once",
-                              "favourites": "Favourites first"}}
+                              "favourites": "Favourites first"},
+           "guide_open_as": OPENS}
 OFF_MODES = {"all": "Dimmed", "none": "Hide", "chosen": "Reminders"}
 GUIDE_URL = f"https://github.com/{REPO}/blob/main/GUIDE.md"
 GUARDS_EVERY = 0.5                  # seconds between updates of the greyed-out buttons
@@ -349,6 +379,7 @@ def next_poll(took):
 CLICK_MS = 30            # how often the mouse buttons are looked at (clicks outside the overlays)
 ENEMIES_MS = 200         # how often the enemies around you are looked at: for the callouts (callouts.py),
                          # and for your HP and what lands on you (death_recap.py), in one go (enemies.py)
+MARKER_IDLE_MS = 50      # how often the Target Marker looks for a target while there is none
 SCAN_MS = 2000           # how often new or closed clients are noticed
 VIEW_MS = 500            # how often the window's live parts refresh
 ASK_KITS_WITHIN = 600    # seconds: no kits question once the repair window stays open longer
@@ -504,13 +535,46 @@ def setup_logging(verbose):
     handler = logging.handlers.RotatingFileHandler(LOG_PATH, maxBytes=2_000_000, backupCount=2,
                                                    encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+    handler.addFilter(REPEATS)
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.DEBUG)
     apply_verbose(verbose)
 
 
+class Repeats(logging.Filter):
+    """The log without the same debug line over and over (a read that fails a few times a second
+    would push everything else out of it): once in EVERY seconds, with how often it came. Not while a
+    debug log is made (`all`): then every line stays."""
+
+    EVERY = 60.0
+    MOST = 400                       # lines kept in mind
+
+    def __init__(self):
+        super().__init__()
+        self.all, self.seen = False, {}      # {(logger, line): [when it was logged, how often left out since]}
+
+    def filter(self, record):
+        if self.all or record.levelno > logging.DEBUG:
+            return True
+        now, key = time.monotonic(), (record.name, record.getMessage())
+        last = self.seen.get(key)
+        if last is not None and now - last[0] < self.EVERY:
+            last[1] += 1
+            return False
+        if last is not None and last[1]:
+            record.msg, record.args = f"{key[1]} ({last[1]} more like this left out)", ()
+        if len(self.seen) >= self.MOST:
+            self.seen = {k: v for k, v in list(self.seen.items()) if now - v[0] < self.EVERY}
+        self.seen[key] = [now, 0]
+        return True
+
+
+REPEATS = Repeats()
+
+
 def apply_verbose(verbose):
+    REPEATS.all = bool(verbose)
     for name in ("game", "game.stream", "input", "memory", "reads", "routines"):
         logging.getLogger(name).setLevel(logging.DEBUG if verbose else logging.INFO)
 
@@ -543,10 +607,14 @@ class Client:
         self.process = CR.open_process(pid)   # (only to ask, once it ends, whether it crashed)
         self.game = self.repair = self.buffs = self.tank = self.prices = self.depot = self.store = None
         try:
-            self.reads = RD.Reads(self.mem)
+            self.reads = ADDR.keep(RD.Reads(self.mem), self.mem)
             self.gui = I.Gui(self.mem)
             self.game = S.ReadOnlyGame(G.Game(pid))   # reading only: it can't act
             self.game.__enter__()
+            try:
+                ADDR.keep(self.game.reads, self.game.m)
+            except Exception as e:                    # (it reads as before then, only slower)
+                log.debug("pid %s: the game's addresses are looked up each time: %s", pid, e)
             self.hwnd = game_window(pid)
             self.name = None
             self._table = None
@@ -555,6 +623,7 @@ class Client:
             self.table_error = None       # why it couldn't be read (for the debug report)
             self._table_search = False    # looked for it (it wasn't in the usual place)
             self._table_found = None      # (records, count) where the search found it
+            self._table_kept = False      # looked in finds.json for where a search found it before
             self.switches = SW.Switches(pid, M.Memory(pid))   # its switch skills that are on (own handle:
                                                               # it is looked for in the background)
             self._demons = None
@@ -619,7 +688,17 @@ class Client:
         now = time.monotonic()
         if now >= self._table_retry:
             try:
-                self._table = B.read_status_table(self.mem, self._table_found)
+                if self._table_found is None and not getattr(self, "_table_kept", False):
+                    self._table_kept = True          # (where a search found it, if this game runs since then)
+                    kept = finds.get(self.pid, "status table")
+                    if isinstance(kept, list) and len(kept) == 2 and all(isinstance(n, int) for n in kept):
+                        self._table_found = tuple(kept)
+                try:
+                    self._table = B.read_status_table(self.mem, self._table_found)
+                except Exception:
+                    if not self._table_search:
+                        self._table_found = None     # (kept, but not there: its usual place, else a search)
+                    raise
                 self.app.remember_table(self._table)
                 if self.table_error:
                     log.info("%s: status table read now", self.label())
@@ -649,6 +728,7 @@ class Client:
         log.info("%s: status table %s (%.0f s)", self.label(),
                  f"found: {found[1]} statuses" if found else "not found", time.monotonic() - started)
         if found:
+            finds.put(self.pid, "status table", list(found))       # (the app started again: no search then)
             self._table_found, self._table_retry = found, 0.0      # read it at the next look
 
     def alive(self):
@@ -1029,9 +1109,10 @@ class App:
             event = self.settings.get(f"windows_sound_{kind}") or sounds.WINDOWS[kind]
             sounds.WINDOWS[kind] = event
             var = tk.StringVar(value=names.get(event, event))
-            box = ttk.Combobox(self.win_sound_rows, textvariable=var, state="readonly", width=28,
+            box = ttk.Combobox(self.win_sound_rows, textvariable=var, state="readonly", width=18,
                                values=[name for name, _ in listed])
-            box.grid(row=i, column=1, sticky="w", padx=(10, 0), pady=2)
+            box.grid(row=i, column=1, sticky="ew", padx=(10, 0), pady=2)
+            self.win_sound_rows.columnconfigure(1, weight=1)
             box.bind("<<ComboboxSelected>>", lambda e, k=kind: self._pick_windows_sound(k))
             ttk.Button(self.win_sound_rows, text="▶", style="Small.TButton",
                        command=lambda k=kind: sounds.play_windows(sounds.WINDOWS[k])).grid(
@@ -1773,6 +1854,36 @@ class App:
           ("short_critical_seconds", "threshold", ("short_blink", "Blink at or below", "seconds")),
           ("", "header", INACTIVE),
           ("off_bar", "mode", "My inactive buffs")]),
+        ("Skill Range", "Marks skills that cannot reach your target. A marked skill has a dark red cover that "
+                        "shows how much closer you need to be, in the same units as the distance on the Target "
+                        "Frame. Skills that hit the area around you, such as Desperado, are not marked. "
+                        "Neither is Rolling Guard, because it dashes to your target. This feature only reads "
+                        "the game and never uses a skill.",
+         [("range_hotbar", "check", "Mark my skills on the game’s skill bar"),
+          ("range_demon", "check", "Mark my demon’s skills on the game’s skill bar"),
+          ("", "note", "Your demon’s skills are the first eight slots of the skill bar. Their range is "
+                       "measured from your demon. Healing and passive skills have no range and are not marked."),
+          ("range_bar", "check", "Mark tracked skills on the Rotation Bar"),
+          ("", "header", "While you run"),
+          ("range_running", "check", "Take my running speed into account"),
+          ("", "note", "A skill fires about half a second after you press its key. While you run, the mark "
+                       "shows whether the skill will reach your target at that moment. While you stand still, "
+                       "nothing changes.")]),
+        ("Skill Colours", "Colours your skills by how your target reacts to them. Skills without a colour do "
+                          "normal damage. For weapon skills, the app checks your bullet skill or imbuement "
+                          "first, then your ammunition, then your weapon. Temporary effects on the target, "
+                          "such as Tetrakarn, are not included. This feature only reads the game and never "
+                          "uses a skill.",
+         [("colours_hotbar", "check", "Colour my skills on the game’s skill bar"),
+          ("colours_demon", "check", "Colour my demon’s skills on the game’s skill bar"),
+          ("colours_bar", "check", "Colour tracked skills on the Rotation Bar"),
+          ("colours_marker", "check", "Colour the skills under your target"),
+          ("colours_style", "choice", "Style"),
+          ("", "header", "Colours (all characters)"),
+          ("weak", "color", "Weak"),
+          ("resist", "color", "Resist"),
+          ("null", "color", "Null or absorb"),
+          ("reflect", "color", "Reflect")]),
         ("Target Frame", ("Displays your target’s name, HP, and active effects. Hover over an effect to see its "
                           "details."),
          [("target_enabled", "check", "Enable the Target Overlay"), ("target_style", "choice", "Style"),
@@ -1786,6 +1897,19 @@ class App:
           ("off_target", "mode", "Inactive buffs and debuffs on enemies"),
           ("", "header", "Focus Target"),
           ("focus_enabled", "check", "Enable Focus Target (Ctrl+T displays your target in a separate frame)")]),
+        ("Target Marker", "Marks your target in-game so you can see it in a crowd or behind damage numbers. "
+                          "The marker appears on enemies only and does not block your clicks.",
+         [("marker_enabled", "check", "Enable the Target Marker"), ("marker_style", "choice", "Style"),
+          ("marker", "color", "Marker colour (all characters)"),
+          ("marker_size", "number", "Size in percent (60 to 200)"),
+          ("marker_offscreen", "check", "Show an arrow when your target is out of view"),
+          ("skills", "header", "Skills under your target"),
+          ("marker_skills", "check", "Show skills under your target"),
+          ("marker_skills_of", "choice", "Skills to show"),
+          ("skills", "note", "Shows skills from the game’s skill bar. Skill Colours adds their colours, and "
+                             "Skill Range marks the ones that cannot reach your target. At least one of these "
+                             "two features must be turned on."),
+          ("marker_skills_size", "number", "Skill size in percent (60 to 200)")]),
         ("Party Frames", "Displays your party members’ HP and the buffs you maintain on them.",
          [("party_enabled", "check", "Enable the Party Overlay"),
           ("party_demons", "check", "Show party members’ demons"),
@@ -1800,6 +1924,19 @@ class App:
           ("down_sound", "check", "Play a sound once per death"),
           ("down_demons", "check", "Also trigger for their demons"),
           ("down_dungeon_only", "check", "Only in dungeons")]),
+        ("Enemy Tracker", "Shows how many enemies are still alive in your dungeon room and where they are, "
+                          "even if the game does not show them on low graphics settings. For 85 dungeons, room "
+                          "names, waves, and doors come from BABEL by Rubito. In other dungeons, the app "
+                          "learns the waves from your runs. The Room Map is hidden while the small Dungeon "
+                          "Guide is open because both show the same map.",
+         [("enemies_left_enabled", "check", "Show how many enemies are left"),
+          ("enemies_left_text", "number", "Text size (7 to 20)"),
+          ("", "header", "Room Map"),
+          ("room_map_enabled", "check", "Show a small map of the room with the remaining enemies"),
+          ("room_map_width", "number", "Width (160 to 500)"),
+          ("", "header", "Arrow"),
+          ("room_arrow_enabled", "check", "Show an arrow to the nearest enemy when it is out of view"),
+          ("room_arrow_from", "number", "Show at this many enemies or fewer")]),
         ("Game Clock", "Shows the in-game time, the moon phase, and the server time (GMT+9) on the game’s "
                        "compass window. The clock moves and hides with the compass, and it does not block your "
                        "clicks.",
@@ -1835,10 +1972,22 @@ class App:
             return "HP Focus reads the in-game party list. Tick Merge the SMT party window into the overlay first."
         return None
 
+    # Options that need other plugins too: only there while (one of) them is on
+    ALSO_NEEDS = {"skills": ("range", "colours"), "marker_skills": ("range", "colours"),
+                  "marker_skills_of": ("range", "colours"), "marker_skills_size": ("range", "colours"),
+                  "colours_marker": ("marker",)}
+
+    @staticmethod
+    def _wide(values, least=22):
+        """The width of a list box, in digits as Tk counts it, that shows the longest of `values` in full."""
+        font = T.Font(font=T.FONT)
+        return max(least, -(-max(font.measure(L.tr(text)) for text in values.values()) // font.measure("0")))
+
     def _option_card(self, parent, title, text, options):
-        """A card of settings: ticks, "what to do with buffs that are off", numbers, headings, and
+        """A card of settings: ticks, "what to do with buffs that are off", numbers, headings, notes, and
         a limit with its colour (a swatch that opens a colour picker)."""
         body = self._section(parent, title, text)
+        options = [o for o in options if o[0] not in self.ALSO_NEEDS or any(PG.on(self, p) for p in self.ALSO_NEEDS[o[0]])]
         for row, (key, kind, label) in enumerate(options, start=2):
             if kind == "check":
                 var = tk.BooleanVar()
@@ -1850,33 +1999,48 @@ class App:
                 T.label(body, label, font=T.FONT_BOLD).grid(row=row, column=0, columnspan=2, sticky="w",
                                                             pady=(10, 2))
                 continue
+            elif kind == "note":
+                T.paragraph(body, label, fg=T.FAINT, font=T.FONT_SMALL).grid(
+                    row=row, column=0, columnspan=2, sticky="ew", padx=(22, 0), pady=(0, 4))
+                continue
             elif kind == "threshold":
                 color_key, text, unit = label
                 var = tk.StringVar()
                 line = tk.Frame(body, bg=T.CARD)
-                line.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+                line.grid(row=row, column=0, columnspan=2, sticky="ew", pady=3)
                 swatch = tk.Label(line, text="", width=2, bd=1, relief="solid", cursor="hand2")
-                swatch.pack(side="left")
                 swatch.bind("<Button-1>", lambda e, k=color_key: self._pick_color(k))
                 self.color_swatches[color_key] = swatch
-                T.label(line, text).pack(side="left", padx=(8, 8))
+                parts = [swatch, T.label(line, text)]
                 e = ttk.Entry(line, textvariable=var, width=5, justify="right")
-                e.pack(side="left")
                 e.bind("<FocusOut>", lambda _, k=key: self._save_overlay(k))
                 e.bind("<Return>", lambda _, k=key: self._save_overlay(k))
-                T.label(line, unit, fg=T.MUTED).pack(side="left", padx=(6, 0))
+                parts += [e, T.label(line, unit, fg=T.MUTED)]
                 if color_key in ("blink", "short_blink"):
                     link = T.label(line, "Reset Colours", fg=T.FAINT, font=T.FONT_SMALL, cursor="hand2")
-                    link.pack(side="left", padx=(14, 0))
                     link.bind("<Button-1>", lambda e, k=color_key: self._default_colors(k))
+                    parts.append(link)
+                T.flow(line, parts, gap=8)
                 self.ov_vars[key] = ("number", var)
+                continue
+            elif kind == "color":            # (`key`: the swatch's, _pick_color)
+                T.label(body, label).grid(row=row, column=0, sticky="w", pady=3)
+                line = tk.Frame(body, bg=T.CARD)
+                line.grid(row=row, column=1, sticky="e", pady=3)
+                link = T.label(line, "Reset Colour", fg=T.FAINT, font=T.FONT_SMALL, cursor="hand2")
+                link.pack(side="left", padx=(0, 10))
+                link.bind("<Button-1>", lambda e, k=key: self._default_colors(k))
+                swatch = tk.Label(line, text="", width=4, bd=1, relief="solid", cursor="hand2")
+                swatch.pack(side="left")
+                swatch.bind("<Button-1>", lambda e, k=key: self._pick_color(k))
+                self.color_swatches[key] = swatch
                 continue
             elif kind in ("mode", "choice"):
                 var = tk.StringVar()
                 T.label(body, label).grid(row=row, column=0, sticky="w", pady=2)
                 values = OFF_MODES if kind == "mode" else CHOICES[key]
                 box = ttk.Combobox(body, textvariable=var, values=list(values.values()),
-                                   state="readonly", width=22 if kind == "choice" else 17)
+                                   state="readonly", width=self._wide(values) if kind == "choice" else 17)
                 box.grid(row=row, column=1, sticky="e", pady=2)
                 box.bind("<<ComboboxSelected>>", lambda e, k=key: self._save_overlay(k))
             else:
@@ -1888,8 +2052,10 @@ class App:
             self.ov_vars[key] = (kind, var)
         body.columnconfigure(0, weight=1)
         first, kind = options[0][0], options[0][1]
-        # "Enable ...": the rest depends on it (but the bag's chime, which works with its badge hidden too)
-        if kind == "check" and first.endswith("_enabled") and first != "bag_enabled":
+        # "Enable ...": the rest depends on it (but the bag's chime, which works with its badge hidden too,
+        # and the map and the arrow, which are switched on by themselves)
+        if kind == "check" and first.endswith("_enabled") and first not in ("bag_enabled",
+                                                                                         "enemies_left_enabled"):
             self.enable_groups[first] = self._below(body, 2)
         return body
 
@@ -1907,10 +2073,18 @@ class App:
 
     # its own tabs: one per overlay (its settings, and a preview of it), and General
     OVERLAY_TABS = (("general", "General"), ("buffs", "Buffs"), ("list", "Buff List"), ("bar", "Rotation Bar"),
-                    ("target", "Target Frame"), ("party", "Party Frames"), ("clock", "Game Clock"),
+                    ("skill_range", "Skill Range"), ("skill_colours", "Skill Colours"), ("target", "Target Frame"),
+                    ("marker", "Target Marker"), ("party", "Party Frames"),
+                    ("enemies", "Enemy Tracker"), ("clock", "Game Clock"),
                     ("bag", "Bag and Supplies"), ("recap", "Death Recap"))
-    PREVIEW_TABS = ("list", "bar", "target", "party", "clock", "bag", "recap")     # (OVERLAY_CARDS' order)
-    PREVIEW_TEXTS = {"clock": "Preview of the three styles with the current in-game time. Select one to use it.",
+    PREVIEW_TABS = ("list", "bar", "skill_range", "skill_colours", "target", "marker", "party", "enemies", "clock",
+                    "bag", "recap")                          # (OVERLAY_CARDS' order)
+    PREVIEW_TEXTS = {"clock": "Preview of the selected style with the current in-game time.",
+                     "marker": "Preview of the selected style on a sample target.",
+                     "skill_range": "In-game preview with sample skills while the target moves away.",
+                     "skill_colours": "In-game preview of the selected style with sample skills.",
+                     "enemies": "In-game preview of the number of enemies left, the Room Map, and the arrow, "
+                                "using a sample room.",
                      "bag": "In-game preview of the inventory space and supplies badges. Your own supplies are "
                             "shown once you add some.",
                      "recap": "In-game preview of the Death Recap with sample data. It is scaled down here if "
@@ -1952,9 +2126,6 @@ class App:
             canvas.room = lambda card=body, p=pad: card.winfo_width() - 2 * (16 + p) - 2     # (the card's padding: 16)
             canvas.bind("<Motion>", lambda e, k=key: self.previews.hover(k, e.x, e.y))
             canvas.bind("<Leave>", lambda e: self.previews.unhover())
-            if key == "clock":
-                canvas.configure(cursor="hand2")
-                canvas.bind("<Button-1>", lambda e: self._pick_clock(e.x, e.y))
             body.columnconfigure(0, weight=1)
             self.preview_canvases[key] = canvas
             self.ov_pages[key] = sub
@@ -1965,7 +2136,7 @@ class App:
         columns, self.own_pages = {}, {}
         for key in ("hotkeys", "tank", "prices"):
             own, inner = T.scrolled(parent)               # (not "page": that's the page this returns)
-            inner.columnconfigure(0, weight=1, uniform="c")
+            inner.columnconfigure(0, weight=2 if key == "hotkeys" else 1, uniform="c")   # (no preview beside it)
             inner.columnconfigure(1, weight=1, uniform="c")
             columns[key] = tk.Frame(inner, bg=T.BG)
             columns[key].grid(row=0, column=0, sticky="nsew", padx=(0, 6))
@@ -2124,7 +2295,8 @@ class App:
 
     def _show_colors(self):
         warn, blink = LOOK.default_colors(self.settings.get("colorblind", False))
-        for key, default in (("warn", warn), ("blink", blink), ("short_warn", warn), ("short_blink", blink)):
+        for key, default in (("warn", warn), ("blink", blink), ("short_warn", warn), ("short_blink", blink),
+                             ("marker", MARK.COLOR), *SKR.COLOURS.items()):
             swatch = self.color_swatches.get(key)
             if swatch is not None:
                 swatch.configure(bg=self.settings.get(f"color_{key}") or default)
@@ -2138,7 +2310,11 @@ class App:
         current = self.color_swatches[key].cget("bg")
         title = {"warn": "Colour of buffs running low", "blink": "Colour of buffs about to end (blinking)",
                  "short_warn": "Colour of short buffs and debuffs running low",
-                 "short_blink": "Colour of short buffs and debuffs about to end (blinking)"}[key]
+                 "short_blink": "Colour of short buffs and debuffs about to end (blinking)",
+                 "marker": "Colour of the Target Marker", "weak": "Colour of skills your target is weak to",
+                 "resist": "Colour of skills your target resists",
+                 "null": "Colour of skills your target nulls or absorbs",
+                 "reflect": "Colour of skills your target reflects"}[key]
         picked = colorchooser.askcolor(color=current, title=title, parent=self.root)[1]
         if not picked:
             return
@@ -2150,11 +2326,13 @@ class App:
 
     def _default_colors(self, which="blink"):
         """The default colours back: the long buffs' (Buff list tab), or with "short_blink" the
-        short buffs' and debuffs' (Rotation bar tab)."""
+        short buffs' and debuffs' (Rotation bar tab); or one of its own (the Target Marker's, Skill
+        Colours')."""
         if getattr(self.color_swatches.get(which), "greyed", False):
             return
         prefix = "short_" if which.startswith("short") else ""
-        self.settings[f"color_{prefix}warn"] = self.settings[f"color_{prefix}blink"] = ""
+        for key in (which,) if which == "marker" or which in SKR.COLOURS else (f"{prefix}warn", f"{prefix}blink"):
+            self.settings[f"color_{key}"] = ""
         self.save_settings()
         self.apply_overlay_look()
         self._show_colors()
@@ -2257,14 +2435,6 @@ class App:
                 page.pack_forget()
         self._draw_preview()
 
-    def _pick_clock(self, x, y):
-        """A click on one of the clock's looks in its preview: that one from now on."""
-        style = self.previews.clock_at(x, y)
-        if style is None or not self.current:
-            return
-        self.ov_vars["clock_style"][1].set(CHOICES["clock_style"][style])
-        self._save_overlay("clock_style")
-
     def _draw_preview(self):
         """The shown overlay tab's preview, drawn again (after a change, and while it shows)."""
         canvas = self.preview_canvases.get(self.ov_tab)
@@ -2339,15 +2509,50 @@ class App:
             if not self.closing:
                 self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
 
+    def _marker_tick(self):
+        """The Target Marker of each client, to where its target is now (overlays/marker.py): with every
+        picture of the game while there is one to follow, else a few times a second."""
+        if self.closing:
+            return
+        wait = MARKER_IDLE_MS
+        try:
+            if self._follow_targets():
+                wait = REFRESH.get("marker_ms")
+        finally:
+            if not self.closing:
+                self.root.after(wait, self._marker_tick)
+
+    def _follow_targets(self):
+        """Move each client's Target Marker, and its arrow to the last enemies; whether there is one to follow."""
+        following = False
+        try:
+            for client in list(self.clients.values()):
+                for plugin, name in (("marker", "marker"), ("enemies", "room_arrow")):
+                    marker = getattr(client.buffs, name, None) if PG.on(self, plugin) else None
+                    if marker is not None and marker.follow():
+                        following = True
+        except Exception:
+            log.exception("the Target Marker failed")
+        self.followed = (time.monotonic(), following)
+        return following
+
+    def marker_turn(self):
+        """Between two parts of an update (poll, BuffOverlay._show_all): the Target Marker's turn, if it
+        is following a target and due. Without it, it would stand still until the whole update is done."""
+        at, following = getattr(self, "followed", (0.0, False))
+        if following and not self.closing and time.monotonic() - at >= REFRESH.get("marker_ms") / 1000:
+            self._follow_targets()
+
     def _enemies_tick(self):
-        """Every ENEMIES_MS: the callouts and the death recap, one after the other, so that one
-        reading of the enemies serves both (enemies.py)."""
+        """Every ENEMIES_MS: the callouts, the death recap and the enemies left in the room, one after the
+        other, so that one reading of the enemies serves all (enemies.py)."""
         if self.closing:
             return
         now = time.monotonic()
         try:
             self._callouts_look(now)
             self._recap_look(now)
+            self._rooms_look(now)
         finally:
             if not self.closing:
                 self.root.after(ENEMIES_MS, self._enemies_tick)
@@ -2414,6 +2619,30 @@ class App:
                     ov.recap.show()
         except Exception:
             log.exception("the death recap failed")
+
+    def _rooms_look(self, now):
+        """In a dungeon: the enemies left in each client's room and where it is in the dungeon's guide
+        (rooms.py; reading only), for the Enemy Tracker overlays and the Dungeon Guide."""
+        try:
+            guide = PG.on(self, "guide") and self.settings.get("dungeon_guide", True)
+            for client in ([] if self.overlays_hidden() else list(self.clients.values())):
+                if not client.name or not self.allowed(client.name) or client.buffs is None or client.game is None:
+                    continue
+                s = self.char_settings(client.name)
+                counts = PG.on(self, "enemies") and any(
+                    s.get(k, True) for k in ("enemies_left_enabled", "room_map_enabled", "room_arrow_enabled"))
+                if not (guide or counts) or not self.callouts.names_ready(client):
+                    continue
+                here = ROOMS.here(self, client)
+                try:
+                    here.look(now)
+                except Exception as e:        # (a loading screen, a read the game moved under: next time)
+                    key = f"{type(e).__name__}: {e}"
+                    if key != getattr(here, "failed", None):
+                        here.failed = key
+                        log.debug("%s: the room was not read: %s", client.label(), key)
+        except Exception:
+            log.exception("the enemies left failed")
 
     def fire_callout(self, alert):
         """A callout: its sound, and its banner on each active client's overlays (shown where the
@@ -2534,7 +2763,7 @@ class App:
         self._refresh_view()
         self._onboard()            # another new character may be waiting
         if self.class_picker is None and self.tour is None and (
-                WN.pending(self.settings.get(WN.SEEN)) or self.settings.get(PG.DUE)):
+                WN.due(self.settings) or self.settings.get(PG.DUE)):
             self.root.after(800, self._whats_new)
 
     def _onboard(self):
@@ -2816,6 +3045,7 @@ class App:
                         update()
                     except Exception:
                         log.exception("%s: overlay update failed", client.label())
+                    self.marker_turn()
             if time.monotonic() - self.portrait_at >= 1.0:
                 self.portrait_at = time.monotonic()
                 self._look_at_characters()
@@ -2950,11 +3180,10 @@ class App:
                         variable=self.v_tank_store,
                         command=lambda: self._toggle_app_option("tank_store_button", self.v_tank_store)).grid(
             row=3, column=0, sticky="w", pady=(4, 0))
-        T.label(body, "Adds a Store in Tank button below your open inventory. It lists the stacks in your "
-                      "inventory that the Material Tank accepts. Select the stacks to store, and the app "
-                      "double-clicks each one. Only whole stacks are stored. Do not move the mouse while it "
-                      "runs. Press Escape to stop.", fg=T.MUTED, wraplength=520,
-                justify="left").grid(row=4, column=0, sticky="w", padx=(26, 0))
+        T.paragraph(body, "Adds a Store in Tank button below your open inventory. It lists the stacks in your "
+                          "inventory that the Material Tank accepts. Select the stacks to store, and the app "
+                          "double-clicks each one. Only whole stacks are stored. Do not move the mouse while it "
+                          "runs. Press Escape to stop.").grid(row=4, column=0, sticky="ew", padx=(26, 0))
         body.columnconfigure(0, weight=1)
 
     def _build_prices_card(self, parent):
@@ -3009,11 +3238,23 @@ class App:
         # (only those that still have a key: one set to None or changed since isn't refused)
         all_keys = self.settings.get("hotkeys") or {}
         self.hotkeys_refused = [a for a in self.hotkeys_refused if a in all_keys]
+        teleports = getattr(self, "teleports", None)
+        if teleports is not None and hasattr(teleports, "hotkeys_changed"):
+            teleports.hotkeys_changed()           # (the favourites show their hotkeys, and which are refused)
         if hasattr(self, "hotkey_status"):
             failed = self.hotkeys_refused
             self._show_hotkeys(", ".join(self.settings["hotkeys"][a][2] for a in failed) +
                                " could not be set because another program is using them. Choose different keys."
                                if failed else "")
+
+    def favourite_hotkey(self, i):
+        """The hotkey that warps to favourite `i` (0: the first): (as shown, whether another program
+        has it), or None without one (or with the hotkeys off)."""
+        action = f"teleport{i + 1}"
+        key = (self.settings.get("hotkeys") or {}).get(action)
+        if not key or not self.settings.get("hotkeys_on") or not PG.hotkey_on(self, action):
+            return None
+        return key[2], action in (getattr(self, "hotkeys_refused", None) or ())
 
     def _toggle_hotkeys(self):
         self.settings["hotkeys_on"] = bool(self.v_hotkeys_on.get())
@@ -3545,6 +3786,7 @@ class App:
         self.root.after(CLICK_MS, self.watch_clicks)
         self.root.after(REFRESH.get("cast_ms"), self._cast_tick)
         self.root.after(ENEMIES_MS, self._enemies_tick)
+        self.root.after(MARKER_IDLE_MS, self._marker_tick)
         self._apply_hotkeys()
         # At start: the update window if "Check for updates at start" is on, else only the
         # Check now button's pulse; then quietly every hour.
@@ -3561,7 +3803,7 @@ class App:
         self.root.lift()
         self.root.focus_force()
         if tour and not self.__dict__.get("tour_tried") and self.tour is None and \
-                (WN.pending(self.settings.get(WN.SEEN)) or self.settings.get(PG.DUE)):
+                (WN.due(self.settings) or self.settings.get(PG.DUE)):
             self.root.after(800, self._whats_new)
 
     def _asking_first(self):
@@ -3920,8 +4162,7 @@ def fill_notes(box, notes):
     box.tag_configure("code", font=("Consolas", size), foreground=T.MUTED)
     box.tag_configure("heading", font=T.FONT_HEAD, spacing3=2)
     box.tag_configure("bullet", lmargin1=2, lmargin2=16, spacing1=2)
-    for text, tags in updater.note_runs((notes or "")[:4000]) or [("No release notes are available for this "
-                                                                   "version.", ())]:
+    for text, tags in updater.note_runs(notes) or [("No release notes are available for this version.", ())]:
         box.insert("end", text, tags)
 
 

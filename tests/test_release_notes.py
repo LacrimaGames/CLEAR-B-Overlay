@@ -60,6 +60,32 @@ class Formatting(unittest.TestCase):
         notes = "Fixes a crash.\nSmaller update window. 2 * 3 = 6, a_b_c"
         self.assertEqual(shown(U.note_runs(notes)), notes + "\n")
 
+    def test_wrapped_lines_are_joined(self):
+        """The changelog wraps its lines: a sentence is one line again, also a bold name over two lines."""
+        notes = ("- **Dungeon Guide with\n  maps**: a map of the floor\n  with your position.\n- Second.\n\n"
+                 "A sentence of its own that is as long as the changelog lets a line\nbe and ends here.")
+        runs = U.note_runs(notes)
+        self.assertEqual(shown(runs), "•  Dungeon Guide with maps: a map of the floor with your position.\n•  Second.\n\n"
+                         "A sentence of its own that is as long as the changelog lets a line be and ends here.\n")
+        self.assertEqual(tagged(runs, "bold"), ["Dungeon Guide with maps"])
+
+    def test_lines_that_are_not_wrapped_stay_apart(self):
+        long = "- " + "word " * 20
+        self.assertEqual(shown(U.note_runs(f"{long}\n  - below\n- next")), f"•  {('word ' * 20)}\n•  below\n•  next\n")
+        self.assertEqual(shown(U.note_runs("Steps, in this order, for everyone who comes from version 1.20.0:\n1. One\n2. Two")),
+                         "Steps, in this order, for everyone who comes from version 1.20.0:\n1. One\n2. Two\n")
+        self.assertEqual(shown(U.note_runs("## New\nText.")), "New\nText.\n")
+
+    def test_this_versions_changelog_is_whole(self):
+        """This version's part of CHANGELOG.md, as the update window shows it: whole, one line to a point."""
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+            part = f.read().split("\n## ")[1].split("\n", 1)[1].strip()
+        points = [line for line in part.split("\n") if line.lstrip().startswith("- ")]
+        lines = [line for line in shown(U.note_runs(part)).split("\n") if line.strip()]
+        self.assertEqual(len(lines), len(points))
+        words = lambda text: "".join(c for c in text if c.isalnum())      # noqa: E731
+        self.assertEqual(words(shown(U.note_runs(part))), words(part))
+
     def test_lone_stars_and_backticks_are_kept(self):
         self.assertEqual(shown(U.note_runs("5 * 3 and a ` alone")), "5 * 3 and a ` alone\n")
 
@@ -90,6 +116,14 @@ class InTheWindow(unittest.TestCase):
         self.assertEqual(self.box.get(first, last), "Teleport: the Ariadne skill's hotbar page")
         self.assertTrue(self.box.tag_ranges("bullet"))
         self.assertEqual(int(self.box.tag_cget("bullet", "lmargin2")), 16)
+
+    def test_long_notes_are_whole(self):
+        notes = "\n".join(f"- **Change {i}**: something that is different now." for i in range(300))
+        self.assertGreater(len(notes), 10000)
+        self.A.fill_notes(self.box, notes)
+        text = self.box.get("1.0", "end-1c")
+        self.assertEqual(text.count("•"), 300)
+        self.assertTrue(text.rstrip().endswith("Change 299: something that is different now."))
 
     def test_no_notes(self):
         self.A.fill_notes(self.box, "")

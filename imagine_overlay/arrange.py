@@ -15,7 +15,7 @@ import logging
 import tkinter as tk
 from tkinter import ttk
 
-from . import theme as T
+from . import i18n as L, theme as T
 from .overlays import placing as PL
 from . import plugins as PG
 from .overlays.floating import COLORS
@@ -82,6 +82,7 @@ class Piece:
 def pieces_of(overlay):
     """[(key, name, part)]: the overlays of `overlay` that can be moved (enabled, and not tied to
     the game's own windows)."""
+    from .buffs.overlay import TITLES            # (here: it imports the overlays, and one of them this)
     s = overlay.settings()
     app = getattr(overlay, "app", None)
     out = [(LIST, "Buff List", overlay)] if s.get("list_enabled", True) and PG.on(app, "combat") else []
@@ -90,7 +91,8 @@ def pieces_of(overlay):
             continue               # (its plugin off: plugins.py)
         if getattr(part, "beside", lambda: False)():
             continue               # (the party beside the game's party list goes where that list is)
-        out.append((part.position_key, part.title.split(": ")[-1].capitalize(), part))
+        name = TITLES.get(part.kind) or part.title.split(": ")[-1].capitalize()
+        out.append((part.position_key, name, part))
     return out
 
 
@@ -112,7 +114,7 @@ def place_of(overlay, key, part, w, h, size):
     cw, ch = size
     if key == LIST:
         return PL.list_xy(overlay._offset(), cw)
-    return PL.anchored_xy(part.anchor, part._offset(), w, h, cw, ch)
+    return part.placed(part._offset(), w, h, cw, ch)
 
 
 def offset_of(key, part, x, y, w, h, size):
@@ -120,7 +122,7 @@ def offset_of(key, part, x, y, w, h, size):
     cw, ch = size
     if key == LIST:
         return PL.list_offset(x, y, w, cw)
-    return PL.anchored_offset(part.anchor, x, y, w, h, cw, ch)
+    return part.offset_at(x, y, w, h, cw, ch)
 
 
 def default_of(overlay, key, part, w, h, size):
@@ -128,7 +130,7 @@ def default_of(overlay, key, part, w, h, size):
     cw, ch = size
     if key == LIST:
         return PL.list_xy(overlay.default_offset(), cw)
-    return PL.anchored_xy(part.anchor, part.default, w, h, cw, ch)
+    return part.placed(part.default, w, h, cw, ch)
 
 
 class Arranger:
@@ -156,8 +158,8 @@ class Arranger:
                  if self.known else
                  (f"The game window has not been detected yet. The preview uses the game’s default size ({cw} × "
                   f"{ch})."))
-        T.paragraph(frame, about + ("The overlays will appear in-game at the positions shown here. This preview "
-                                    "does not interact with the game."),
+        T.paragraph(frame, L.tr(about) + " " + L.tr("The overlays will appear in-game at the positions shown here. "
+                                                    "This preview does not interact with the game."),
                     bg=T.BG, fg=T.MUTED).pack(fill="x", pady=(2, 8))
         self._build_stand_in(frame)
         self._fill()

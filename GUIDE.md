@@ -173,8 +173,8 @@ also hides it while unlocked for dragging.
 
 The tab has its own tabs: **General** first (the mouse, colour-blind mode, tooltips and
 Digitalize Info, two monitors; the tab it opens on), **Buffs** (what you watch, sounds:
-[below](#buffs-in-the-overlays-tab)), then **Buff List**, **Rotation Bar**, **Target Frame**,
-**Party Frames**, **Game Clock**, **Bag and Supplies** and **Death Recap**, each with that overlay's settings and a **Preview** of it. Each overlay's settings end with **Inactive buffs**:
+[below](#buffs-in-the-overlays-tab)), then **Buff List**, **Rotation Bar**, **Skill Range**, **Skill Colours**, **Target Frame**,
+**Target Marker**, **Party Frames**, **Enemy Tracker**, **Game Clock**, **Bag and Supplies** and **Death Recap**, each with that overlay's settings and a **Preview** of it. Each overlay's settings end with **Inactive buffs**:
 Dimmed, Hide or Reminders (see [The words](#the-words)). While an **Enable ...** tick is off
 (the buff list, rotation bar, skill cooldowns, target and party frames, and on the Repair and
 Teleporter tools, the death recap), the options under it are greyed out. A preview is the overlay as the game would show it with the
@@ -214,6 +214,39 @@ run, and hovering over an icon shows its tooltip.
   cooldowns too. Double-click to add, at most 12. **Remove**, **Up**, **Down**. The full cooldown, for the
   sweep, is learned the first time a skill is used while the app runs (kept in
   `cooldowns.json`).
+- **Skill Range** (a tab and a plugin of its own; per character): marks skills that cannot reach your
+  target. A dark red cover shows how much closer you need to be.
+  - **Mark my skills on the game's skill bar** (on): on the page that the bar shows. The marks move and hide with the
+    skill bar, and every click goes through them.
+  - **Mark my demon's skills on the game's skill bar** (on): these are the first eight slots of the upper row. They are
+    measured from where your demon stands, with your demon's size. Healing and passive skills, and skills without a
+    range, are not marked.
+  - **Mark tracked skills on the Rotation Bar** (on; also in its ⚙): the same mark on your skill cooldowns.
+    A skill that is cooling down keeps its seconds and gets a red frame.
+  - **Take my running speed into account** (on): a skill fires about half a second after you press its key. While you
+    run, the mark shows whether the skill will reach your target at that moment. This makes the marks more accurate,
+    but not perfect, because the time from the key to the shot varies. While you stand still, nothing changes.
+  - A skill is only marked while an enemy is your target, and only if it is used on an enemy from a distance: heals,
+    guards, and skills used on yourself never are. Skills that hit the area around you, such as Desperado, are not
+    marked either. Nor is Rolling Guard: it dashes to your target, so it also works from beyond its range.
+  - The app uses the game's own rule. A skill's range counts ten times in the units of the Target Frame's distance,
+    plus 100 for you and the size of the demon (100 to 150 for most). Boogie-Woogie, with a range of 55, therefore
+    reaches about 750 to 800. Extended Scope adds 25 to the range of Shot and Rapid skills while it is on. The
+    server decides in the end, so a skill can still fail at the very edge.
+- **Skill Colours** (a tab and a plugin of its own; per character): colours your skills by how your target reacts to
+  them: green for weak, yellow for resist, blue for null or absorb, and red for reflect. Skills without a colour do
+  normal damage.
+  - **Colour my skills on the game's skill bar**, **Colour my demon's skills on the game's skill bar**, **Colour
+    tracked skills on the Rotation Bar** (also in its ⚙), and **Colour the skills under your target**: where the
+    colours appear (all on). With Skill Range, a skill that is too far shows its distance and its colour together.
+  - **Style**: *Frame with word* (the default), *Corner symbol*, or *Coloured icon*. The preview shows the
+    selected style. **Colours (all characters)**: your own colour for each reaction. **Reset Colour** brings the
+    original back.
+  - Only attacks get a colour, and only while an enemy is your target. Skills that use your weapon take the affinity
+    of your bullet skill or imbuement while it is on, then of your ammunition, then of your weapon.
+  - The app reads the affinities from the game's own demon data. It does not include temporary effects on the target,
+    such as Tetrakarn or Makarakarn. If a demon nulls, absorbs, or reflects an affinity only sometimes, the skill gets
+    that colour when it happens at least half of the time.
 - **Target Frame**: **Enable the Target Overlay**. **Style**: **Slim bar** (the default: the name
   with what it reflects and is weak to and its HP percent on one line, a wide HP bar with the
   numbers, the cast as a line over a thin bar), **Cast on top** (the cast first, over a thicker
@@ -242,9 +275,46 @@ run, and hovering over an icon shows its tooltip.
   it goes 2 seconds after the enemy dies. Its ⚙ has its own width, icon and text sizes; drag it
   with the overlays unlocked. It only shows the enemy: it can't target it in the game.
 - **Target Frame**: **Show your distance to the target** (on; also in its ⚙): *↔ 38* left of its HP
-  percent, in the game's own units (the ones its skills' ranges use: Sol Niger reaches 120).
+  percent, in the units of the game's world. A skill's range counts ten times in them (see Skill Range).
   **Show distance in red beyond this value (0 = never)** (0): give a range, a heal's say, and the number turns green within
   it and red past it; at 0 it stays grey. The focus target shows it too.
+- **Target Marker** (a tab and a plugin of its own; per character): **Enable the Target Marker** (on; also in the
+  target frame's ⚙) marks your target in the game itself, on the demon. **Style**: *Ring and arrow* (a
+  ring at its feet, an arrow with its name and HP percent over its head; the default), *Corners* (a frame
+  around all of it, as large as it looks) or *Nameplate* (its name, distance, and HP in numbers over its
+  head). The preview shows the selected style. **Marker colour** (for all your characters; **Reset Colour**
+  brings the blue back) and **Size in percent** (60 to 200). **Show an arrow when your target is out
+  of view** (on): an arrow at the edge of the game window, on the side your target is on, with its name, HP
+  and distance; at the bottom when it is behind you.
+  - **Skills under your target** (while Skill Range or Skill Colours is on): **Show skills under your target** (on)
+    shows skills at its feet, with their distance and their colour. **Skills to show**: *Player skill
+    effectiveness* (up to eight skills from the game's skill bar that you use on enemies), *Demon skill
+    effectiveness* (your demon's skills), or *Both* (two rows; the default). **Skill size in percent** (60 to 200).
+  - It is on enemies only: not on players, NPCs or your demon, and it goes as soon as the target dies.
+    It is drawn over everything the game draws, so damage numbers cannot hide it, and neither can a
+    wall between you and the demon; the other overlays stay on top of it. It takes no clicks: they
+    all go to the game. It hides while the overlays are unlocked for dragging.
+  - It follows the demon about 60 times a second (30 with Refresh speed *Slow*). While you turn the camera
+    fast it can trail by a picture or two. How tall each kind of demon is, it learns in the first seconds
+    you target one. The distance turns green or red by the target frame's range, if you set one.
+  - The app cannot hide the damage numbers themselves: the game has no setting for them, and the app never
+    changes the game.
+- **Enemy Tracker** (a tab and a plugin of its own; per character): shows how many enemies are still alive in your dungeon
+  room and where they are, even if the game does not show them on low graphics settings.
+  - **Show how many enemies are left** (on): a small box with the number of enemies left, how many there were, the
+    wave (*wave 2 of 4*), and what happens next: how many waves are still to come, and which door opens when the
+    room is clear. Enemies that no door needs are marked *optional*.
+  - **Show a small map of the room with the remaining enemies** (on): red dots are enemies, orange dots are optional
+    enemies, purple dots are allies, and the white arrow is you. **Width** (160 to 500). The Room Map is hidden
+    while the small Dungeon Guide is open, because the guide shows the same map.
+  - **Show an arrow to the nearest enemy when it is out of view** (on): an arrow at the edge of the game window, with
+    the name and distance of the enemy. **Show at this many enemies or fewer** sets when it appears.
+  - The box counts every enemy that the game client reports, not only those on your screen, so your graphics
+    settings make no difference. The rooms, waves and doors of 85 dungeons come from BABEL by Rubito. In other
+    dungeons, the app learns how many waves a room has from your own runs, and says *More enemies may come.*
+    until it knows.
+  - Allies are not counted. The game lists Susano-o with the enemies when he fights on your side in Mound of
+    Masakado, but the box and the arrow leave him out.
 - **Target Frame**: **Show Reflect, Drain, and Weakness effects** (on): chips under the HP bar, from
   the game's own demon data. First, always all of them: what the target reflects (red, ↩) and
   drains (purple, ♥): don't hit it with that. Then, where there is room, its strongest one or
@@ -275,8 +345,8 @@ run, and hovering over an icon shows its tooltip.
     **Display an in-game banner announcing that a party member is down** (on): *Friend is down* in red at the top of the game for 8
     seconds (the callouts' banner; it shows even with the callouts off). **Play a sound once per death** (on):
     a ping. **Also trigger for their demons** (off) and **Only in dungeons**
-    (off). A member is down while their HP is 0; with the party overlay off, the party is read
-    for this alone, once a second. Reviving stays your job: nothing is clicked.
+    (off). A member is down while their HP is 0. These alerts belong to the Party Overlay: while **Enable the
+    Party Overlay** is off, there is no banner and no sound. Reviving stays your job: nothing is clicked.
 - **Equipment Durability** (on; switched on and off on Tools, Repair, **Enable the Equipment Durability overlay**): one line, like the game's own, *Equipment Durability (75%)*:
   all your gear's durability together. Its **+** opens every item with a durability, worst
   first (**–** folds it again), as *name  current / maximum* (the game rounds down: 29.8 shows as 29); a click into
@@ -309,7 +379,7 @@ run, and hovering over an icon shows its tooltip.
   under the compass* (all of it, with how long until the next Full Moon and New Moon; the default),
   *Strip under the compass* (the Moon, when the next Full Moon begins by your PC's clock, and the
   server's time) or *In the compass title bar* (in place of the game's own *1/8 MOON 12:41*; the small
-  button at its end stays free). Click one in the preview to use it. **Text size** is for the card
+  button at its end stays free). The preview shows the selected style. **Text size** is for the card
   and the strip: up to 9 they are as wide as the compass, larger text makes them wider. The clock
   follows the compass when you move it, hides with it, and lets your clicks through. A day in the game
   lasts 48 minutes; the Moon changes every 24, and is full every 6 hours 24 minutes. The server's time
@@ -414,8 +484,9 @@ in a loop while the page shows, like the Overlays tab's previews. The tools' own
 it are the real ones with made-up items (the prices in them are the Bazaar Checker's copy); the game's
 windows around them (the Bazaar Post, a stall, your bag, the Material Tank, the equipment, the Item
 Depository List) are simple stand-ins, with the game's item icons from your game folder. A preview
-reads nothing from the game, saves nothing, and takes no clicks or keys. (Dungeon Guide and Quest
-Tracker show a still picture.)
+reads nothing from the game, saves nothing, and takes no clicks or keys. (The previews of the
+Quest Tracker and the Dungeon Guide are still pictures. The Dungeon Guide's shows the guide the way it opens:
+large, small or as its header only.)
 
 ### Repair
 
@@ -756,32 +827,55 @@ swap runs. Automation may be against your server's rules, so check them first.
 
 ### Dungeon Guide
 
-The Dungeon Guide over the game and your own guides. The dungeons'
-mechanics, enemies, affinities and drops, and the quests' steps, come from BABEL (MegaTen Player
-Tools) by Rubito, with their permission (MIT licence). They're taken from the public server's
-scripts, not NewMoon's live server, so the game may differ here and there.
+The Dungeon Guide opens in-game when you enter a dungeon and closes when you leave it. The dungeons' maps,
+steps, enemies, affinities and drops, and the quests' steps, come from BABEL (MegaTen Player Tools) by
+Rubito, with their permission (MIT licence). They are taken from the public server's scripts, not NewMoon's
+live server, so some details may differ in the game. They are in English in every language of the app.
 
-- **Show the Dungeon Guide when entering a dungeon** (on; for all characters). When you enter a
-  dungeon, a guide opens over the game: its mechanics, each boss's weaknesses and resistances,
-  the boss chest and drops, and the enemies, with your own route and map if you made a guide for
-  it. Up to three tabs:
-  - **Guide**: the mechanics as BABEL lays them out (each outcome a line, its numbered steps with
-    where and what they need, what breaks it); each boss and enemy with the game's picture of it
-    and its affinities in colour (weak green, as extra damage: *Elec +100%*; resists yellow,
-    *Fire −50%*; null orange; reflects and absorbs red); then your route, map, bosses and loot.
-  - **Routes**: route pictures players made for that dungeon, each with its caption and who made
-    it. A click on one opens it big over the game; ‹ › and the arrow keys go to the others, and
-    ×, Esc or a click on the picture closes it.
-  - **Drops**: the game's pictures of what drops, the chance under each (the boss's, the
-    enemies', the end chest's, the other chests'); hover over one for its name.
-
-  Click a line to open or close it. **–** folds it down to its header (folded, it pulses gold for
-  a few seconds when you enter a new dungeon); ‹ › go through your guide's floors. Its ⚙ has its
-  width, text size and this switch. It goes away by itself when you leave the dungeon. It shows
-  once a run (going out and back in soon after, a death say, is the same run) and once for both
-  clients; on a new floor it shows again only if that floor has something of its own in your
-  guide. *Don’t Show for This Dungeon Again* (at its end) stops it for that dungeon; **Show All Again** here brings those back. It only reads which room your character is in; it never
-  clicks anything in the game.
+- **Automatically show the Dungeon Guide when entering a dungeon** (on; for all characters).
+- **Open the guide as** (for all characters): *Header only* (the default: folded to its header, which pulses for a
+  few seconds), *Small guide*, or *Large guide*.
+- **The guide has a map of the floor you are on**, with your position and the enemies that are still alive. In 85
+  dungeons, it has steps as well. It comes in two sizes. Three symbols in its header switch between them:
+  the four arrows open the large guide, the small screen opens the small guide, and **–** shows only the header. The
+  symbol of what is shown now is left out. Selecting the header itself does nothing: that click goes to the game.
+  The guide has one position for all sizes: its top left corner stays where it is, and moving one size moves all of
+  them. If a size does not fit into the game window there, it moves only as far as needed. The large and the small
+  guide each keep their own width.
+  - **The large guide** has the map of the floor on the left: its walls and doors (orange), you (the white arrow),
+    the enemies that are still alive (red, or orange for optional enemies), an ally who fights on your side
+    (purple), the groups you have cleared (a green ✓), and the locations of the step shown (orange, with their names). Groups of other steps have the number of their
+    step, or a + for optional steps. Hover over a location to see what it is. Select a floor above the map to look
+    at another map. Under the map is the current wave: how many enemies are left, and how many there were.
+  - On the right is the **Steps** tab. A green ✓ means that a step is done, and the current step is highlighted in
+    orange with its text, its waves, and what you need for it. **More Details** opens the rest. The steps follow
+    you automatically, by the floor you are on, the enemies you defeat, and where you walk. Select a step to see its
+    locations on the map. **Return to My Step** goes back to yours, and so does walking to another floor.
+  - **Route 1 of 3**: some dungeons have several routes, for example with different bosses. The guide selects the
+    one you entered. Select this line to see all of them, and select another one to see its steps.
+  - The other tabs are **Enemies** (each boss and enemy with its affinities), **Drops**, **Players’ Routes** and
+    **Your Notes** (your own guide, if you made one).
+  - **The small guide** shows only the room you are in, the current step, the wave, and how many enemies are left.
+    Between rooms, it shows the map of the whole floor and the text of the step.
+  - On a floor that the steps do not cover, the map shows that floor as **This Floor**.
+- **In the other dungeons, the map has no steps.** Next to it, or alone on the few floors that have no map in the
+  game's files, there are up to three tabs. In a dungeon without any guide, the map opens as soon as enemies are
+  near you.
+  - **Guide**: the mechanics (each outcome a line, with its numbered steps, where they are, what they need, and
+    what breaks it); each boss and enemy with its picture and its affinities in colour (weak green, as extra
+    damage: *Elec +100%*; resists yellow, *Fire −50%*; null orange; reflects and absorbs red); then your own
+    route, map, bosses and loot.
+  - **Players’ Routes**: route pictures that players made for the dungeon, each with its caption and who made it.
+    Select one to open it in a large size. ‹ › and the arrow keys go to the others. ×, Escape, or selecting the
+    picture closes it.
+  - **Drops**: the pictures of the items that drop, with the chance under each (from the boss, the enemies, the
+    end chest, and the other chests). Hover over one to see its name.
+- Select a line to open or close it. ‹ › go through the floors of your
+  own guide. Its ⚙ has the width of each size, the text size, and the settings above. The guide opens every time
+  you enter a dungeon and closes when you leave it. With two clients in the same dungeon, it opens on the one that
+  entered first. **Don’t Show for This Dungeon Again** (at its end) stops it for that dungeon, and **Show All
+  Again** on this page brings those dungeons back. The guide only reads where you are and which enemies are near you. It never clicks anything in
+  the game.
 - **Your guides**: your own route, map, boss notes and loot for a dungeon, floor by floor, shown
   in the Dungeon Guide with BABEL's data. **New Guide** and **Edit** (or a double click) open the
   guide maker: the dungeon (from the list, or typed), its level and party, then its floors in
@@ -885,6 +979,10 @@ What a dungeon run or a farming session brings in, for the character shown.
   loot's worth and how many items, the XP gained (*+6.2 %* of a level) with about when you'll
   level (left out when that's over 100 hours away), the last three drops with their worth, and
   **Finish run now**, which ends the run there and shows its summary.
+- **Entries**: if you enter the dungeon again before the run ends, for example for a short boss fight, it stays one
+  run. The run then also shows how many times you entered and how long each entry took on average, for example
+  *20 entries, 38 s each*. This appears on the overlay, in the summary, and under Recent runs. The entry that is
+  still going on is not part of the average. Runs that you start by hand do not count entries.
 - **A summary when a run ends** (on): over the game, the time, Macca, loot, per hour and XP,
   then every drop with its price each and in all, the most valuable first. **Open Run Log**
   goes here.
@@ -946,8 +1044,8 @@ slot: *SnowSheet*, *game files*, or both.
 - **On hover**: hover over an item in another player's bazaar stall or the game's Analyze
   window, and a label beside the window shows its slots and where it drops (under the price label,
   when that shows too). In your own bag, boxes and Material Tank it shows once you tick *Also show item
-  details in your inventory, depository boxes, and Material Tank* (In-game panel on the page; in
-  the label's quick settings *Also show item slots in your inventory, boxes, and Material Tank*; off at first); Ctrl+O on your own items works either way. On a ticket: its choices and each set's bonus (S1), and **Show All Gear in the App**: the app comes to the front on Tools, Item Lookup with that ticket,
+  details in your inventory, boxes, and Material Tank* (In-game panel on the page; in
+  the label's quick settings *Also show item details in your inventory, boxes, and Material Tank*; off at first); Ctrl+O on your own items works either way. On a ticket: its choices and each set's bonus (S1), and **Show All Gear in the App**: the app comes to the front on Tools, Item Lookup with that ticket,
   its choices as tabs (*♂ Male · 2 pieces*), the set bonus once and every piece with its stats
   (**Ctrl+O** while hovering over a ticket does the same). On a ticket (and an SI'd piece) the label
   stays a moment when the pointer leaves it, so the pointer can reach the button across other items:
@@ -1094,15 +1192,24 @@ game, no hotkeys, and reads nothing from the game. **Its settings are kept**: yo
 rotations, demon pictures, saved places, gear sets and the rest stay in your settings, untouched,
 and are all back when you turn it on again. Nothing is downloaded: every plugin is part of the app.
 
-- **Combat Overlays**: the buff list, the rotation bar, the target, focus and party frames (Overlays:
-  Buffs, Buff List, Rotation Bar, Target Frame, Party Frames; Ctrl+T, Ctrl+F).
+- **Combat Overlays**: the buff list, the rotation bar, and the target, focus and party frames
+  (Overlays: Buffs, Buff List, Rotation Bar, Target Frame, Party Frames; Ctrl+T, Ctrl+F).
   The class picker for a new character comes with it.
+- **Target Marker**: the mark on your target in the game, and the arrow to a target out of view (Overlays, Target
+  Marker). If you had Combat Overlays on when it came, it is on.
+- **Skill Range**: the marks on skills that cannot reach your target (Overlays, Skill Range). If you had Combat
+  Overlays on when it came, it is on. The marks on the Rotation Bar need Combat Overlays as well.
+- **Skill Colours**: the colours that show how your target reacts to your skills (Overlays, Skill Colours). If you had
+  Combat Overlays on when it came, it is on. The colours on the Rotation Bar need Combat Overlays as well, and those
+  at the target need Target Marker.
+- **Enemy Tracker**: the number of enemies left in your dungeon room, the Room Map, and the arrow (Overlays, Enemy
+  Tracker). It also includes enemies that the game does not show on low graphics settings.
 - **Bag and Supplies**: the bag space badge, and the supplies' badge, chime and banner (Overlays, Bag
   and supplies). If you had Combat Overlays on when it became a plugin of its own, it's on.
 - **Game Clock**: the time in the game, the Moon and the server's time on the game's compass (Overlays,
   Game Clock). If you had Combat Overlays on when it came, it's on.
-- **Combat Alerts**: callouts, and *When a party member dies* (Tools, Callouts; Overlays, Party
-  frames).
+- **Combat Alerts**: callouts (Tools, Callouts). *When a party member dies* belongs to the Party Overlay, so it
+  is part of Combat Overlays (Overlays, Party Frames).
 - **Death Recap**: what hit you in your last seconds, when you die (Overlays, Death Recap). If you had
   Combat Alerts on when it became a plugin of its own, it's on.
 - **Bazaar Checker**: the Bazaar Checker tool, prices on hover, the Wishlist.
@@ -1123,7 +1230,7 @@ the UI Fixer is at work: it says so. **Show Guide** goes through a plugin's shor
 
 **The first start** (after the update that brought plugins, or of a new install) asks once, before
 the window opens. If you used the app before, what you use is ticked, with why (*12 saved places*,
-*on now*); **Keep Everything On** keeps it all. A new install starts with Combat Overlays,
+*on now*); **Keep Everything On** keeps it all. A new install starts with Combat Overlays, Target Marker, Skill Range, Skill Colours,
 Bag and Supplies, Game Clock and Bazaar Checker ticked. **Guides**: a plugin you turn on that you haven't used shows a short guide once the
 window opens (after the *This is new:* tour, if there is one, and after a new character has picked
 its class): it opens each place and frames it.
@@ -1156,6 +1263,9 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
 - **Target Frame** (top middle): name, HP, what it reflects or drains and what it's weak to, what
   it's casting (a bar that fills until it lands), and every effect on the target. Hover an effect for
   its name, what it does and its time left; a small number on an icon is its stacks.
+- **Target Marker** (on your target in the game): see [Overlays tab](#overlays-tab), Target Marker.
+- **Enemy Tracker** and the **Room Map** (top left, in a dungeon while enemies are near you): see
+  [Overlays tab](#overlays-tab), Enemy Tracker.
 - **Focus Target** (right of the target frame, once you press Ctrl+T on a target): the same for
   the enemy you keep an eye on; see [Overlays tab](#overlays-tab), Target Frame.
 - **Callouts** (top middle, when one comes): see [Callouts](#callouts).
@@ -1168,8 +1278,8 @@ Bazaar Checker's Check links are greyed while there are no prices (the line at t
   those buffs and the demons as strips under the game's own party list rows. Hover an icon for what it is.
 - **Teleport Window** (while the game's destination list is open): see [Teleporter](#teleporter).
 - **Game Clock** (on the game's compass): see [Overlays tab](#overlays-tab), Game Clock.
-- **Dungeon Guide** (when you enter a dungeon) and **Quest Tracker** (folded to its header at
-  first): see [Dungeon Guide](#dungeon-guide).
+- **Dungeon Guide** (top middle, when you enter a dungeon; the small guide is left of the target frame) and
+  **Quest Tracker** (folded to its header at first): see [Dungeon Guide](#dungeon-guide).
 - **Digitalize Info** (right under the game's DIGITALIZE SYSTEM window, while you hover over a
   demon in it): see [Overlays tab](#overlays-tab), General, Tooltips.
 - **Gear sets bar** (bottom middle, once you have a set): one icon per gear set, its

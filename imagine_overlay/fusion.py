@@ -290,9 +290,9 @@ class FusionView:
         for key, text in (("find", "Find a Demon’s Fusions"), ("mine", "What Can I Fuse?")):
             label = tk.Label(modes, text=text, bg=T.CARD, fg=T.MUTED, font=T.FONT_BOLD, padx=10, pady=3,
                              cursor="hand2")
-            label.pack(side="left", padx=(0, 6))
             label.bind("<Button-1>", lambda e, k=key: self.show_mode(k))
             self.mode_labels[key] = label
+        T.flow(modes, list(self.mode_labels.values()))
         row = tk.Frame(f, bg=T.CARD)
         row.pack(fill="x", pady=(8, 0))
         self.text = tk.StringVar()
@@ -310,11 +310,10 @@ class FusionView:
         if not compact:                   # (on a line of their own: the page is half the window wide)
             filters = tk.Frame(f, bg=T.CARD)
             filters.pack(fill="x", pady=(6, 0))
-            ttk.Checkbutton(filters, text="Only pairs I can make now", style="Card.TCheckbutton",
-                            variable=self.only_mine, command=self.redraw).pack(side="left")
-            ttk.Checkbutton(filters, text="Only demons up to my level", style="Card.TCheckbutton",
-                            variable=self.up_to_level,
-                            command=self.redraw).pack(side="left", padx=(14, 0))
+            T.flow(filters, [ttk.Checkbutton(filters, text=text, style="Card.TCheckbutton", variable=var,
+                                             command=self.redraw)
+                             for text, var in (("Only pairs I can make now", self.only_mine),
+                                               ("Only demons up to my level", self.up_to_level))], gap=14)
         self.found_box = tk.Frame(f, bg=T.CARD_HI, highlightthickness=1, highlightbackground=T.BORDER)
         self.found = []
         if compact:                       # (over the game: as tall as it needs, up to a limit, then it scrolls)

@@ -972,9 +972,9 @@ class LookupView:
         for key, text in ((None, "All"), ("S1", "S1 · Set"), ("S2", "S2 · Stats"), ("S3", "S3 · Effects")):
             label = tk.Label(filters, text=text, bg=T.CARD, fg=T.MUTED, font=self.f["bold"], padx=8, pady=2,
                              cursor="hand2")
-            label.pack(side="left", padx=(0, 4))
             label.bind("<Button-1>", lambda e, k=key: self.pick_slot(k))
             self.filter_labels[key] = label
+        T.flow(filters, list(self.filter_labels.values()), gap=4)
         self._piece_filter(f)
         self.text = tk.StringVar()
         self.field = tk.Entry(f, textvariable=self.text, bg=T.CARD_HI, fg=T.TEXT, insertbackground=T.TEXT,
@@ -986,8 +986,8 @@ class LookupView:
             on_field(self.field)
         self.field.bind("<Return>", lambda e: self._pick_row(0))
         self.text.trace_add("write", lambda *_: self._typed())
-        self.count = tk.Label(f, text="Search by name, ID, or stat, such as Limit Break Damage.", bg=T.CARD,
-                              fg=T.FAINT, font=self.f["small"], anchor="w")
+        self.count = T.label(f, "Search by name, ID, or stat, such as Limit Break Damage.", bg=T.CARD,
+                             fg=T.FAINT, font=self.f["small"], anchor="w", justify="left")
         self.count.pack(fill="x", pady=(4, 2))
         style = f"Lookup{self.f['text'].cget('size')}.Treeview"
         s = ttk.Style()
@@ -1042,19 +1042,14 @@ class LookupView:
                                 lambda e: self.pick_piece(None if self.piece_box.get() == "Any" else self.piece_box.get()))
             return
         tk.Label(f, text="Piece", bg=T.CARD, fg=T.FAINT, font=self.f["small"]).pack(anchor="w", pady=(6, 2))
-        row, used = None, self.wrap + 140
+        row = tk.Frame(f, bg=T.CARD)
+        row.pack(fill="x", pady=(0, 2))
         for p in (None,) + PIECES:
-            text = p or "Any"
-            width = self.f["small"].measure(text) + 18
-            if row is None or used + width > self.wrap + 140:
-                row, used = tk.Frame(f, bg=T.CARD), 0
-                row.pack(fill="x", pady=(0, 2))
-            used += width
-            chip = tk.Label(row, text=text, bg=T.CARD_HI, fg=T.MUTED, font=self.f["small"], padx=6, pady=1,
+            chip = tk.Label(row, text=p or "Any", bg=T.CARD_HI, fg=T.MUTED, font=self.f["small"], padx=6, pady=1,
                             cursor="hand2")
-            chip.pack(side="left", padx=(0, 4))
             chip.bind("<Button-1>", lambda e, p=p: self.pick_piece(p))
             self.piece_labels[p] = chip
+        T.flow(row, list(self.piece_labels.values()), gap=4)
         self._show_piece()
 
     def _show_piece(self):
@@ -1161,10 +1156,9 @@ class LookupPage:
         self.card = body.master                  # (the "This is new:" tour frames it)
         self.ticks = {}
         for row, (key, text) in enumerate((
-                ("lookup_panel", "Show Item Lookup over the game (use its hotkey to toggle it)"),
+                ("lookup_panel", "Show Item Lookup in-game (use its hotkey to toggle it)"),
                 ("lookup_point", "Show item details on hover in bazaar stalls and the Analyze window"),
-                ("lookup_point_own", ("Also show item details in your inventory, depository boxes, and Material "
-                                      "Tank"))),
+                ("lookup_point_own", ("Also show item details in your inventory, boxes, and Material Tank"))),
                 start=2):
             var = tk.BooleanVar(value=bool(app.settings.get(key, key != "lookup_point_own")))
             tick = ttk.Checkbutton(game, text=text, style="Card.TCheckbutton", variable=var,
@@ -1178,12 +1172,10 @@ class LookupPage:
         bar = tk.Frame(picked, bg=T.CARD)          # (saved gear sets: picked, then loaded; your own gear)
         bar.grid(row=2, column=0, sticky="ew", pady=(0, 8))          # (under the card's subtitle)
         self.saved_box = ttk.Combobox(bar, state="readonly", width=26)
-        self.saved_box.pack(side="left")
         self.load_button = ttk.Button(bar, text="Load Saved Gear Set", command=self._pick_saved)
-        self.load_button.pack(side="left", padx=(6, 0))
         self.si_button = ttk.Button(bar, text="Show My Current Gear", style="Accent.TButton",
                                     command=lambda: self.show_mine())
-        self.si_button.pack(side="right")
+        T.flow(bar, [self.saved_box, self.load_button, self.si_button])
         self._refresh_saved()
         holder = tk.Frame(picked, bg=T.CARD)
         holder.grid(row=3, column=0, sticky="nsew")

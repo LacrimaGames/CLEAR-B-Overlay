@@ -59,11 +59,12 @@ class CalloutsPage:
         body.columnconfigure(0, weight=1)
 
         body = app._section(left, "Selected callout",
-                            "Cast: enter the skill ID (see Seen Lately) or the name shown on the cast bar. Cast "
-                            "By: restrict the callout to a specific enemy, or leave blank for any enemy. Range: "
-                            "the banner indicates whether you are within range. Enemy: enter the full enemy "
-                            "name; matching uses whole words, so “Mot” will not match “Mothman.” Only In: limit the "
-                            "callout to one dungeon or zone, or choose Anywhere. You’re Close To: trigger the callout when you enter the specified range of that enemy (using "
+                            "Cast: enter the skill ID (see Seen Lately) or the name shown on the cast bar. "
+                            "Cast by: restrict the callout to a specific enemy, or leave blank for any enemy. "
+                            "Range: the banner indicates whether you are within range. Enemy: enter the full "
+                            "enemy name; matching uses whole words, so “Mot” will not match “Mothman.” Only "
+                            "in: limit the callout to one dungeon or zone, or choose Anywhere. You’re close "
+                            "to: trigger the callout when you enter the specified range of that enemy (using "
                             "game units; Sol Niger’s range is 120).")
         form = tk.Frame(body, bg=T.CARD)
         form.grid(row=2, column=0, sticky="ew")
@@ -88,9 +89,10 @@ class CalloutsPage:
         file_row = tk.Frame(form, bg=T.CARD)
         file_row.grid(row=len(rows), column=1, sticky="ew", pady=2)
         T.label(form, "Custom sound").grid(row=len(rows), column=0, sticky="w", pady=2, padx=(0, 10))
-        ttk.Entry(file_row, textvariable=self.v["file"], width=18).pack(side="left", fill="x", expand=True)
-        ttk.Button(file_row, text="Browse…", style="Small.TButton", command=self._choose_file).pack(side="left",
+        field = ttk.Entry(file_row, textvariable=self.v["file"], width=18)
+        ttk.Button(file_row, text="Browse…", style="Small.TButton", command=self._choose_file).pack(side="right",
                                                                                                 padx=(6, 0))
+        field.pack(side="left", fill="x", expand=True)
         form.columnconfigure(1, weight=1)
         ttk.Checkbutton(body, text="Enable this callout", style="Card.TCheckbutton", variable=self.v_rule_on).grid(
             row=3, column=0, sticky="w", pady=(6, 0))
@@ -147,7 +149,7 @@ class CalloutsPage:
         except Exception as e:                  # (a loading screen)
             log.debug("where I am now: %s", e)
             zone = None
-        place = ZN.own_place(zone, app.zone_names.of(client.pid, zone)) if zone is not None else None
+        place = ZN.own_place(zone, ZN.room_name(app.zone_names, client.pid, zone)) if zone is not None else None
         if not place:
             self.status.configure(text="Your location’s name could not be determined yet. Try again in a few "
                                        "seconds, or type it in.")

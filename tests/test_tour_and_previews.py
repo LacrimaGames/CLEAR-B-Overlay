@@ -2,11 +2,14 @@
 end wait, its Finish button, Magnetite, the XP estimate, Choose buffs, the Quest Tracker tab)."""
 import quiet  # noqa: F401  (first: no windows on screen, no sounds, a temporary data folder)
 import os
+import shutil
 import sys
+import tempfile
 import time
 import tkinter as tk
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -168,6 +171,49 @@ class Tour(Root):
         tour.next()
         self.assertEqual(app.settings[WN.SEEN], "")
         self.assertEqual(saved, [])
+
+    def test_a_test_build_plays_it_once_more(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, WN.AGAIN_FILE)
+        app, saved = self.app([])
+        steps = self.steps() + [("8.0.0", ("tools",), ("test",), "Old", "d")]
+        app.settings[WN.SEEN] = "9.0.0"
+        self.assertEqual(WN.again(), "")                                 # (the app itself has no such file)
+        self.assertEqual(WN.due(app.settings, steps), [])
+        with mock.patch.object(WN, "asset", lambda name: os.path.join(folder, name)):
+            self.assertEqual(WN.due(app.settings, steps), [])
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("test 17\n")
+            self.assertEqual([s[3] for s in WN.due(app.settings, steps)], ["One", "Gone", "Two"])
+            self.assertEqual([s[3] for s in WN.due({WN.SEEN: "7.0.0"}, steps)], ["One", "Gone", "Two", "Old"])
+            WN.start(app, WN.due(app.settings, steps)).skip()            # (Skip: at the next start again)
+            self.assertEqual(len(WN.due(app.settings, steps)), 3)
+            tour = WN.start(app, WN.due(app.settings, steps))
+            tour.next()
+            tour.next()
+            self.assertEqual((app.settings[WN.SEEN], app.settings[WN.AGAIN]), ("9.0.0", "test 17"))
+            self.assertEqual(WN.due(app.settings, steps), [])
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("test 18")
+            self.assertEqual(len(WN.due(app.settings, steps)), 3)
+
+    def test_a_release_never_plays_it_again(self):
+        import importlib.util
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        spec = importlib.util.spec_from_file_location("build_exe", os.path.join(root, "tools", "build_exe.py"))
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.makedirs(os.path.join(folder, "_internal", "assets"))
+        for dist in (os.path.join(root, "dist"), os.path.join(root, "DIST") if os.name == "nt" else os.path.join(root, "dist")):
+            with self.assertRaises(SystemExit):
+                build.show_tour(folder, "x", dist)
+        self.assertEqual(os.listdir(os.path.join(folder, "_internal", "assets")), [])
+        with open(build.show_tour(folder, "x", os.path.join(root, "dist-test")), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "x")
+        self.assertFalse(os.path.exists(os.path.join(root, "assets", WN.AGAIN_FILE)))
 
     def test_one_tour_at_a_time(self):
         app, _ = self.app([])

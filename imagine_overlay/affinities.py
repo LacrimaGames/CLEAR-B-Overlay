@@ -77,6 +77,7 @@ class Table:
 
     def __init__(self):
         self.by_type = {}          # demon type -> [Affinity] (or None: no such type)
+        self.slots = {}            # demon type -> [(resistance, special affinity)] of every slot (or None)
         self.failed = {}           # demon type -> when reading it last failed
 
     def _index(self, reads):
@@ -88,6 +89,12 @@ class Table:
         log.info("devil table indexed: %s demon types", len(found))
         return found
 
+    def address(self, client, demon_type):
+        """Where `demon_type`'s record is in `client`, or None: no such type."""
+        if getattr(client, "devil_index", None) is None:
+            client.devil_index = self._index(client.reads)
+        return client.devil_index.get(demon_type)
+
     def of(self, client, demon_type):
         """The affinities of `demon_type`, read through `client` (which keeps its own index,
         so a client that closes takes its addresses with it)."""
@@ -96,9 +103,7 @@ class Table:
         if time.monotonic() - self.failed.get(demon_type, -RETRY) < RETRY:
             return None
         try:
-            if getattr(client, "devil_index", None) is None:
-                client.devil_index = self._index(client.reads)
-            address = client.devil_index.get(demon_type)
+            address = self.address(client, demon_type)
             self.by_type[demon_type] = None if address is None else \
                 parse(client.reads.m.read(address + RESIST_AT, SPAN), base=RESIST_AT)
         except Exception as e:
@@ -107,3 +112,13 @@ class Table:
                         demon_type, e, RETRY)
             return None
         return self.by_type[demon_type]
+
+    def numbers(self, client, demon_type):
+        """[(resistance, special affinity)] of `demon_type` for all SLOTS, the unnamed ones too (elements.py),
+        or None: no such type."""
+        if demon_type not in self.slots:
+            address = self.address(client, demon_type)
+            raw = None if address is None else client.reads.m.read(address + RESIST_AT, SPAN)
+            self.slots[demon_type] = None if raw is None else list(zip(
+                struct.unpack_from(f"<{SLOTS}h", raw), struct.unpack_from(f"<{SLOTS}h", raw, SPECIAL_AT - RESIST_AT)))
+        return self.slots[demon_type]

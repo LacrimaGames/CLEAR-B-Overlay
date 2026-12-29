@@ -92,17 +92,20 @@ def size_of(style, groups):
 class Shown:
     """What the window shows: the `groups` [(group, [place])], the `favourites` [place], the picked
     `group` (None: the favourites, or "favourites" look's tiles), the `search` text, the zone under
-    the pointer (`hover`), the place being warped to (`going`), a `message` (text, failed) and
-    whether it can't warp now (`dim`)."""
+    the pointer (`hover`), the place being warped to (`going`), a `message` (text, failed),
+    whether it can't warp now (`dim`), and the `hovered` place's hotkey (as shown, whether another
+    program has it) or None."""
 
-    def __init__(self, groups, favourites, group=None, search="", hover=None, going=None, message=None, dim=False):
+    def __init__(self, groups, favourites, group=None, search="", hover=None, going=None, message=None, dim=False,
+                 hotkey=None):
+        self.hotkey = hotkey
         self.groups, self.favourites, self.group, self.search = groups, favourites, group, search
         self.hover, self.going, self.message, self.dim = hover, going, message, dim
 
     def key(self):
         """Everything the drawing depends on, to tell whether it changed."""
         return (tuple((g, tuple(v)) for g, v in self.groups), tuple(self.favourites), self.group, self.search,
-                self.hover, self.going, self.message, self.dim)
+                self.hover, self.going, self.message, self.dim, self.hotkey)
 
 
 class Drawing:
@@ -223,8 +226,16 @@ class Drawing:
             text, failed = look.message
             self.text(14, HEAD_H / 2, text, 13, "glow" if failed else "ok", True, room=w - 300)
         elif look.hover and look.hover.startswith(("place:", "star:")):     # (in full: names are cut below)
-            self.text(14, HEAD_H / 2, P.label(P.from_key(look.hover.partition(":")[2])), 13, "text", True,
-                      room=w - 300)
+            name, room = P.label(P.from_key(look.hover.partition(":")[2])), w - 300
+            if look.hotkey:
+                from .page import TAKEN
+                shown, taken = look.hotkey
+                font, line = self.font(12), TAKEN.format(key=shown) if taken else shown
+                wide = font.measure(line) / self.k + 12
+                left = min(room - wide, self.font(13, True).measure(name) / self.k)
+                self.text(14 + left + 12, HEAD_H / 2, line, 12, "low" if taken else "head", room=wide)
+                room = left
+            self.text(14, HEAD_H / 2, name, 13, "text", True, room=room + 1)
         else:
             self.heading(14, HEAD_H / 2, "TELEPORT")
         self.box(w - 268, 8, w - 70, 32, fill=COLORS["bar_bg"], outline=COLORS["border"])
@@ -492,7 +503,13 @@ class TeleportWindow(Floating):
             message = (why, True)
         hover = None if self.hover in ("window", "search") else self.hover
         return Shown(self.places(), self.favourites(), self.group, self.search.get().strip(), hover,
-                     self.app.teleports.going(self.overlay.client), message, why is not None)
+                     self.app.teleports.going(self.overlay.client), message, why is not None, self.hotkey_of(hover))
+
+    def hotkey_of(self, hover):
+        """The hotkey of the favourite hovered over (App.favourite_hotkey), or None."""
+        kind, _, k = (hover or "").partition(":")
+        places, find = self.settings()["teleport_places"], getattr(self.app, "favourite_hotkey", None)
+        return find(places.index(k)) if find is not None and kind in ("place", "star") and k in places else None
 
     def scale(self, w, h):
         """Its size setting, and small enough for the game window."""

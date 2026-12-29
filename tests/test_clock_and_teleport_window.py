@@ -124,20 +124,39 @@ class TheClock(Base):
         for style in ("card", "strip"):
             self.assertGreater(CL.size_of(style, 14, 156, self.clock.font)[0], 156)
 
-    def test_nothing_in_the_card_or_the_strip_overlaps(self):
+    def test_nothing_in_it_overlaps(self):
+        """In every style, size and language, whatever the Moon is called there."""
+        from imagine_overlay import i18n as L
+        self.addCleanup(L.use, "en")
         c = tk.Canvas(self.root)
-        for style in ("card", "strip"):
-            for text in (7, 8, 9, 20):
-                for now in (GC.Now(1, 4), GC.Now(690, 7), GC.Now(1, 9), GC.Now(700, 0)):
+        looks = [(style, text, 1.0) for style in ("card", "strip") for text in (7, 8, 9, 20)] + \
+            [("title", 9, scale) for scale in (1.0, 1.25, 1.5)]
+        for lang in ("en", "es", "pt"):
+            L.use(lang)
+            for style, text, scale in looks:
+                for now in (GC.Now(1, 4), GC.Now(690, 7), GC.Now(1, 9), GC.Now(700, 0), GC.Now(700, 8)):
                     c.delete("all")
-                    w, h = CL.size_of(style, text, 156, self.clock.font)
+                    w, h = CL.size_of(style, text, 156, self.clock.font, scale)
                     CL.draw(c, style, now, w, h, text, self.clock.font)
                     boxes = [c.bbox(i) for i in c.find_all() if c.type(i) == "text"]
                     for i, a in enumerate(boxes):
-                        self.assertTrue(a[0] >= 1 and a[2] <= w, (style, text, a))
+                        self.assertTrue(a[0] >= 1 and a[2] <= w, (lang, style, text, a))
                         for b in boxes[i + 1:]:
                             apart = a[2] <= b[0] + 2 or b[2] <= a[0] + 2 or a[3] <= b[1] + 2 or b[3] <= a[1] + 2
-                            self.assertTrue(apart, (style, text, now.phase, a, b))
+                            self.assertTrue(apart, (lang, style, text, scale, now.phase, a, b))
+
+    def test_the_moon_has_words_of_its_own(self):
+        """(it borrowed the inventory's "Full" in Spanish and Portuguese)"""
+        from imagine_overlay import i18n as L
+        self.addCleanup(L.use, "en")
+        for lang, words in (("en", ("New", "Half", "Full", "3/8")), ("es", ("Nueva", "Media", "Llena", "3/8")),
+                            ("pt", ("Nova", "Meia", "Cheia", "3/8"))):
+            L.use(lang)
+            self.assertEqual(tuple(map(CL.moon_word, (0, 4, 8, 3))), words)
+        self.assertEqual(CL.next_full("now"), "Cheia agora")
+        self.assertEqual(CL.next_full("19:05"), "Cheia 19:05")
+        self.assertNotIn("Full", (L.tr("Full"), CL.moon_word(8)))
+        self.assertNotEqual(L.tr("Full"), CL.moon_word(8))
 
     def test_in_the_title_bar_its_button_stays_free(self):
         self.s["clock_style"] = "title"

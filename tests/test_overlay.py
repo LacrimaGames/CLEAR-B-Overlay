@@ -14,7 +14,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import tkinter as tk
+import types
 import unittest
 from unittest import mock
 import zipfile
@@ -410,9 +412,54 @@ class TrayIcon(unittest.TestCase):
         tray = Tray("CLEAR-B Overlay test")
         try:
             self.assertTrue(tray.hwnd)
-            self.assertTrue(tray.shown)          # Windows took the icon (the logo's .ico)
+            self.wait(lambda: tray.shown, 20)    # Windows took the icon (the logo's .ico), at the latest on a retry
+            self.assertTrue(tray.shown)
         finally:
             tray.remove()
+        self.assertFalse(tray.shown)
+
+    @staticmethod
+    def wait(true, seconds):
+        until = time.monotonic() + seconds
+        while not true() and time.monotonic() < until:
+            time.sleep(0.01)
+
+    def with_windows_saying(self, answer, then):
+        """A tray icon while Windows answers `answer(message, how many before)`; `then(tray, messages)`."""
+        from imagine_overlay import tray as T
+        asked = []
+
+        def notify(message, _data):
+            asked.append(message)
+            return answer(message, len(asked) - 1)
+        with mock.patch.object(T, "shell32", types.SimpleNamespace(Shell_NotifyIconW=notify)), \
+                mock.patch.object(T, "AGAIN_MS", 10), mock.patch.object(T, "AGAIN_MOST", 4):
+            tray = T.Tray("CLEAR-B Overlay test")
+            try:
+                then(tray, asked)
+            finally:
+                tray.remove()
+        return asked
+
+    def test_tray_icon_is_tried_again_while_windows_is_busy(self):
+        def then(tray, asked):
+            self.wait(lambda: tray.shown, 5)
+            self.assertTrue(tray.shown)
+            time.sleep(0.1)
+            self.assertEqual(asked, [0, 1, 0, 1, 0, 1, 0])       # (add, or is it there already?) and no more after it
+        self.assertEqual(self.with_windows_saying(lambda message, n: n >= 6, then)[-1], 2)       # (removed at the end)
+
+    def test_tray_icon_gives_up_after_a_while(self):
+        def then(tray, asked):
+            self.wait(lambda: len(asked) >= 10, 5)
+            time.sleep(0.15)
+            self.assertEqual((len(asked), tray.shown), (10, False))      # (the first try and 4 more)
+        self.with_windows_saying(lambda message, n: False, then)
+
+    def test_tray_icon_that_is_there_already_counts(self):
+        def then(tray, asked):
+            self.assertEqual((asked, tray.shown), ([0, 1], True))
+        self.with_windows_saying(lambda message, n: message == 1, then)
 
 
 class RepairKits(unittest.TestCase):

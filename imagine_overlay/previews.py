@@ -12,6 +12,7 @@ Timers run, so the blinking and the cast bar move as in the game; hovering over 
 its tooltip. Nothing is read from the game, and nothing is learned from these numbers.
 """
 import copy
+import math
 import time
 import types
 
@@ -20,11 +21,13 @@ from .buffs import status as B
 from .buffs.overlay import BuffOverlay, arrange, short_levels, shown_watch
 from .buffs import presets as P
 from .buffs.presets import BUNDLES
-from .overlays.floating import COLORS
-from . import death_recap as DR, game_clock as GC
-from .overlays import bag_badge as BB, clock as CL
+from .overlays.floating import COLORS, HEAD_H
+from . import death_recap as DR, elements as EL, game_clock as GC, plugins as PG, reach as RE, rooms as RM
+from .guides import steps as ST
+from .overlays import bag_badge as BB, clock as CL, marker as MK, skill_range as SR
 from .overlays.tooltip import Tooltip, describe, enabled as tooltips_on, hit_at
 from .party_list import Row as GameRow
+from .storage import asset
 from .world import Unit
 
 SCENE = "#1d2630"                  # the "game" behind a preview
@@ -33,15 +36,32 @@ EXAMPLES = 8                       # watched entries a preview tops up to: one o
 # The made-up states, by place in a watched list: running, running low (orange), about to end
 # (red), off (a reminder), no timer, running, off (not a reminder), short (for the bar).
 REMINDER_AT, NOT_REMINDER_AT = 3, 6
-KINDS = ("list", "bar", "target", "party", "bag", "recap")
+KINDS = ("list", "bar", "target", "party", "enemies", "bag", "recap")
+# The marker's: a painted crowd (assets/marker), with the sample target's feet, the top of its head and
+# half its width there; and a place the target isn't in.
+CROWD, AWAY = (300, 236), (300, 110)
+SAMPLE = {"x": 150, "feet": 217, "top": 84, "half": 62, "deep": 16}
+SAMPLE_INFO = MK.Info("Oni", 15500, 25000, "↔ 412")
+# Skill Range's: sample skills' ranges, the distances the target goes through, and seconds at each
+RANGES, DISTANCES, STAY = (35, 40, 50, 55, 60, 80, 110, 150), (420, 760, 1240), 4
+# ... its demon's: how much closer it stands than you, and its skills' ranges (None: a passive skill)
+DEMON_AHEAD, DEMON_SIZE, DEMON_RANGES = 220, 12, (50, 30, 40, 55, None, None, None, None)
+# Skill Colours': how a target reacts, and what that means
+REACTIONS = ((EL.WEAK, "Weak: the target takes more damage."), (None, "No colour: the target takes normal damage."),
+             (EL.RESIST, "Resist: the target takes less damage."), (EL.NULL, "Null: the skill does no damage."),
+             (EL.ABSORB, "Absorb: the skill heals the target."), (EL.REFLECT, "Reflect: the damage comes back to you."))
+# The rows of skills at the sample target: (how much closer you have to be, how it reacts); and the ground under it
+AT_THE_TARGET = (((None, EL.RESIST), (130, EL.RESIST), (30, EL.REFLECT), (None, None)), ((40, EL.WEAK), (240, None)))
+GROUND = ("#454d64", "#404860", "#3b4359", "#363e53", "#32394d", "#2d3447", "#293041", "#252b3b")
 # Supplies running low, for a character with none listed: (item, name, wanted, in the bag)
 SUPPLIES = ((339, "Repair Kit", 10, 3), (101, "Balm of Life", 20, 12), (105, "Revival Orb", 5, 1))
 # The made-up target's affinities: reflects Ice, weak to Fire and Expel.
 AFFINITIES = (AF.Affinity(7, 0, 1002), AF.Affinity(6, -50, 0), AF.Affinity(11, -25, 0))
-OFF = {"list": "The Buff List is disabled. Enable My List of Buffs to show it.", "bar": "The Rotation Bar is disabled.",
-       "target": "The Target overlay is disabled.", "party": ("The Party overlay is disabled. Enable Party Overlay to "
-                                                         "show it."),
-       "recap": "The Death Recap is disabled."}
+OFF = {"list": "The Buff List is turned off. Select Show my buffs to show it.", "bar": "The Rotation Bar is "
+                                                                                        "turned off.",
+       "target": "The Target Overlay is turned off.", "party": ("The Party Overlay is turned off. Select Enable "
+                                                              "the Party Overlay to show it."),
+       "recap": "The Death Recap is turned off."}
 EMPTY = {"list": "No buffs are being tracked. Select buffs under Overlays → Buffs → Choose Buffs.",
          "bar": "No buffs are assigned to the Rotation Bar. Short-duration buffs and buffs assigned to the bar "
                 "under Where in Choose Buffs will appear here.",
@@ -159,7 +179,7 @@ class Previews:
 
     def hover(self, kind, x, y):
         """The tooltip of what is under (x, y) in preview `kind`, or none."""
-        if self.overlay is None or kind in ("clock", "bag", "recap") or not tooltips_on(self.app):
+        if self.overlay is None or kind not in ("list", "bar", "target", "party") or not tooltips_on(self.app):
             return self.unhover()
         hits = self.overlay.hits if kind == "list" else \
             {"bar": self.overlay.bar, "target": self.overlay.target, "party": self.overlay.party}[kind].hits
@@ -251,15 +271,24 @@ class Previews:
         c.finish()
 
     def draw(self, kind, c):
-        """Draw overlay `kind` (KINDS, "clock") into canvas `c`."""
+        """Draw overlay `kind` (KINDS, "clock", "marker", "enemies") into canvas `c`, as its settings are now:
+        of a setting with several looks, the one in use."""
         c.delete("mock")
         if not self.app.current:
             return self._say(c, "Select a character on the left.")
         if kind == "clock":
-            return self._clocks(c)
+            return self._clock(c)
+        if kind == "marker":
+            return self._marker(c)
         ov = self._overlay()
         self.shown_settings = s = self.settings_for(kind)
         ov.unlocked = False
+        if kind == "enemies":
+            return self._rooms(c, ov, s)
+        if kind == "skill_range":
+            return self._ranges(c, ov, s)
+        if kind == "skill_colours":
+            return self._colours(c, ov, s)
         if kind == "bag":
             return self._badges(c, ov, s)
         if kind == "recap":
@@ -290,6 +319,216 @@ class Previews:
         if 100 < room < s[width]:
             s[text] = min(s[text], max(7, round(s[text] * room / s[width])))
             s[width] = room
+
+    # ---- the enemies left in a room: the count at different moments, the room's map, and the arrow
+
+    @staticmethod
+    def sample_room(waves, left, optional=False):
+        """rooms.Here in a made-up fight in Home II's arena (its map and texts are the real ones): in its last
+        wave of `waves`, with `left` enemies left; and its rooms.State."""
+        guide = ST.guide("Home II Ichigaya Ruins Route")
+        rooms = RM.Rooms(None)
+        rooms.me, rooms.heading = (1235.0, 285.0), -0.5
+        if guide is None:                        # (its files missing: a room without a map)
+            rooms.me = (60.0, 40.0)
+        else:
+            rooms.guide, rooms.floor, rooms.way = guide, "hub", guide.ways[-1]
+        x0, y0 = (1200.0, 260.0) if guide is not None else (0.0, 0.0)
+        spots = [(x0 + 78 * math.cos(n * 2.4) * (0.4 + n / 30), y0 + 78 * math.sin(n * 2.4) * (0.4 + n / 30))
+                 for n in range(20)]
+        for wave in range(waves):
+            foes = {}
+            for n, (x, y) in enumerate(spots):
+                foe = foes[wave * 100 + n] = RM.Foe("Slime", x, y, wave * 100 + n)
+                foe.hp = foe.max_hp = 100
+            rooms.feed({e: (f, False) for e, f in foes.items()}, wave * 10.0)
+            for foe in list(foes.values())[:len(spots) - (left if wave == waves - 1 else 0)]:
+                foe.hp = 0
+            rooms.at = wave * 10.0 + 1
+            rooms.feed({e: (f, False) for e, f in foes.items()}, rooms.at)
+        state = rooms.state()
+        if state is not None and optional:
+            state.optional, state.foes = True, [(f, True) for f, _ in state.foes]
+        return types.SimpleNamespace(rooms=rooms, state=state)
+
+    @staticmethod
+    def sample_run(waves=2, left=8):
+        """rooms.Here in a made-up run of Home II (the real maps, steps and texts): in the arena, everything
+        before it beaten. None without its files."""
+        here = Previews.sample_room(waves, left)
+        guide = here.rooms.guide
+        if guide is None:
+            return None
+        run = here.follower = ST.Follower(guide, "Home II Ichigaya Ruins Route")
+        run.floor = "hub"
+        for step in run.way.steps[:next((i for i, s in enumerate(run.way.steps) if "hub_waves" in s.packs), 0)]:
+            if not step.optional:
+                run.beaten.update(step.packs)
+        run.fought = run.beaten | {"hub_waves"}
+        run.feed(*here.rooms.me, {k: True for k in run.beaten})
+        return here
+
+    def _rooms(self, c, ov, s):
+        c.delete("all")
+        y, right = 0, 220
+
+        def line(text, color="faint"):
+            nonlocal y
+            c.create_text(0, y + 8, text=text, anchor="w", fill=COLORS[color], font=("Segoe UI", 9))
+            y += 20
+
+        def part(of, here):
+            nonlocal y, right
+            self.client._here = here
+            w, h = of.size()
+            head = _At(c, y)
+            c.create_rectangle(0, y, w - 1, y + HEAD_H, fill=COLORS["bg"], outline=COLORS["border"])
+            of.paint_head(head, w, False)
+            of.zones = {}
+            of.paint_buttons(head, w)
+            of.paint(_At(c, y + HEAD_H), w, h)
+            y, right = y + HEAD_H + h + 12, max(right, w)
+        kept = self.__dict__.setdefault("rooms_shown", {})
+        for key, sample in (("last", (4, 1)), ("wave", (2, 11)), ("optional", (4, 5, True)), ("clear", (4, 0))):
+            if key not in kept:
+                kept[key] = self.sample_room(*sample)
+        ov.room_map.wait = True                  # (its picture now, not once it is drawn)
+        if s["enemies_left_enabled"]:
+            for text, key in (("One enemy left in the last wave", "last"), ("More waves to come", "wave"),
+                              ("Optional enemies", "optional"), ("Room cleared", "clear")):
+                line(text)
+                part(ov.enemies_left, kept[key])
+        else:
+            line("The number of enemies left is turned off.", "low")
+        if s["room_map_enabled"]:
+            line("Room Map")
+            self._fit(s, "room_map_width", "enemies_left_text", getattr(c, "room", int)())
+            part(ov.room_map, kept["wave"])
+        else:
+            line("The Room Map is turned off.", "low")
+        if s["room_arrow_enabled"]:
+            line("Arrow to an enemy out of view")
+            k, info = ov.room_arrow.scale(s), MK.Info("Slime", 100, 100, "↔ 3445")
+            w, h = MK.draw_edge(c, "left", info, ov.bar.font, k, COLORS["blink"], 0, y)
+            y, right = y + h + 12, max(right, w)
+        else:
+            line("The arrow is turned off.", "low")
+        self.client._here = None
+        c.configure(width=right + 2, height=y)
+        c.finish()
+
+    # ---- Skill Range: a stand-in for part of the game's skill bar, and the Rotation Bar's skill row
+
+    def _skill_icons(self, count, first=10):
+        """`count` numbers of the game's skill icons, for samples."""
+        icons = sorted(getattr(getattr(self.app, "icons", None), "skill_files", {}) or {})[first:first + count]
+        return icons + [0] * (count - len(icons))
+
+    def _slots(self, c, y, icons, draw):
+        """A stand-in for a part of the game's skill bar with `icons`, at height `y`; draw(i, x, y) draws on
+        slot i. Its (width, height)."""
+        w, h = 2 * RE.LEFT + RE.SLOT * len(icons), RE.SLOT + 2 * RE.TOP
+        c.create_rectangle(0, y, w, y + h, fill="#16222b", outline="#4a5a66")
+        for i, icon in enumerate(icons):
+            x = RE.LEFT + RE.SLOT * i
+            c.create_rectangle(x + 1, y + RE.TOP + 1, x + RE.SLOT - 2, y + RE.TOP + RE.SLOT - 2, fill="#0c1318",
+                               outline="#33424d")
+            c.create_image(x + 3, y + RE.TOP + 3, image=self.app.skill_icon(icon, 32), anchor="nw")
+            draw(i, x, y + RE.TOP)
+        return w, h
+
+    def _ranges(self, c, ov, s):
+        far = DISTANCES[int((time.monotonic() - self.started) / STAY) % len(DISTANCES)]
+        icons = self._skill_icons(len(RANGES))
+        size = 12                                # (most demons')
+
+        def closer(far, range_, body=RE.YOUR_BODY):
+            m = far - RE.limit(RE.Reach(range_, RE.ENEMY, 3), size, 0, body) if range_ else 0
+            return RE.rounded(m) if m > 0 else None
+        missing = [closer(far, r) for r in RANGES]
+        c.delete("all")
+        y, right = 0, 220
+
+        def line(text, color="faint"):
+            nonlocal y
+            c.create_text(0, y + 8, text=text, anchor="w", fill=COLORS[color], font=("Segoe UI", 9))
+            y += 20
+        line(f"Distance to the target: {far}", "head")
+
+        def slots(icons, missing):
+            nonlocal y, right
+            w, h = self._slots(c, y, icons, lambda i, x, top: SR.draw_skill(c, x, top, RE.SLOT, ov.bar.font, missing[i]))
+            y, right = y + h + 14, max(right, w)
+        if s["range_hotbar"]:
+            line("Your skills on the game’s skill bar")
+            slots(icons, missing)
+        else:
+            line("Your skills are not marked.", "low")
+        if s["range_demon"]:
+            near = far - DEMON_AHEAD
+            line("Your demon’s skills, measured from your demon")
+            slots(self._skill_icons(len(DEMON_RANGES), 30), [closer(near, r, DEMON_SIZE * RE.STEP) for r in DEMON_RANGES])
+        else:
+            line("Your demon’s skills are not marked.", "low")
+        if s["range_bar"]:
+            line("Tracked skills on the Rotation Bar")
+            some = (0, 3, 5, 7)
+            ov.bar.rows, ov.bar.hits = [], []
+            ov.bar.skill_items = [(i + 1, "", icons[i], 0.0, None, "") for i in some]
+            ov.bar.far, ov.bar.kinds = {i + 1: missing[i] for i in some if missing[i]}, None
+            w, h = ov.bar.size()
+            ov.bar.paint(_At(c, y), w, h)
+            ov.bar.skill_items, ov.bar.far = [], {}
+            y, right = y + h + 4, max(right, w)
+        else:
+            line("Skills on the Rotation Bar are not marked.", "low")
+        c.configure(width=right + 2, height=y)
+        c.finish()
+
+    # ---- Skill Colours: how a target can react, in the style in use, and where the colours show
+
+    def _colours(self, c, ov, s):
+        icons, style = self._skill_icons(len(REACTIONS)), s["colours_style"]
+        colour = lambda kind: kind and SR.colour_of(self.app, kind)
+        kinds = [kind for kind, _ in REACTIONS]
+        ranged = PG.on(self.app, "range")        # (with it: one of them too far as well)
+        room = max(260, min(330, getattr(c, "room", lambda: 330)()))
+        c.delete("all")
+        y, right = 0, room
+
+        def line(text, color="faint"):
+            nonlocal y
+            c.create_text(0, y + 8, text=text, anchor="w", fill=COLORS[color], font=("Segoe UI", 9))
+            y += 20
+        for icon, (kind, text) in zip(icons, REACTIONS):
+            c.create_rectangle(1, y + 1, RE.SLOT - 2, y + RE.SLOT - 2, fill="#0c1318", outline="#33424d")
+            c.create_image(3, y + 3, image=self.app.skill_icon(icon, 32), anchor="nw")
+            SR.draw_skill(c, 0, y, RE.SLOT, ov.bar.font, None, kind, style, colour(kind))
+            c.create_text(RE.SLOT + 12, y + RE.SLOT / 2, text=text, anchor="w", width=room - RE.SLOT - 12,
+                          fill=COLORS["text"], font=("Segoe UI", 9))
+            y += RE.SLOT + 6
+        y += 6
+        if s["colours_hotbar"] or s["colours_demon"]:
+            line("The game’s skill bar, with Skill Range" if ranged else "The game’s skill bar")
+            far = {2: 130, 5: 30} if ranged else {}
+            w, h = self._slots(c, y, icons, lambda i, x, top: SR.draw_skill(
+                c, x, top, RE.SLOT, ov.bar.font, far.get(i), kinds[i], style, colour(kinds[i])))
+            y, right = y + h + 14, max(right, w)
+        else:
+            line("Skills on the game’s skill bar are not coloured.", "low")
+        if s["colours_bar"]:
+            line("Tracked skills on the Rotation Bar")
+            ov.bar.rows, ov.bar.hits, ov.bar.far = [], [], {}
+            ov.bar.skill_items = [(i, "", icons[i], 0.0 if i != 2 else 12.0, 30.0, "") for i in (0, 1, 2, 5)]
+            ov.bar.kinds = {i: kinds[i] for i in (0, 2, 5)}
+            w, h = ov.bar.size()
+            ov.bar.paint(_At(c, y), w, h)
+            ov.bar.skill_items, ov.bar.kinds = [], None
+            y, right = y + h + 4, max(right, w)
+        else:
+            line("Skills on the Rotation Bar are not coloured.", "low")
+        c.configure(width=right + 2, height=y)
+        c.finish()
 
     # ---- the bag space badge in its three states, and the supplies' badge
 
@@ -327,7 +566,7 @@ class Previews:
                                          for item, name, want, n in SUPPLIES]
             badge(ov.supplies)
         else:
-            line("The supplies badge is disabled.", "low")
+            line("The Supplies badge is turned off.", "low")
         c.configure(width=max(right, 220) + 2, height=y)
         c.finish()
 
@@ -341,47 +580,31 @@ class Previews:
                  DR.Line(at, "hit", 2380, 0, "Baphomet", "Megidolaon", "Almighty")]
         return DR.Recap(at, lines, 3226, 640.0)
 
-    # ---- the clock's three looks, each on a stand-in for the game's compass
+    # ---- the clock, on a stand-in for the game's compass
 
-    COMPASS, CLOCK_GAP = (156, 112), 14       # a stand-in's size (the game's is 156 x 175), and between two
+    COMPASS = (156, 112)                      # its size (the game's is 156 x 175)
 
-    def clock_at(self, x, y):
-        """The style at (x, y) of the clock's preview, or None."""
-        for style, (left, top, right, bottom) in self.__dict__.get("clock_spots", {}).items():
-            if left <= x < right and top <= y < bottom:
-                return style
-        return None
-
-    def _clocks(self, c):
+    def _clock(self, c):
         s = self.settings_for("clock")
-        now, font = GC.expected(), self._overlay().bar.font
+        now, font, style = GC.expected(), self._overlay().bar.font, s["clock_style"]
         w, h = self.COMPASS
-        sizes = {style: CL.size_of(style, s["clock_text"], w, font) for style in CL.STYLES}
-        wide = max(w, *(cw for style, (cw, _) in sizes.items() if style != "title"))
-        cell_w, y, self.clock_spots = wide + 16, 1, {}
+        cw, ch = CL.size_of(style, s["clock_text"], w, font)
+        inside = style == "title"
+        wide, low = (w, h) if inside else (max(w, cw), h + CL.GAP + ch)
         c.delete("all")
-        for style in CL.STYLES:                    # (one under the other)
-            x, (cw, ch) = 1, sizes[style]
-            bottom = y + 10 + h + (0 if style == "title" else CL.GAP + ch) + 10
-            on = s["clock_enabled"] and s["clock_style"] == style
-            c.create_rectangle(x, y, x + cell_w, bottom, outline=COLORS["ok"] if on else COLORS["border"],
-                               width=2 if on else 1)
-            self.clock_spots[style] = (x, y, x + cell_w, bottom)
-            left, top = x + 8 + wide - w, y + 10
-            self._compass(c, left, top, now)
-            if style == "title":
-                CL.draw(c, style, now, cw, ch, s["clock_text"], font, left + CL.TITLE[0], top + CL.TITLE[1])
-            else:
-                CL.draw(c, style, now, cw, ch, s["clock_text"], font, x + 8 + wide - cw, top + h + CL.GAP)
-            y = bottom + self.CLOCK_GAP
-        right = max(r for _, _, r, _ in self.clock_spots.values())
-        low = max(b for *_, b in self.clock_spots.values())
+        self._compass(c, wide - w, 0, now)
+        x, y = (wide - w + CL.TITLE[0], CL.TITLE[1]) if inside else (wide - cw, h + CL.GAP)
+        CL.draw(c, style, now, cw, ch, s["clock_text"], font, x, y)
         if not s["clock_enabled"]:
-            c.create_text(0, low + 14, text="The clock is disabled.", anchor="w", fill=COLORS["low"],
-                          font=("Segoe UI", 9))
-            low += 24
-        c.configure(width=right + 2, height=low + 2)
+            low = self._off(c, "The Game Clock is turned off.", low)
+        c.configure(width=max(wide, 160) + 1, height=low + 1)
         c.finish()
+
+    @staticmethod
+    def _off(c, text, y):
+        """A line under a preview of what is turned off; the new lowest point."""
+        c.create_text(0, y + 14, text=text, anchor="w", fill=COLORS["low"], font=("Segoe UI", 9))
+        return y + 24
 
     def _compass(self, c, x, y, now):
         """A stand-in for the game's compass window: its title bar, and a round map."""
@@ -396,6 +619,81 @@ class Previews:
         c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#31424a", outline="#a9b8bd", width=2)
         c.create_polygon(cx, cy - 7, cx + 5, cy + 6, cx, cy + 3, cx - 5, cy + 6, fill="#5fd08a", outline="")
         c.create_text(cx, cy - r + 9, text="N", fill="#dff4f4", font=("Segoe UI", 7, "bold"))
+
+    # ---- the Target Marker on a sample target, and its arrow to one out of view
+
+    def _scene(self, name):
+        """A picture of assets/marker, kept (Tk lets go of one nobody holds)."""
+        import tkinter as tk
+        kept = self.__dict__.setdefault("scenes", {})
+        if name not in kept:
+            kept[name] = tk.PhotoImage(master=self.app.root, file=asset(f"marker/{name}.png"))
+        return kept[name]
+
+    def _marker(self, c):
+        s = self.settings_for("marker")
+        font, color = self._overlay().bar.font, self.app.settings.get("color_marker") or MK.COLOR
+        k, (w, h) = s["marker_size"] / 100, CROWD
+        c.delete("all")
+        c.create_image(1, 1, image=self._scene("crowd"), anchor="nw")
+        self._marked(c, s["marker_style"], font, k, color, 1, 1)
+        high = h
+        rows = self._rows_at_the_target(s)
+        if rows:                                 # (under its feet: more ground than the picture has)
+            size = min(s["marker_skills_size"] / 100, (w - 2 * MK.MARGIN) / MK.skills_size(rows, 1.0)[0])
+            sw, sh = MK.skills_size(rows, size)
+            top = SAMPLE["feet"] + SAMPLE["deep"] + MK.UNDER
+            high = max(h, top + sh + 6)
+            for i, shade in enumerate(GROUND):
+                c.create_rectangle(1, h + (high - h) * i / len(GROUND), w + 1, high + 1, fill=shade, outline="")
+            MK.draw_skills(c, rows, font, size, self.app.skill_icon, s["colours_style"],
+                           lambda kind: SR.colour_of(self.app, kind), 1 + SAMPLE["x"] - sw / 2, 1 + top)
+        c.create_rectangle(0, 0, w + 1, high + 1, outline=COLORS["border"])
+        low = high + 2
+        if s["marker_offscreen"]:                # (turned on: what shows while the target is out of view)
+            c.create_text(0, low + 18, text="Target out of view", anchor="w", fill=COLORS["head"],
+                          font=("Segoe UI", 9, "bold"))
+            y = low + 30
+            c.create_image(1, y, image=self._scene("away"), anchor="nw")
+            k = min(k, (w - 2 * MK.MARGIN) / MK.edge_size("left", 1.0)[0])      # (as large as in the game, if it fits)
+            side, ex, ey = MK.edge_spot(-1, 0, *AWAY, lambda side: MK.edge_size(side, k))
+            MK.draw_edge(c, side, SAMPLE_INFO, font, k, color, 1 + ex, y + ey)
+            low = y + AWAY[1] + 1
+        if not s["marker_enabled"]:
+            low = self._off(c, "The Target Marker is turned off.", low)
+        c.configure(width=w + 2, height=low + 1)
+        c.finish()
+
+    def _rows_at_the_target(self, s):
+        """Sample rows of skills for under the target, or (): none show with these settings."""
+        ranged, coloured = PG.on(self.app, "range"), PG.on(self.app, "colours") and s["colours_marker"]
+        if not s["marker_skills"] or not (ranged or coloured):
+            return ()
+        rows = {"player": AT_THE_TARGET[:1], "demon": AT_THE_TARGET[1:]}.get(s["marker_skills_of"], AT_THE_TARGET)
+        icons = iter(self._skill_icons(sum(map(len, rows))))
+        return tuple(tuple(SR.Shown(next(icons), far if ranged else None, kind if coloured else None) for far, kind in row)
+                     for row in rows)
+
+    @staticmethod
+    def _marked(c, style, font, k, color, x, y):
+        """The sample target with its marker in `style`, on the crowd's picture at (x, y): as the marker's
+        own code places it (marker.TargetMarker._mark)."""
+        w, h = CROWD
+        if style == "plate":                     # (as large as in the game, if it fits)
+            k = min(k, (w - 2 * MK.MARGIN) / 200)
+        at, feet, top, half = (SAMPLE[key] for key in ("x", "feet", "top", "half"))
+        above = top - MK.px(MK.GAP, k)
+        if style == "ring":
+            MK.draw_ring(c, x + at, y + feet, half, SAMPLE["deep"], k, color)
+        elif style == "corners":
+            pad = MK.corner_size(k)[1]
+            y0, y1 = max(pad, top - MK.px(4, k)), min(h - pad, feet + MK.px(4, k))
+            for sx, sy in MK.CORNERS:
+                MK.draw_corner(c, x + at - sx * half, y + (y0 if sy > 0 else y1), sx, sy, k, color)
+            above = y0 - MK.px(6, k)
+        bw, bh = MK.head_size(style, SAMPLE_INFO, font, k)
+        MK.draw_head(c, style, SAMPLE_INFO, font, k, color, x + MK.keep_in(at - bw / 2, bw, w),
+                     y + MK.keep_in(above - bh, bh, h))
 
     def _game_rows(self, c, frame):
         """Stand-ins for the game's own party list rows, under the strips (and Focus on HP)."""

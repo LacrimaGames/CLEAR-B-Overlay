@@ -582,7 +582,7 @@ class GuideMaker:
             return
         client = self.client()
         if client is None or getattr(client, "buffs", None) is None:
-            self.say("Log in to the game first. The guide is displayed over the game window.", T.RED)
+            self.say("Log in to the game first. The guide is displayed in-game.", T.RED)
             return
         client.buffs.dungeon_guide.open(guide, self.cur)
         self.say(f"Showing the guide over {client.name} at this floor. Switch to the game to view it.", T.GREEN)

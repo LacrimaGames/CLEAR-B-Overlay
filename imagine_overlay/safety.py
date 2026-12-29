@@ -1452,20 +1452,33 @@ class TankGame(ReadOnlyGame):
         object.__setattr__(self, "stop", stop)
 
     def _double_click_item(self, slot):
-        """Store the stack in bag slot `slot`, which must hold an item the tank takes right now."""
+        """Store the stack in bag slot `slot`, which must hold an item the tank takes right now. How
+        long each part took is left in `took` {part: seconds} (tank_store logs it)."""
+        at, took = [time.monotonic()], {}
+        object.__setattr__(self, "took", took)
+
+        def done(part):
+            now = time.monotonic()
+            took[part], at[0] = now - at[0], now
+
         self._watch().check()            # (the item-loss guard)
+        done("guard")
         if not isinstance(slot, int) or not 0 <= slot < BAG_SLOTS:
             raise Forbidden(f"slot {slot} isn't a bag slot; not storing it")
         held = _read_settled(self._game.reads.inventory).get(slot)
         allowed = getattr(self, "_allowed", frozenset())
         if not held or held[0] not in allowed or held[1] <= 0:
             raise Forbidden(f"bag slot {slot} holds {held}, not an item the Material Tank takes; not using it")
+        done("slot check")
         hands_off(self.__dict__.get("notify"), self.__dict__.get("stop") or (lambda: False))
+        done("mouse in use")
         _no_handover(self._game)         # (after the wait: what's open then counts)
+        done("open windows")
         try:
             return self._game._double_click_item(slot)
         finally:
             _resync()                    # (the game input moved it: the player's moves are told apart)
+            done("double click")
 
 
 def _read_settled(read, seconds=2.0):

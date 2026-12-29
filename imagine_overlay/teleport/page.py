@@ -28,24 +28,30 @@ POLL_MS = 100
 THUMB = 28                    # the pictures in the favourites' list, in pixels
 
 
+TAKEN = "{key} is used by another program"      # a favourite's hotkey that Windows refused
+
+
 class ChosenList(ttk.Treeview):
-    """The favourites, each with its picture (a Treeview: a Listbox can't show pictures). A place's
-    row is its key."""
+    """The favourites, each with its picture (a Treeview: a Listbox can't show pictures) and its
+    hotkey under its name. A place's row is its key."""
 
     def __init__(self, master, **kw):
         style = ttk.Style(master)
-        style.configure("Places.Treeview", rowheight=THUMB + 6)
+        style.configure("Places.Treeview", rowheight=max(THUMB, 2 * T.Font(font=T.FONT).metrics("linespace")) + 6)
         super().__init__(master, show="tree", selectmode="browse", style="Places.Treeview", **kw)
         self.blank = tk.PhotoImage(master=master, width=THUMB, height=THUMB)
         self.images = []              # kept, or Tk drops them
+        self.tag_configure("taken", foreground=T.ORANGE)
 
     def fill(self, rows):
-        """`rows`: [(row id, text, image or None)]."""
+        """`rows`: [(row id, text, image or None, its hotkey (App.favourite_hotkey) or None)]."""
         self.delete(*self.get_children())
         self.images = []
-        for iid, text, image in rows:
+        for iid, text, image, hotkey in rows:
             self.images.append(image)
-            self.insert("", "end", iid=iid, text="  " + text, image=image or self.blank)
+            line = "" if not hotkey else "\n  " + (TAKEN.format(key=hotkey[0]) if hotkey[1] else hotkey[0])
+            self.insert("", "end", iid=iid, text="  " + text + line, image=image or self.blank,
+                        tags=("taken",) if hotkey and hotkey[1] else ())
 
     def picked(self):
         sel = self.selection()
@@ -394,9 +400,24 @@ class TeleportPage:
     def fill_chosen(self, s, pick=None):
         picked = pick if pick is not None else self.chosen.picked()
         places = [(k, P.from_key(k)) for k in s["teleport_places"]]
-        self.chosen.fill([(k, P.label(p), self.pictures.get(p, THUMB)) for k, p in places if p])
+        self.shown_hotkeys = self.hotkeys_of(s)
+        self.chosen.fill([(k, P.label(p), self.pictures.get(p, THUMB), self.shown_hotkeys.get(k))
+                          for k, p in places if p])
         self.chosen.pick(picked)
         self.preview_soon()
+
+    def hotkeys_of(self, s):
+        """{place key: (its hotkey as shown, whether another program has it)} of the favourites."""
+        find = getattr(self.app, "favourite_hotkey", None)
+        if find is None:
+            return {}
+        return {k: key for k, key in ((k, find(i)) for i, k in enumerate(s["teleport_places"])) if key}
+
+    def hotkeys_changed(self):
+        """The hotkeys were changed, or registered again (App._apply_hotkeys): the list says so."""
+        s = self.settings()
+        if s is not None and self.dragging is None and self.hotkeys_of(s) != self.__dict__.get("shown_hotkeys"):
+            self.fill_chosen(s)
 
     def picked_key(self):
         """The favourite picked in the list (its key), or None."""
@@ -466,17 +487,19 @@ class TeleportPage:
         self.dragging = (key, y0, True)
         self.chosen.configure(cursor="fleur")
         row = self.chosen.identify_row(e.y)
-        for iid in self.chosen.tag_has("drop"):
-            self.chosen.item(iid, tags=())
+        self._no_drop_row()
         if row and row != key:
-            self.chosen.item(row, tags=("drop",))
+            self.chosen.item(row, tags=("drop", *(self.chosen.item(row, "tags") or ())))
         return "break"
+
+    def _no_drop_row(self):
+        for iid in self.chosen.tag_has("drop"):
+            self.chosen.item(iid, tags=[t for t in self.chosen.item(iid, "tags") if t != "drop"])
 
     def _drag_release(self, e):
         dragged, self.dragging = self.dragging, None
         self.chosen.configure(cursor="")
-        for iid in self.chosen.tag_has("drop"):
-            self.chosen.item(iid, tags=())
+        self._no_drop_row()
         if dragged is None or not dragged[2]:
             return
         self.drop_place(dragged[0], self.chosen.identify_row(e.y))
@@ -559,8 +582,8 @@ class TeleportPage:
         if place is None:
             return
         if OWN.forget(place):
-            self._picture_done(place, f"The default picture for {P.label(place)} has been restored." +
-                               ("." if P.icon_path(place) else " (none)."))
+            self._picture_done(place, f"The default picture for {P.label(place)} has been restored."
+                               if P.icon_path(place) else f"The picture for {P.label(place)} has been removed.")
         else:
             self.status.configure(text=f"{P.label(place)} has no custom picture.", fg=T.MUTED)
 

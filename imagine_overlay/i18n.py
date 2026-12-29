@@ -36,7 +36,7 @@ CACHE_MOST = 4000                 # texts remembered translated (or not); then i
 FIELD = re.compile(r"\{[^{}]+\}")     # a part the app fills in, as the English text writes it
 WORDS = re.compile(r"[A-Za-z]{2}")    # (a text without two letters together is never translated)
 
-_state = {"lang": DEFAULT, "exact": {}, "templates": [], "cache": {}, "installed": False}
+_state = {"lang": DEFAULT, "table": {}, "exact": {}, "templates": [], "cache": {}, "installed": False}
 
 
 def current():
@@ -120,7 +120,7 @@ def use(lang, table=None, keep=None):
         exact.setdefault(text, text)              # (found first: no template takes it)
     templates = [t for t in (_template(k, v) for k, v in table.items() if FIELD.search(k)) if t]
     templates.sort(key=lambda t: len(t[0]), reverse=True)        # the most specific first
-    _state.update(lang=lang, exact=exact, templates=templates, cache={})
+    _state.update(lang=lang, table=table, exact=exact, templates=templates, cache={})
     if lang != DEFAULT:
         log.info("language: %s (%d texts, %d with parts filled in)", NAMES[lang], len(exact), len(templates))
         install()
@@ -139,6 +139,13 @@ def tr(text):
         cache.clear()
     cache[text] = done
     return done
+
+
+def filled(english, part):
+    """`english` ("{name} is down") in the language in use, with `part` filled in as it is. For a text that
+    says too little of its own for tr() once a name is in it: a player's name could be anything."""
+    field = FIELD.search(english).group(0)
+    return _state["table"].get(english, english).replace(field, part)
 
 
 NUMBER = re.compile(r"[\d\s.,:%+\-−×x/()]+")      # a part that's only a number (a count, a time, ...)

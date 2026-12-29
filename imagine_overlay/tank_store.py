@@ -38,9 +38,36 @@ GAP = 0.3                    # seconds between one stack gone and the next, with
 CAST_START_WAIT = 1.0        # seconds for the store cast to start after a double click (else once more)
 IDLE_WAIT = 1.5              # seconds for the cast to end once the stack is gone (then on anyway)
 BAG_UNREADABLE = 5.0         # seconds the bag may fail to read (the game changing it mid-read) before it stops
+JUST_READ = 0.25             # seconds a read of the bag may be old to pick the next stack from (TankGame's double
+#                              click reads the slot again, right before it, and uses no other)
 IDLE = 0                     # the action's phase while your character does nothing
 POLL = 0.02
 VK_ESCAPE = 0x1B
+
+
+class Times:
+    """How long the parts of a run take, for the log: what makes a stack slow."""
+
+    def __init__(self):
+        self.parts, self.at, self.began = {}, time.monotonic(), time.monotonic()
+
+    def start(self):
+        self.at = time.monotonic()
+
+    def done(self, part):
+        now = time.monotonic()
+        self.add(part, now - self.at)
+        self.at = now
+
+    def add(self, part, seconds):
+        self.parts[part] = self.parts.get(part, 0.0) + seconds
+
+    def line(self, stacks):
+        """"10 stacks in 24.1 s, 2.41 s each: double click 1.32, bag read 0.41, ..." (the slowest first)."""
+        n, total = max(1, stacks), time.monotonic() - self.began
+        each = ", ".join(f"{part} {took / n:.2f}" for part, took in sorted(self.parts.items(), key=lambda p: -p[1])
+                         if took / n >= 0.005)
+        return f"{stacks} stacks in {total:.1f} s, {total / n:.2f} s each: {each}"
 
 
 class Cancelled(S.Cancelled):
@@ -115,7 +142,8 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
     A read of the bag that fails (the game changed it while it was read: no two reads agreed) is
     tried again; while waiting on a stack the last good read stands in meanwhile. Only a bag that
     can't be read for `bag_unreadable` seconds stops the run (S.Stop), never one failed read."""
-    last = {"bag": None, "failing": None}
+    last = {"bag": None, "failing": None, "at": -JUST_READ}
+    times = Times()
 
     def bag(fresh=False):
         """The bag's slots {slot: (item, count)}. `fresh`: a read made now (the stack to
@@ -135,8 +163,21 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
                     return last["bag"]
                 time.sleep(POLL)
                 continue
-            last["bag"], last["failing"] = now, None
+            last["bag"], last["failing"], last["at"] = now, None, time.monotonic()
             return now
+
+    def next_bag():
+        """The bag to pick the next stack from: the read that saw the last one leave, if just made."""
+        return last["bag"] if time.monotonic() - last["at"] < JUST_READ else bag(fresh=True)
+
+    def double_click(slot):
+        try:
+            g._double_click_item(slot)
+        finally:
+            took = g.__dict__.get("took") if hasattr(g, "__dict__") else None
+            for part, seconds in (took or {}).items():
+                times.add(part, seconds)
+            times.start()
 
     def idle():
         return phase() in (IDLE, None)
@@ -153,9 +194,10 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
             if stop():
                 return wait(gone, store_wait)            # (Escape: the stack under way finishes)
             log.info("%s: no store cast started in bag slot %s: double-clicked once more", name, slot + 1)
-            g._double_click_item(slot)
+            double_click(slot)
             if not wait(lambda: not idle() or gone(), cast_start_wait, stop):
                 return gone() or (stop() and wait(gone, store_wait))
+        times.done("cast starts")
         wait(lambda: gone() or over(), store_wait)
         return gone() or wait(gone, full_grace)
 
@@ -169,18 +211,22 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
         while True:
             if stop():
                 raise Cancelled("stopped (Escape)")
-            slot = next((s for s, (it, n) in sorted(bag(fresh=True).items()) if it == item and n > 0), None)
+            times.start()
+            slot = next((s for s, (it, n) in sorted(next_bag().items()) if it == item and n > 0), None)
+            times.done("bag read")
             if slot is None:
                 break
             if progress:
                 progress(done, max(total, done + 1), name)
             if phase is not None:
                 wait(idle, idle_wait, stop)              # (the last cast over; the first stack: whatever ran)
-            g._double_click_item(slot)
+                times.done("cast ends")
+            double_click(slot)
             if phase is None:
                 ok = wait(lambda: (bag().get(slot) or (None,))[0] != item, store_wait)
             else:
                 ok = stored(slot, item, name)
+            times.done("stack gone")
             if not ok:
                 log.info("%s stayed in bag slot %s: skipped (tank full, or the cast was interrupted)",
                          name, slot + 1)
@@ -189,6 +235,8 @@ def store(g, items, progress=None, stop=lambda: False, name_of=lambda item: None
             done += 1
             if phase is None:
                 time.sleep(gap)
+    if done:
+        log.info("Store in Tank: %s", times.line(done))
     return done, skipped
 
 

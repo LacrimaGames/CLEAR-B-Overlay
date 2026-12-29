@@ -521,10 +521,11 @@ class DigiInfo:
 
     def _bag(self):
         """The bag (equip.read_bag), in the panel's own Memory (the client's is used elsewhere)."""
+        from . import addresses as ADDR
         from .bundle import memory as M, reads as RD
         if self.own is None:
             mem = M.Memory(self.overlay.client.pid)
-            self.own = (mem, RD.Reads(mem))
+            self.own = (mem, ADDR.keep(RD.Reads(mem), mem))      # (only to show it)
         return E.read_bag(self.own[1], self.own[0])
 
     def _font(self, size, bold=False):
